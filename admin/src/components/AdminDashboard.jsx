@@ -492,6 +492,87 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [savingBankAccess, setSavingBankAccess] = useState(false);
   const [previewClientId, setPreviewClientId] = useState('all');
 
+  // Admin Change Applied Job State
+  const [changeJobModalApp, setChangeJobModalApp] = useState(null);
+  const [selectedNewJobId, setSelectedNewJobId] = useState('');
+  const [updatingJob, setUpdatingJob] = useState(false);
+
+  const allAvailableJobOptions = useMemo(() => {
+    const list = [];
+    (jobs || []).forEach(j => {
+      list.push({
+        id: j.id,
+        title: j.title,
+        companyId: j.companyId || '',
+        companyName: j.companyName || 'Banking Partner',
+        categoryId: j.categoryId || 'cat_banking',
+        type: 'Bank Job'
+      });
+    });
+    (itProcesses || []).forEach(p => {
+      const compName = p.itCategory === 'Course' ? 'FIC IT Courses' : p.itCategory === 'Internship' ? 'FIC Free IT Internship' : p.itCategory === 'Fast Track' ? 'FIC Fast Track IT Training' : 'FIC IT Training & Placement';
+      const procTag = p.processName ? ` (${p.processName.toUpperCase()})` : '';
+      list.push({
+        id: p.id,
+        title: `${p.role || 'IT Trainee'}${procTag}`,
+        companyId: 'comp_fic_it',
+        companyName: compName,
+        categoryId: 'cat_it',
+        type: 'IT Program'
+      });
+    });
+    return list;
+  }, [jobs, itProcesses]);
+
+  const handleUpdateAppliedJob = async () => {
+    if (!changeJobModalApp || !selectedNewJobId) return;
+    const targetJob = allAvailableJobOptions.find(j => j.id === selectedNewJobId);
+    if (!targetJob) return;
+
+    setUpdatingJob(true);
+    try {
+      const appId = changeJobModalApp.id || changeJobModalApp._id;
+      const res = await fetch(`${API_URL}/api/applications/${appId}/job`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jobId: targetJob.id,
+          jobTitle: targetJob.title,
+          companyId: targetJob.companyId,
+          companyName: targetJob.companyName,
+          categoryId: targetJob.categoryId,
+        })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to update applied job');
+      }
+
+      setApplications(prev => prev.map(a => {
+        if ((a.id || a._id) === appId) {
+          return {
+            ...a,
+            jobId: targetJob.id,
+            jobTitle: targetJob.title,
+            companyId: targetJob.companyId,
+            companyName: targetJob.companyName,
+            categoryId: targetJob.categoryId,
+          };
+        }
+        return a;
+      }));
+
+      alert(`Applied job successfully updated to "${targetJob.title}" (${targetJob.companyName})!`);
+      setChangeJobModalApp(null);
+      setSelectedNewJobId('');
+    } catch (err) {
+      console.error('Error changing applied job:', err);
+      alert('Error updating applied job: ' + (err.message || 'Server error'));
+    } finally {
+      setUpdatingJob(false);
+    }
+  };
+
   const allAvailableBanks = useMemo(() => {
     const defaults = [
       'Aditya Birla Capital',
@@ -4612,7 +4693,37 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           </a>
                         )}
                       </td>
-                      <td style={{ fontWeight: 600 }}>{app.jobTitle}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>{app.jobTitle}</span>
+                          {currentUser?.role === 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChangeJobModalApp(app);
+                                setSelectedNewJobId(app.jobId || '');
+                              }}
+                              title="Change Applied Job (Admin Only)"
+                              style={{
+                                background: '#eff6ff',
+                                color: '#2563eb',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '6px',
+                                padding: '3px 8px',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                              }}
+                            >
+                              ✏️ Change
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td>
                         {(() => {
                           const bankTheme = getBankBrandTheme(app.companyName);
@@ -5703,7 +5814,37 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                   </a>
                                 )}
                               </td>
-                              <td style={{ fontWeight: 600 }}>{app.jobTitle}</td>
+                              <td style={{ fontWeight: 600 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>{app.jobTitle}</span>
+                          {currentUser?.role === 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChangeJobModalApp(app);
+                                setSelectedNewJobId(app.jobId || '');
+                              }}
+                              title="Change Applied Job (Admin Only)"
+                              style={{
+                                background: '#eff6ff',
+                                color: '#2563eb',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '6px',
+                                padding: '3px 8px',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                              }}
+                            >
+                              ✏️ Change
+                            </button>
+                          )}
+                        </div>
+                      </td>
                               <td>{app.companyName}</td>
                               <td>
                                 <div style={{ fontWeight: 600, color: '#1e293b' }}>
@@ -10004,6 +10145,180 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Change Applied Job Modal */}
+      {changeJobModalApp && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.65)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          padding: '16px'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: '16px',
+            maxWidth: '520px',
+            width: '100%',
+            overflow: 'hidden',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+          }}>
+            {/* Header */}
+            <div style={{
+              background: '#0f172a',
+              color: '#ffffff',
+              padding: '16px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>Change Applied Job</h3>
+                <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '2px' }}>
+                  Admin Override • Update Candidate Opening
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangeJobModalApp(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  fontSize: '1.25rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Content */}
+            <div style={{ padding: '20px' }}>
+              {/* Candidate Info Box */}
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                marginBottom: '16px'
+              }}>
+                <div style={{ fontWeight: 800, fontSize: '1rem', color: '#0f172a' }}>
+                  {changeJobModalApp.candidateName}
+                  <span style={{ fontSize: '0.8rem', color: '#2563eb', marginLeft: '8px', fontWeight: 700 }}>
+                    ({changeJobModalApp.applicationNumber || changeJobModalApp.id})
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '4px' }}>
+                  <strong>Current Job:</strong> {changeJobModalApp.jobTitle} • {changeJobModalApp.companyName}
+                </div>
+              </div>
+
+              {/* Job Selector Dropdown */}
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontWeight: 700, fontSize: '0.9rem', color: '#334155', marginBottom: '6px' }}>
+                  Select New Job / Program *
+                </label>
+                <select
+                  value={selectedNewJobId}
+                  onChange={(e) => setSelectedNewJobId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.95rem',
+                    color: '#0f172a',
+                    background: '#ffffff',
+                    fontWeight: 600
+                  }}
+                >
+                  <option value="">-- Choose New Opening --</option>
+                  <optgroup label="Bank Jobs">
+                    {allAvailableJobOptions.filter(j => j.type === 'Bank Job').map(j => (
+                      <option key={j.id} value={j.id}>
+                        {j.title} ({j.companyName})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="IT Programs & Courses">
+                    {allAvailableJobOptions.filter(j => j.type === 'IT Program').map(j => (
+                      <option key={j.id} value={j.id}>
+                        {j.title} ({j.companyName})
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+
+              {/* Preview of new selection */}
+              {selectedNewJobId && (() => {
+                const previewJob = allAvailableJobOptions.find(j => j.id === selectedNewJobId);
+                if (!previewJob) return null;
+                return (
+                  <div style={{
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    fontSize: '0.85rem',
+                    color: '#1e40af',
+                    marginBottom: '16px'
+                  }}>
+                    <strong>New Selection:</strong> {previewJob.title}
+                    <div style={{ fontSize: '0.8rem', color: '#3b82f6', marginTop: '2px' }}>
+                      Company: {previewJob.companyName} • Category: {previewJob.type}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Buttons */}
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '20px' }}>
+                <button
+                  type="button"
+                  onClick={() => setChangeJobModalApp(null)}
+                  disabled={updatingJob}
+                  style={{
+                    padding: '9px 18px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#475569',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUpdateAppliedJob}
+                  disabled={updatingJob || !selectedNewJobId}
+                  style={{
+                    padding: '9px 22px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: updatingJob || !selectedNewJobId ? '#94a3b8' : '#2563eb',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    cursor: updatingJob || !selectedNewJobId ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 2px 4px rgba(37,99,235,0.3)'
+                  }}
+                >
+                  {updatingJob ? 'Updating Job...' : 'Update Applied Job'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

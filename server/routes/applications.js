@@ -433,18 +433,53 @@ router.put('/:id/reference', async (req, res) => {
       return res.status(404).json({ error: 'Application not found.' });
     }
 
-    if (status) {
-      const s = String(status).toLowerCase().trim();
-      const isClosed = s.includes('select') || s.includes('closed') || s.includes('join') || s.includes('hired') || s.includes('convert');
-      if (isClosed && !updated.mlmCommissionDistributed) {
-        const { distributeMlmCommission } = require('../services/mlmService');
-        distributeMlmCommission(updated).catch(err => console.error('Error distributing MLM commission:', err));
-      }
-    }
-
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update HR reference in MongoDB Atlas.' });
+  }
+});
+
+// PUT /api/applications/:id/job (Admin updates applied job for an application)
+router.put('/:id/job', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { jobId, jobTitle, companyId, companyName, categoryId } = req.body;
+
+    if (!jobId || !jobTitle) {
+      return res.status(400).json({ error: 'Job ID and Job Title are required.' });
+    }
+
+    const query = {
+      $or: [
+        { id: id },
+        ...(id && id.length === 24 ? [{ _id: id }] : [])
+      ]
+    };
+
+    const updateFields = {
+      jobId,
+      jobTitle,
+      updatedAt: new Date().toISOString()
+    };
+    if (companyId !== undefined) updateFields.companyId = companyId;
+    if (companyName !== undefined) updateFields.companyName = companyName;
+    if (categoryId !== undefined) updateFields.categoryId = categoryId;
+
+    const updated = await ApplicationModel.findOneAndUpdate(
+      query,
+      { $set: updateFields },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Application not found.' });
+    }
+
+    console.log(`✅ [ADMIN] Updated applied job for application ${id} -> ${jobTitle} (${companyName})`);
+    res.json(updated);
+  } catch (err) {
+    console.error('Error updating applied job:', err);
+    res.status(500).json({ error: 'Failed to update applied job in MongoDB Atlas.' });
   }
 });
 
