@@ -1338,8 +1338,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const docSubmissionCount = useMemo(() => {
     const ids = new Set();
+    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
     validApplications.forEach(a => {
       const s = String(a.status || '').toLowerCase().trim();
+      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return;
       if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
         ids.add(a.id);
       }
@@ -1347,7 +1349,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     (interviews || []).forEach(int => {
       const s = String(int.status || '').toLowerCase().trim();
       if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
-        if (int.applicationId) ids.add(int.applicationId);
+        if (int.applicationId) {
+          const app = validApplications.find(a => String(a.id) === String(int.applicationId) || String(a._id) === String(int.applicationId));
+          if (app) {
+            const appS = String(app.status || '').toLowerCase().trim();
+            if (!TERMINAL.includes(appS) && !appS.includes('reject') && !appS.includes('select') && !appS.includes('close') && !appS.includes('join')) {
+              ids.add(app.id);
+            }
+          }
+        }
       }
     });
     return ids.size;
@@ -1542,8 +1552,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         if (!selStatuses.includes((app.status || '').toLowerCase())) return false;
       } else if (appStatusFilter.toLowerCase() === 'document submission') {
         const s = (app.status || '').toLowerCase().trim();
+        const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+        if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
         const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-        const hasDocInterview = (interviews || []).some(int => int.applicationId === app.id && String(int.status || '').toLowerCase().includes('document'));
+        const hasDocInterview = (interviews || []).some(int => (String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
         if (!isDoc && !hasDocInterview) return false;
       } else {
         if ((app.status || '').toLowerCase() !== appStatusFilter.toLowerCase()) return false;
@@ -1597,8 +1609,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;
         } else if (filterLower === 'document submission' || filterLower === 'document submitted' || filterLower === 'document') {
+          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
           const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-          const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id)) && String(int.status || '').toLowerCase().includes('document'));
+          const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
           if (!isDoc && !hasDocInt) return false;
         } else if (filterLower === 'selected_closed' || filterLower === 'selected & closed') {
           const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
@@ -1652,8 +1666,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
     const isDoc = (app) => {
       const s = String(app.status || '').toLowerCase().trim();
+      const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
       const isDocStatus = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-      const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id)) && String(int.status || '').toLowerCase().includes('document'));
+      const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
       return isDocStatus || hasDocInt;
     };
 
