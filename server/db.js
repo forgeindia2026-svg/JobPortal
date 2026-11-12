@@ -157,6 +157,14 @@ const applicationSchema = new mongoose.Schema({
   offerJoiningDate: String,
   offeredCtc: String,
   offerNotes: String,
+  // Follow-up Central fields
+  followUpAssignedTo: { type: String, default: null, index: true },
+  followUpAssignedName: { type: String, default: null },
+  followUpAssignedAt: { type: String, default: null },
+  followUpStatus: { type: String, default: 'Unclaimed', index: true },
+  followUpNotes: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  followUpLastUpdated: { type: String, default: null },
+  nextFollowUpDate: { type: String, default: null },
   updatedAt: String
 }, { strict: false });
 

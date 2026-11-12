@@ -17,6 +17,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [hrFilter, setHrFilter] = useState('all');
 
   // Status update modal
   const [selectedApp, setSelectedApp] = useState(null);
@@ -97,10 +98,24 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           };
         });
 
-        // Filter based on scope
+        // Filter based on scope with robust identifier matching
+        const isMyClaimFallback = (a) => {
+          if (!currentUser) return false;
+          const assigned = String(a.followUpAssignedTo || '').trim().toLowerCase();
+          const assignedName = String(a.followUpAssignedName || '').trim().toLowerCase();
+          const myId = String(currentUser.id || '').trim().toLowerCase();
+          const myCode = String(currentUser.referralCode || '').trim().toLowerCase();
+          const myName = String(currentUser.name || '').trim().toLowerCase();
+          return (
+            (myId && assigned === myId) ||
+            (myCode && assigned === myCode) ||
+            (myName && assignedName === myName)
+          );
+        };
+
         let filtered = validApps;
-        if (scope === 'my' && currentUser?.id) {
-          filtered = validApps.filter(a => a.followUpAssignedTo === currentUser.id);
+        if (scope === 'my') {
+          filtered = validApps.filter(isMyClaimFallback);
         } else if (scope === 'unclaimed') {
           filtered = validApps.filter(a => !a.followUpAssignedTo);
         }
@@ -109,7 +124,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
         setCounts({
           total: validApps.length,
           unclaimed: validApps.filter(a => !a.followUpAssignedTo).length,
-          myFollowUps: currentUser?.id ? validApps.filter(a => a.followUpAssignedTo === currentUser.id).length : 0
+          myFollowUps: validApps.filter(isMyClaimFallback).length
         });
       }
     } catch (err) {
@@ -117,15 +132,15 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     } finally {
       setLoading(false);
     }
-  }, [resolvedApi, activeSubTab, currentUser?.id]);
+  }, [resolvedApi, activeSubTab, currentUser?.id, currentUser?.referralCode, currentUser?.name]);
 
   useEffect(() => {
     fetchFollowUps();
   }, [fetchFollowUps]);
 
-  // Claim application (Pick to My Follow-ups) with local storage sync
+  // Claim application (Pick to My Follow-ups) with backend sync
   const handleClaim = async (app) => {
-    if (!currentUser?.id) return;
+    if (!currentUser?.id && !currentUser?.referralCode) return;
 
     // Safety Prompt if the referring HR has already closed this candidate
     const st = String(app.status || '').toLowerCase();
@@ -136,31 +151,39 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       if (!confirmClaim) return;
     }
     try {
-      let claimedOnServer = false;
+      const myId = currentUser.id || currentUser.referralCode;
+      const myName = currentUser.name || 'HR';
+      const targetAppId = app.id || app._id;
+
       try {
-        const res = await fetch(`${resolvedApi}/api/follow-ups/${app.id}/claim`, {
+        const res = await fetch(`${resolvedApi}/api/follow-ups/${targetAppId}/claim`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            hrId: currentUser.id,
-            hrName: currentUser.name || 'HR'
+            hrId: myId,
+            hrName: myName
           })
         });
-        if (res.ok) claimedOnServer = true;
-      } catch (e) {}
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          alert(errData.error || 'Failed to claim application');
+        }
+      } catch (e) {
+        console.warn('Network call failed, sync locally:', e);
+      }
 
-      // Always save locally so it works even if remote server route is not deployed yet
+      // Always save locally so it works even if offline
       try {
         const localClaims = JSON.parse(localStorage.getItem('fic_follow_up_claims') || '{}');
-        localClaims[app.id] = {
-          assignedTo: currentUser.id,
-          assignedName: currentUser.name || 'HR',
+        localClaims[targetAppId] = {
+          assignedTo: myId,
+          assignedName: myName,
           assignedAt: new Date().toISOString(),
           status: 'In Follow-up',
           notes: [
             {
-              note: `Claimed by ${currentUser.name || 'HR'} for follow-up`,
-              updatedBy: currentUser.name || 'HR',
+              note: `Claimed by ${myName} for follow-up`,
+              updatedBy: myName,
               updatedAt: new Date().toISOString()
             },
             ...(app.followUpNotes || [])
@@ -169,7 +192,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
         localStorage.setItem('fic_follow_up_claims', JSON.stringify(localClaims));
       } catch (e) {}
 
-      fetchFollowUps();
+      await fetchFollowUps();
     } catch (err) {
       console.error('Claim error:', err);
       alert('Error claiming application');
@@ -180,23 +203,31 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
   const handleRelease = async (app) => {
     if (!window.confirm(`Release candidate "${app.candidateName}" back to the shared pool?`)) return;
     try {
-      fetch(`${resolvedApi}/api/follow-ups/${app.id}/release`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hrId: currentUser?.id,
-          hrName: currentUser?.name || 'HR',
-          reason: 'Released by HR'
-        })
-      }).catch(() => null);
+      const targetAppId = app.id || app._id;
+      const myId = currentUser?.id || currentUser?.referralCode;
+      const myName = currentUser?.name || 'HR';
+
+      try {
+        await fetch(`${resolvedApi}/api/follow-ups/${targetAppId}/release`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hrId: myId,
+            hrName: myName,
+            reason: 'Released by HR'
+          })
+        });
+      } catch (e) {}
 
       try {
         const localClaims = JSON.parse(localStorage.getItem('fic_follow_up_claims') || '{}');
+        delete localClaims[targetAppId];
         delete localClaims[app.id];
+        delete localClaims[app._id];
         localStorage.setItem('fic_follow_up_claims', JSON.stringify(localClaims));
       } catch (e) {}
 
-      fetchFollowUps();
+      await fetchFollowUps();
     } catch (err) {
       console.error('Release error:', err);
     }
@@ -208,24 +239,30 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     setSavingStatus(true);
     setActionError('');
     try {
-      fetch(`${resolvedApi}/api/follow-ups/${selectedApp.id}/status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hrId: currentUser?.id,
-          hrName: currentUser?.name || 'Follow-up HR',
-          followUpStatus: newStatus,
-          note: followUpNote,
-          nextFollowUpDate: nextFollowUpDate
-        })
-      }).catch(() => null);
+      const targetAppId = selectedApp.id || selectedApp._id;
+      const myId = currentUser?.id || currentUser?.referralCode;
+      const myName = currentUser?.name || 'Follow-up HR';
+
+      try {
+        await fetch(`${resolvedApi}/api/follow-ups/${targetAppId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hrId: myId,
+            hrName: myName,
+            followUpStatus: newStatus,
+            note: followUpNote,
+            nextFollowUpDate: nextFollowUpDate
+          })
+        });
+      } catch (e) {}
 
       // Save locally
       try {
         const localClaims = JSON.parse(localStorage.getItem('fic_follow_up_claims') || '{}');
-        const current = localClaims[selectedApp.id] || {
-          assignedTo: currentUser?.id,
-          assignedName: currentUser?.name || 'Follow-up HR'
+        const current = localClaims[targetAppId] || {
+          assignedTo: myId,
+          assignedName: myName
         };
         current.status = newStatus;
         current.nextFollowUpDate = nextFollowUpDate;
@@ -235,19 +272,19 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             note: followUpNote.trim(),
             status: newStatus,
             nextDate: nextFollowUpDate,
-            updatedBy: currentUser?.name || 'Follow-up HR',
+            updatedBy: myName,
             updatedAt: new Date().toISOString()
           });
         }
         current.notes = newNotes;
-        localClaims[selectedApp.id] = current;
+        localClaims[targetAppId] = current;
         localStorage.setItem('fic_follow_up_claims', JSON.stringify(localClaims));
       } catch (e) {}
 
       setSelectedApp(null);
       setFollowUpNote('');
       setNextFollowUpDate('');
-      fetchFollowUps();
+      await fetchFollowUps();
     } catch (err) {
       console.error('Status error:', err);
       setActionError('Error saving status update');
@@ -296,6 +333,18 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     );
   };
 
+  const hrList = React.useMemo(() => {
+    const map = {};
+    applications.forEach(a => {
+      const name = (a.hrName || a.referredBy || 'Direct Sourced').trim();
+      if (name) {
+        if (!map[name]) map[name] = { name, count: 0, code: a.hrCode || a.referredBy || '' };
+        map[name].count += 1;
+      }
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [applications]);
+
   const filteredApps = applications.filter(a => {
     const q = search.toLowerCase().trim();
     const matchesSearch =
@@ -304,6 +353,8 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       (a.candidateMobile || '').includes(q) ||
       (a.jobTitle || '').toLowerCase().includes(q) ||
       (a.companyName || '').toLowerCase().includes(q) ||
+      (a.hrName || '').toLowerCase().includes(q) ||
+      (a.referredBy || '').toLowerCase().includes(q) ||
       (a.followUpAssignedName || '').toLowerCase().includes(q);
 
     const hrStatusLower = String(a.status || '').toLowerCase();
@@ -318,7 +369,14 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       matchesStatus = String(a.followUpStatus || 'Unclaimed').toLowerCase() === statusFilter.toLowerCase();
     }
 
-    return matchesSearch && matchesStatus;
+    const matchesHr =
+      hrFilter === 'all' ||
+      String(a.hrName || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
+      String(a.hrCode || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
+      String(a.referredBy || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
+      String(a.followUpAssignedName || '').toLowerCase().trim() === hrFilter.toLowerCase().trim();
+
+    return matchesSearch && matchesStatus && matchesHr;
   });
 
   return (
@@ -448,6 +506,29 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           <option value="Converted">Converted / Placed</option>
           <option value="Not Interested">Not Interested</option>
         </select>
+
+        {/* HR Name Filter Dropdown */}
+        <select
+          value={hrFilter}
+          onChange={(e) => setHrFilter(e.target.value)}
+          style={{
+            padding: '8px 12px',
+            borderRadius: '8px',
+            border: '1.5px solid #cbd5e1',
+            fontSize: '0.85rem',
+            background: hrFilter !== 'all' ? '#eff6ff' : '#fff',
+            color: hrFilter !== 'all' ? '#1d4ed8' : '#334155',
+            fontWeight: 700,
+            cursor: 'pointer'
+          }}
+        >
+          <option value="all">👤 All HRs ({applications.length})</option>
+          {hrList.map(hr => (
+            <option key={hr.name} value={hr.name}>
+              {hr.name} {hr.code ? `(${hr.code})` : ''} — {hr.count} candidates
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Applications Table / Cards */}
@@ -469,8 +550,15 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {filteredApps.map((app) => {
-            const isClaimedByMe = currentUser?.id && app.followUpAssignedTo === currentUser.id;
-            const isClaimedByOther = app.followUpAssignedTo && app.followUpAssignedTo !== currentUser?.id;
+            const isClaimedByMe = Boolean(
+              currentUser && (
+                app.followUpAssignedTo === currentUser.id ||
+                app.followUpAssignedTo === currentUser.referralCode ||
+                app.followUpAssignedTo === currentUser._id ||
+                (currentUser.name && String(app.followUpAssignedName || '').trim().toLowerCase() === String(currentUser.name).trim().toLowerCase())
+              )
+            );
+            const isClaimedByOther = Boolean(app.followUpAssignedTo && !isClaimedByMe);
             const appStatusLower = String(app.status || '').toLowerCase();
             const isCandidateClosed = appStatusLower.includes('select') || appStatusLower.includes('join') || appStatusLower.includes('convert');
 

@@ -33,15 +33,33 @@ async function populateApplication(app, candMap, jobMap, compMap, hrMap) {
 // Query params: hrId (optional), scope: 'all' | 'unclaimed' | 'my'
 router.get('/pool', async (req, res) => {
   try {
-    const { hrId, scope } = req.query;
+    const { hrId, scope, hrFilter } = req.query;
+
+    // Resolve all possible identifiers for this HR (id, referralCode, _id)
+    let myIds = [];
+    if (hrId) {
+      myIds.push(String(hrId).trim());
+      const user = await UserModel.findOne({
+        $or: [
+          { id: hrId },
+          { referralCode: hrId },
+          ...(typeof hrId === 'string' && hrId.length === 24 && /^[0-9a-fA-F]{24}$/.test(hrId) ? [{ _id: hrId }] : [])
+        ]
+      }).lean();
+      if (user) {
+        if (user.id && !myIds.includes(user.id)) myIds.push(user.id);
+        if (user.referralCode && !myIds.includes(user.referralCode)) myIds.push(user.referralCode);
+        if (user._id && !myIds.includes(String(user._id))) myIds.push(String(user._id));
+      }
+    }
 
     // Fetch valid non-pending applications
     let query = {
       status: { $ne: 'Payment Pending' }
     };
 
-    if (scope === 'my' && hrId) {
-      query.followUpAssignedTo = hrId;
+    if (scope === 'my' && myIds.length > 0) {
+      query.followUpAssignedTo = { $in: myIds };
     } else if (scope === 'unclaimed') {
       query.$or = [
         { followUpAssignedTo: null },
@@ -73,15 +91,26 @@ router.get('/pool', async (req, res) => {
     const compMap = Object.fromEntries(companies.map(c => [c.id, c]));
     const hrMap = Object.fromEntries(users.map(u => [String(u.referralCode || '').toLowerCase().trim(), u]));
 
-    const populated = await Promise.all(
+    let populated = await Promise.all(
       apps.map(a => populateApplication(a, candMap, jobMap, compMap, hrMap))
     );
 
-    // Summary counts for tabs
+    // Optional server-side HR filter if passed
+    if (hrFilter && hrFilter !== 'all') {
+      const qLower = String(hrFilter).toLowerCase().trim();
+      populated = populated.filter(a =>
+        String(a.hrName || '').toLowerCase().trim() === qLower ||
+        String(a.hrCode || '').toLowerCase().trim() === qLower ||
+        String(a.referredBy || '').toLowerCase().trim() === qLower ||
+        String(a.followUpAssignedName || '').toLowerCase().trim() === qLower
+      );
+    }
+
+    // Summary counts for tabs (unfiltered so tabs always show true counts)
     const allValidApps = await ApplicationModel.find({ status: { $ne: 'Payment Pending' } }).lean();
     const totalCount = allValidApps.length;
     const unclaimedCount = allValidApps.filter(a => !a.followUpAssignedTo).length;
-    const myCount = hrId ? allValidApps.filter(a => a.followUpAssignedTo === hrId).length : 0;
+    const myCount = myIds.length > 0 ? allValidApps.filter(a => myIds.includes(a.followUpAssignedTo)).length : 0;
 
     res.json({
       applications: populated,
@@ -108,7 +137,14 @@ router.post('/:appId/claim', async (req, res) => {
       return res.status(400).json({ error: 'hrId and hrName are required to claim application.' });
     }
 
-    const app = await ApplicationModel.findOne({ id: appId });
+    const appQuery = {
+      $or: [
+        { id: appId },
+        ...(typeof appId === 'string' && appId.length === 24 && /^[0-9a-fA-F]{24}$/.test(appId) ? [{ _id: appId }] : [])
+      ]
+    };
+
+    const app = await ApplicationModel.findOne(appQuery).lean();
     if (!app) {
       return res.status(404).json({ error: 'Application not found.' });
     }
@@ -121,28 +157,36 @@ router.post('/:appId/claim', async (req, res) => {
       });
     }
 
-    app.followUpAssignedTo = hrId;
-    app.followUpAssignedName = hrName;
-    app.followUpAssignedAt = new Date().toISOString();
-    if (!app.followUpStatus || app.followUpStatus === 'Pending Call') {
-      app.followUpStatus = 'In Follow-up';
-    }
+    const assignedStatus = (!app.followUpStatus || app.followUpStatus === 'Pending Call' || app.followUpStatus === 'Unclaimed')
+      ? 'In Follow-up'
+      : app.followUpStatus;
 
-    // Add note entry
-    const history = Array.isArray(app.followUpNotes) ? app.followUpNotes : [];
+    const history = Array.isArray(app.followUpNotes) ? [...app.followUpNotes] : [];
     history.unshift({
       note: `Claimed by ${hrName} for follow-up`,
       updatedBy: hrName,
       updatedById: hrId,
       updatedAt: new Date().toISOString()
     });
-    app.followUpNotes = history;
 
-    await app.save();
+    const updated = await ApplicationModel.findOneAndUpdate(
+      appQuery,
+      {
+        $set: {
+          followUpAssignedTo: hrId,
+          followUpAssignedName: hrName,
+          followUpAssignedAt: new Date().toISOString(),
+          followUpStatus: assignedStatus,
+          followUpNotes: history,
+          followUpLastUpdated: new Date().toISOString()
+        }
+      },
+      { new: true }
+    ).lean();
 
     res.json({
       message: 'Application claimed successfully!',
-      application: app
+      application: updated
     });
   } catch (error) {
     console.error('Error claiming application:', error);
@@ -157,31 +201,45 @@ router.post('/:appId/release', async (req, res) => {
     const { appId } = req.params;
     const { hrId, hrName, reason } = req.body;
 
-    const app = await ApplicationModel.findOne({ id: appId });
+    const appQuery = {
+      $or: [
+        { id: appId },
+        ...(typeof appId === 'string' && appId.length === 24 && /^[0-9a-fA-F]{24}$/.test(appId) ? [{ _id: appId }] : [])
+      ]
+    };
+
+    const app = await ApplicationModel.findOne(appQuery).lean();
     if (!app) {
       return res.status(404).json({ error: 'Application not found.' });
     }
 
     const prevOwner = app.followUpAssignedName || 'HR';
-    app.followUpAssignedTo = null;
-    app.followUpAssignedName = null;
-    app.followUpAssignedAt = null;
-    app.followUpStatus = 'Unclaimed';
-
-    const history = Array.isArray(app.followUpNotes) ? app.followUpNotes : [];
+    const history = Array.isArray(app.followUpNotes) ? [...app.followUpNotes] : [];
     history.unshift({
       note: `Released back to central pool by ${hrName || prevOwner}${reason ? ': ' + reason : ''}`,
       updatedBy: hrName || prevOwner,
       updatedById: hrId,
       updatedAt: new Date().toISOString()
     });
-    app.followUpNotes = history;
 
-    await app.save();
+    const updated = await ApplicationModel.findOneAndUpdate(
+      appQuery,
+      {
+        $set: {
+          followUpAssignedTo: null,
+          followUpAssignedName: null,
+          followUpAssignedAt: null,
+          followUpStatus: 'Unclaimed',
+          followUpNotes: history,
+          followUpLastUpdated: new Date().toISOString()
+        }
+      },
+      { new: true }
+    ).lean();
 
     res.json({
       message: 'Application released to pool successfully!',
-      application: app
+      application: updated
     });
   } catch (error) {
     console.error('Error releasing application:', error);
@@ -196,27 +254,37 @@ router.post('/:appId/status', async (req, res) => {
     const { appId } = req.params;
     const { hrId, hrName, followUpStatus, note, nextFollowUpDate } = req.body;
 
-    const app = await ApplicationModel.findOne({ id: appId });
+    const appQuery = {
+      $or: [
+        { id: appId },
+        ...(typeof appId === 'string' && appId.length === 24 && /^[0-9a-fA-F]{24}$/.test(appId) ? [{ _id: appId }] : [])
+      ]
+    };
+
+    const app = await ApplicationModel.findOne(appQuery).lean();
     if (!app) {
       return res.status(404).json({ error: 'Application not found.' });
     }
 
+    const updateFields = {
+      followUpLastUpdated: new Date().toISOString()
+    };
     if (followUpStatus) {
-      app.followUpStatus = followUpStatus;
+      updateFields.followUpStatus = followUpStatus;
     }
     if (nextFollowUpDate !== undefined) {
-      app.nextFollowUpDate = nextFollowUpDate;
+      updateFields.nextFollowUpDate = nextFollowUpDate;
     }
 
     // Auto assign to this HR if not already assigned
     if (!app.followUpAssignedTo && hrId) {
-      app.followUpAssignedTo = hrId;
-      app.followUpAssignedName = hrName || 'Follow-up HR';
-      app.followUpAssignedAt = new Date().toISOString();
+      updateFields.followUpAssignedTo = hrId;
+      updateFields.followUpAssignedName = hrName || 'Follow-up HR';
+      updateFields.followUpAssignedAt = new Date().toISOString();
     }
 
+    const history = Array.isArray(app.followUpNotes) ? [...app.followUpNotes] : [];
     if (note && note.trim()) {
-      const history = Array.isArray(app.followUpNotes) ? app.followUpNotes : [];
       history.unshift({
         note: note.trim(),
         status: followUpStatus || app.followUpStatus,
@@ -225,16 +293,18 @@ router.post('/:appId/status', async (req, res) => {
         updatedById: hrId,
         updatedAt: new Date().toISOString()
       });
-      app.followUpNotes = history;
+      updateFields.followUpNotes = history;
     }
 
-    app.followUpLastUpdated = new Date().toISOString();
-
-    await app.save();
+    const updated = await ApplicationModel.findOneAndUpdate(
+      appQuery,
+      { $set: updateFields },
+      { new: true }
+    ).lean();
 
     res.json({
       message: 'Follow-up status updated successfully!',
-      application: app
+      application: updated
     });
   } catch (error) {
     console.error('Error updating follow-up status:', error);
@@ -272,4 +342,3 @@ router.post('/toggle-hr/:hrId', async (req, res) => {
 });
 
 module.exports = router;
-
