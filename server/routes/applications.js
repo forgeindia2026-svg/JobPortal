@@ -327,6 +327,10 @@ router.post('/', async (req, res) => {
           if (coverNotes) existingApp.coverNotes = coverNotes;
           if (status) existingApp.status = status;
           if (paymentId) existingApp.paymentId = paymentId;
+          // When an application completes payment (status becomes Applied or receives paymentId), update appliedAt to payment time
+          if (paymentId || (status && String(status).toLowerCase() === 'applied')) {
+            existingApp.appliedAt = new Date().toISOString();
+          }
           existingApp.paymentAmount = Number(finalPaymentAmount);
           if (referredBy) existingApp.referredBy = referredBy;
           if (hrIncentive) existingApp.incentiveAmount = hrIncentive;
@@ -381,6 +385,12 @@ router.put('/:id/status', async (req, res) => {
     if (adminNotes !== undefined) updateObj.adminNotes = adminNotes;
     if (referredBy !== undefined) updateObj.referredBy = referredBy || null;
     if (paymentId) updateObj.paymentId = paymentId;
+    if (paymentId || (status && String(status).toLowerCase() === 'applied')) {
+      const existing = await ApplicationModel.findOne(query).lean();
+      if (existing && String(existing.status).toLowerCase() === 'payment pending') {
+        updateObj.appliedAt = new Date().toISOString();
+      }
+    }
     if (offerLetterUrl !== undefined) updateObj.offerLetterUrl = offerLetterUrl;
     if (offeredCtc !== undefined) updateObj.offeredCtc = offeredCtc;
     if (joiningDate !== undefined) updateObj.offerJoiningDate = joiningDate;

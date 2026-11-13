@@ -180,9 +180,34 @@ router.put('/hr/:id/follow-up', async (req, res) => {
 router.delete('/hr/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    await UserModel.deleteOne({ id, role: 'hr' });
+    const mongoose = require('mongoose');
+    const isObjectId = mongoose.Types.ObjectId.isValid(id);
+    const query = {
+      role: 'hr',
+      $or: [
+        { id: id },
+        ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+        { referralCode: id }
+      ]
+    };
+    const result = await UserModel.deleteOne(query);
+    if (result.deletedCount === 0) {
+      // Fallback matching without role constraint in case user document was modified
+      const fallbackQuery = {
+        $or: [
+          { id: id },
+          ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+          { referralCode: id }
+        ]
+      };
+      const fbResult = await UserModel.deleteOne(fallbackQuery);
+      if (fbResult.deletedCount === 0) {
+        return res.status(404).json({ error: 'HR user not found.' });
+      }
+    }
     res.json({ message: 'HR User deleted successfully.' });
   } catch (error) {
+    console.error('Error deleting HR user:', error);
     res.status(500).json({ error: 'Failed to delete HR user.' });
   }
 });
