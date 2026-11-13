@@ -131,6 +131,15 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
         throw new Error(orderData.error || 'Failed to create payment order');
       }
 
+      // Pre-link Razorpay order ID with the pending application record
+      if (pendingApp && orderData.order?.id) {
+        fetch(`${API_URL}/api/applications/${pendingApp.id || pendingApp._id}/status`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ razorpayOrderId: orderData.order.id })
+        }).catch(e => console.warn('Could not link order id:', e));
+      }
+
       // 2. Initialize Razorpay Checkout
       const options = {
         key: orderData.key_id,

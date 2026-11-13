@@ -245,6 +245,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return hash || 'dashboard';
   });
   const [paymentSubTab, setPaymentSubTab] = useState('success');
+  const [syncingRazorpay, setSyncingRazorpay] = useState(false);
 
   // Admin Profile & Security Settings state
   const [adminProfileData, setAdminProfileData] = useState({
@@ -1024,6 +1025,29 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     } catch (err) {
       console.error('Error approving payment:', err);
       alert('Network error approving payment');
+    }
+  };
+
+  const handleSyncRazorpay = async () => {
+    setSyncingRazorpay(true);
+    try {
+      const res = await fetch(`${API_URL}/api/payment/sync-pending`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        if (data.count > 0) {
+          alert(`✅ Successfully synced and updated ${data.count} paid application(s) from Razorpay!`);
+        } else {
+          alert('All pending applications are already checked and up to date with Razorpay.');
+        }
+        fetchAllData();
+      } else {
+        alert(data.error || 'Failed to sync with Razorpay');
+      }
+    } catch (err) {
+      console.error('Error syncing Razorpay payments:', err);
+      alert('Network error syncing with Razorpay');
+    } finally {
+      setSyncingRazorpay(false);
     }
   };
 
@@ -3774,6 +3798,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 }}
               >
                 Payment Pending
+              </button>
+
+              <button
+                onClick={handleSyncRazorpay}
+                disabled={syncingRazorpay}
+                style={{
+                  marginLeft: 'auto',
+                  padding: '7px 16px',
+                  borderRadius: '20px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: syncingRazorpay ? 'not-allowed' : 'pointer',
+                  border: '1px solid #0284c7',
+                  background: '#0284c7',
+                  color: 'white',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)'
+                }}
+                title="Automatically verify and move paid Razorpay applications to successful"
+              >
+                <RefreshCw size={14} className={syncingRazorpay ? 'animate-spin' : ''} />
+                {syncingRazorpay ? 'Checking Razorpay...' : 'Sync with Razorpay'}
               </button>
             </div>
             

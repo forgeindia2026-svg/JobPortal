@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Razorpay = require('razorpay');
+const { ApplicationModel } = require('../db');
 
 const getRazorpayInstance = () => {
   return new Razorpay({
@@ -167,4 +168,143 @@ router.get('/verify-link/:linkId', async (req, res) => {
   }
 });
 
+// 5. Core Razorpay Payment Reconciliation Logic
+async function syncRazorpayPayments() {
+  try {
+    const razorpay = getRazorpayInstance();
+    const paymentsRes = await razorpay.payments.all({ count: 100 });
+    const capturedPayments = (paymentsRes.items || []).filter(p => p.status === 'captured');
+
+    if (capturedPayments.length === 0) {
+      return { success: true, count: 0, synced: [] };
+    }
+
+    const pendingApps = await ApplicationModel.find({
+      status: { $regex: /^payment pending$/i }
+    });
+
+    if (!pendingApps || pendingApps.length === 0) {
+      return { success: true, count: 0, synced: [] };
+    }
+
+    const synced = [];
+
+    for (const app of pendingApps) {
+      const rawMob = app.candidateMobile || app.candidateDetails?.mobile || '';
+      const cleanMob = String(rawMob).replace(/\D/g, '').slice(-10);
+      const email = (app.candidateEmail || app.candidateDetails?.email || '').trim().toLowerCase();
+
+      // Find captured payment in Razorpay matching this candidate
+      const matchedPayment = capturedPayments.find(p => {
+        const pContact = String(p.contact || '').replace(/\D/g, '').slice(-10);
+        const pEmail = String(p.email || '').trim().toLowerCase();
+
+        const phoneMatch = Boolean(cleanMob && cleanMob.length === 10 && pContact && pContact.length === 10 && pContact === cleanMob);
+        const emailMatch = Boolean(email && email.includes('@') && !email.includes('example.com') && pEmail === email);
+        const orderMatch = Boolean(app.razorpayOrderId && p.order_id && app.razorpayOrderId === p.order_id);
+        const linkMatch = Boolean(app.paymentLinkId && p.notes && Object.values(p.notes).includes(app.paymentLinkId));
+
+        return phoneMatch || emailMatch || orderMatch || linkMatch;
+      });
+
+      if (matchedPayment) {
+        const paidAt = new Date(matchedPayment.created_at * 1000).toISOString();
+        app.status = 'Applied';
+        app.paymentId = matchedPayment.id;
+        app.paymentAmount = matchedPayment.amount ? (matchedPayment.amount / 100) : (app.paymentAmount || 49);
+        app.appliedAt = paidAt;
+        app.updatedAt = new Date().toISOString();
+        await app.save();
+
+        synced.push({
+          id: app.id,
+          applicationNumber: app.applicationNumber,
+          candidateName: app.candidateName || app.candidateDetails?.name,
+          paymentId: matchedPayment.id,
+          amount: matchedPayment.amount / 100,
+          paidAt
+        });
+        console.log(`✅ [Razorpay Auto-Sync] Promoted ${app.applicationNumber || app.id} (${app.candidateName || app.candidateDetails?.name}) to 'Applied' with ${matchedPayment.id}`);
+      }
+    }
+
+    return { success: true, count: synced.length, synced };
+  } catch (err) {
+    console.error('Error syncing Razorpay payments:', err);
+    return { success: false, error: err.message };
+  }
+}
+
+// 6. Manual or triggerable endpoint to sync pending payments
+router.post('/sync-pending', async (req, res) => {
+  const result = await syncRazorpayPayments();
+  res.json(result);
+});
+
+router.get('/sync-pending', async (req, res) => {
+  const result = await syncRazorpayPayments();
+  res.json(result);
+});
+
+// 7. Razorpay Server Webhook Endpoint
+router.post('/webhook', async (req, res) => {
+  try {
+    const event = req.body?.event;
+    console.log(`🔔 [Razorpay Webhook] Received event: ${event}`);
+
+    if (event === 'payment.captured' || event === 'order.paid') {
+      const payment = req.body?.payload?.payment?.entity;
+      if (payment && payment.status === 'captured') {
+        const pContact = String(payment.contact || '').replace(/\D/g, '').slice(-10);
+        const pEmail = String(payment.email || '').trim().toLowerCase();
+        const orderId = payment.order_id;
+
+        const orConditions = [];
+        if (orderId) orConditions.push({ razorpayOrderId: orderId });
+        if (pContact && pContact.length === 10) {
+          orConditions.push({ candidateMobile: new RegExp(pContact) });
+          orConditions.push({ 'candidateDetails.mobile': new RegExp(pContact) });
+        }
+        if (pEmail && pEmail.includes('@') && !pEmail.includes('example.com')) {
+          orConditions.push({ candidateEmail: new RegExp(`^${pEmail}$`, 'i') });
+          orConditions.push({ 'candidateDetails.email': new RegExp(`^${pEmail}$`, 'i') });
+        }
+
+        if (orConditions.length > 0) {
+          const app = await ApplicationModel.findOne({
+            status: { $regex: /^payment pending$/i },
+            $or: orConditions
+          });
+
+          if (app) {
+            app.status = 'Applied';
+            app.paymentId = payment.id;
+            app.paymentAmount = payment.amount ? (payment.amount / 100) : (app.paymentAmount || 49);
+            app.appliedAt = new Date(payment.created_at * 1000).toISOString();
+            app.updatedAt = new Date().toISOString();
+            await app.save();
+            console.log(`⚡ [Razorpay Webhook] Auto-promoted ${app.applicationNumber || app.id} to 'Applied'!`);
+          }
+        }
+      }
+    }
+
+    res.json({ status: 'ok' });
+  } catch (err) {
+    console.error('Error in Razorpay Webhook:', err);
+    res.status(200).json({ status: 'error', error: err.message });
+  }
+});
+
+// 8. Automated periodic background synchronization (every 2 minutes)
+setInterval(() => {
+  syncRazorpayPayments().catch(e => console.warn('[Background Sync] warning:', e.message));
+}, 2 * 60 * 1000);
+
+// Initial run 5 seconds after server start
+setTimeout(() => {
+  syncRazorpayPayments().catch(e => console.warn('[Initial Sync] warning:', e.message));
+}, 5000);
+
 module.exports = router;
+module.exports.syncRazorpayPayments = syncRazorpayPayments;

@@ -378,13 +378,25 @@ router.post('/', async (req, res) => {
 router.put('/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNotes, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName } = req.body;
+    const { status, adminNotes, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, razorpayOrderId, paymentLinkId } = req.body;
+
+    const mongoose = require('mongoose');
+    const isObjectId = mongoose.Types.ObjectId.isValid(id);
+    const query = {
+      $or: [
+        { id: id },
+        ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+        { applicationNumber: id }
+      ]
+    };
 
     const updateObj = { updatedAt: new Date().toISOString() };
     if (status) updateObj.status = status;
     if (adminNotes !== undefined) updateObj.adminNotes = adminNotes;
     if (referredBy !== undefined) updateObj.referredBy = referredBy || null;
     if (paymentId) updateObj.paymentId = paymentId;
+    if (razorpayOrderId !== undefined) updateObj.razorpayOrderId = razorpayOrderId;
+    if (paymentLinkId !== undefined) updateObj.paymentLinkId = paymentLinkId;
     if (paymentId || (status && String(status).toLowerCase() === 'applied')) {
       const existing = await ApplicationModel.findOne(query).lean();
       if (existing && String(existing.status).toLowerCase() === 'payment pending') {
@@ -398,13 +410,6 @@ router.put('/:id/status', async (req, res) => {
     if (uploadedBy !== undefined) updateObj.offerLetterUploadedBy = uploadedBy;
     if (uploaderName !== undefined) updateObj.offerLetterUploaderName = uploaderName;
     if (offerLetterUrl) updateObj.offerLetterUploadedAt = new Date().toISOString();
-
-    const query = {
-      $or: [
-        { id: id },
-        ...(id && id.length === 24 ? [{ _id: id }] : [])
-      ]
-    };
 
     const updated = await ApplicationModel.findOneAndUpdate(query, { $set: updateObj }, { new: true }).lean();
 
@@ -423,7 +428,8 @@ router.put('/:id/status', async (req, res) => {
 
     res.json(updated);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update application status in MongoDB Atlas.' });
+    console.error('Error updating application status:', err);
+    res.status(500).json({ error: err.message || 'Failed to update application status in MongoDB Atlas.' });
   }
 });
 
