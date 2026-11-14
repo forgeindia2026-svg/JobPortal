@@ -127,13 +127,30 @@ router.put('/hr/:id', async (req, res) => {
     const { id } = req.params;
     const { name, email, password, mobile, profilePhoto, branch } = req.body;
 
-    const hrUser = await UserModel.findOne({ id, role: 'hr' });
+    const mongoose = require('mongoose');
+    const isObjectId = mongoose.Types.ObjectId.isValid(id);
+    const query = {
+      role: 'hr',
+      $or: [
+        { id: id },
+        { referralCode: id }
+      ]
+    };
+    if (isObjectId) {
+      query.$or.push({ _id: new mongoose.Types.ObjectId(id) });
+    }
+
+    let hrUser = await UserModel.findOne(query);
+    if (!hrUser && email) {
+      hrUser = await UserModel.findOne({ email: email.toLowerCase(), role: 'hr' });
+    }
+
     if (!hrUser) {
       return res.status(404).json({ error: 'HR user not found.' });
     }
 
     if (email && email.toLowerCase() !== hrUser.email) {
-      const clash = await UserModel.findOne({ email: email.toLowerCase(), id: { $ne: id } });
+      const clash = await UserModel.findOne({ email: email.toLowerCase(), _id: { $ne: hrUser._id } });
       if (clash) {
         return res.status(400).json({ error: 'Account with this email already exists.' });
       }
