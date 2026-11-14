@@ -125,7 +125,7 @@ router.post('/hr', async (req, res) => {
 router.put('/hr/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, email, password, mobile, profilePhoto } = req.body;
+    const { name, email, password, mobile, profilePhoto, branch } = req.body;
 
     const hrUser = await UserModel.findOne({ id, role: 'hr' });
     if (!hrUser) {
@@ -143,6 +143,7 @@ router.put('/hr/:id', async (req, res) => {
     if (name) hrUser.name = name;
     if (mobile !== undefined) hrUser.mobile = mobile;
     if (profilePhoto !== undefined) hrUser.profilePhoto = profilePhoto;
+    if (branch !== undefined) hrUser.branch = branch;
     if (req.body.isFollowUpHr !== undefined) hrUser.isFollowUpHr = Boolean(req.body.isFollowUpHr);
     if (password && password.trim()) {
       hrUser.passwordHash = 'dummy_hash_' + password;
@@ -730,6 +731,7 @@ router.put('/:id/profile', async (req, res) => {
     if (name !== undefined) updateObj.name = name;
     if (mobile !== undefined) updateObj.mobile = mobile;
     if (profilePhoto !== undefined) updateObj.profilePhoto = profilePhoto;
+    if (req.body.branch !== undefined) updateObj.branch = req.body.branch;
     if (bankAccountNumber !== undefined) updateObj.bankAccountNumber = bankAccountNumber;
     if (bankIfscCode !== undefined) updateObj.bankIfscCode = bankIfscCode;
     if (bankName !== undefined) updateObj.bankName = bankName;
