@@ -1587,6 +1587,16 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return candLoc.includes(bLower);
   };
 
+  // Helper to check if an application was referred by an Agent/Partner
+  const isAgentApplication = (app, agentsList = []) => {
+    if (!app) return false;
+    const ref = String(app.referredBy || '').trim().toUpperCase();
+    if (ref.startsWith('AG-')) return true;
+    if (app.referredByAgentCode || app.referringAgentCode) return true;
+    if (agentsList && agentsList.some(a => String(a.referralCode || '').trim().toUpperCase() === ref)) return true;
+    return false;
+  };
+
   // Dynamic available branches
   const availableBranches = useMemo(() => {
     const branchMap = new Map();
@@ -1626,6 +1636,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return Array.from(branchMap.entries()).map(([key, label]) => ({ key, label }));
   }, [branchManagers, hrs, teamLeaders]);
 
+  // Total count of agent-referred applications
+  const agentAppCount = useMemo(() => {
+    return validApplications.filter(app => isAgentApplication(app, allAgents)).length;
+  }, [validApplications, allAgents]);
+
   // Branch application counts map
   const branchCountsMap = useMemo(() => {
     const map = { all: validApplications.length };
@@ -1635,11 +1650,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return map;
   }, [validApplications, availableBranches, hrs]);
 
-  // 1. Applications strictly scoped to the selected branch
+  // 1. Applications strictly scoped to the selected branch / agent filter
   const branchScopedApplications = useMemo(() => {
     if (appBranchFilter === 'all') return validApplications;
+    if (appBranchFilter === 'agent') {
+      return validApplications.filter(app => isAgentApplication(app, allAgents));
+    }
     return validApplications.filter(app => isCandidateInBranch(app, appBranchFilter, hrs));
-  }, [validApplications, appBranchFilter, hrs]);
+  }, [validApplications, appBranchFilter, hrs, allAgents]);
 
   // 2. Date counts dynamically computed from the selected branch applications
   const todayAppCount = useMemo(() => branchScopedApplications.filter(a => isToday(a.appliedAt)).length, [branchScopedApplications]);
@@ -4306,6 +4324,27 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   </button>
                 );
               })}
+
+              <button
+                onClick={() => setAppBranchFilter('agent')}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: appBranchFilter === 'agent' ? '1px solid #7c3aed' : '1px solid #e9d5ff',
+                  background: appBranchFilter === 'agent' ? '#7c3aed' : '#fff',
+                  color: appBranchFilter === 'agent' ? 'white' : '#6b21a8',
+                  boxShadow: appBranchFilter === 'agent' ? '0 4px 6px -1px rgba(124,58,237,0.35)' : '0 1px 2px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <span>🤝</span> Agent ({agentAppCount})
+              </button>
             </div>
 
             {/* Quick Date Filter Pills (Cascading: Scoped to currently selected branch) */}
@@ -4633,6 +4672,22 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     </button>
                   );
                 })}
+                <button
+                  onClick={() => setAppBranchFilter('agent')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    background: appBranchFilter === 'agent' ? '#7c3aed' : '#fff',
+                    color: appBranchFilter === 'agent' ? '#fff' : '#6b21a8',
+                    border: '1px solid ' + (appBranchFilter === 'agent' ? '#7c3aed' : '#e9d5ff')
+                  }}
+                >
+                  🤝 Agent ({agentAppCount})
+                </button>
               </div>
 
               {/* Row 3: Swipeable Horizontal Date Filter Chips (Scoped to selected branch) */}
