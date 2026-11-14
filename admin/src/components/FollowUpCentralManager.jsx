@@ -14,6 +14,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
   const [activeSubTab, setActiveSubTab] = useState(isHr ? 'my' : 'pool');
   const [applications, setApplications] = useState([]);
   const [counts, setCounts] = useState({ total: 0, unclaimed: 0, myFollowUps: 0 });
+  const [serverSources, setServerSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -41,6 +42,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           const data = await res.json();
           setApplications(Array.isArray(data.applications) ? data.applications : []);
           if (data.counts) setCounts(data.counts);
+          if (Array.isArray(data.sourcesList)) setServerSources(data.sourcesList);
           poolLoaded = true;
         }
       } catch (e) {
@@ -62,10 +64,17 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           try { return JSON.parse(localStorage.getItem('fic_follow_up_claims') || '{}'); } catch { return {}; }
         })();
 
-        const validApps = rawApps.filter(a => {
-          const s = String(a.status || '').toLowerCase().trim();
-          return s !== 'payment pending' && s !== 'unpaid';
-        }).map(a => {
+        // STRICT FILTER: Only processing candidates (no selected, no rejected)
+        const isFollowUpProcessingStatus = (status) => {
+          if (!status) return true;
+          const s = String(status).toLowerCase().trim();
+          if (s === 'payment pending' || s === 'unpaid') return false;
+          if (s.includes('reject') || s.includes('not interest') || s.includes('cancel')) return false;
+          if (s.includes('select') || s.includes('join') || s.includes('convert') || s.includes('hire') || s.includes('closed') || s.includes('enroll')) return false;
+          return true;
+        };
+
+        const validApps = rawApps.filter(a => isFollowUpProcessingStatus(a.status)).map(a => {
           const claim = localClaims[a.id] || {};
           const assignedId = a.followUpAssignedTo || claim.assignedTo || null;
           const assignedName = a.followUpAssignedName || claim.assignedName || null;
@@ -74,7 +83,9 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
 
           const refCode = String(a.referredBy || '').toLowerCase().trim();
           const refHr = hrMap[refCode];
-          const isAgent = refHr?.role === 'agent' || refCode.startsWith('ag-');
+          const isAgent = refHr?.role === 'agent' || Boolean(a.isPartnerReferral || a.partnerName) || refCode.startsWith('ag-');
+          const sourceName = isAgent ? (refHr?.name || a.partnerName || 'Agent Referral') : (refHr ? refHr.name : (a.hrName || a.referredBy || 'Direct Sourced'));
+          const sourceType = isAgent ? 'Agent' : 'HR';
 
           return {
             ...a,
@@ -87,7 +98,9 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             candidateResumeUrl: a.candidateResumeUrl || a.resumeUrl || '',
             jobTitle: a.jobTitle || 'Job Opening',
             companyName: a.companyName || 'Corporate Partner',
-            hrName: refHr ? refHr.name : (a.hrName || a.referredBy || 'Direct Sourced'),
+            hrName: sourceName,
+            sourceName: sourceName,
+            sourceType: sourceType,
             hrCode: refHr ? refHr.referralCode : (a.referredBy || ''),
             partnerName: isAgent ? (refHr?.name || a.partnerName || 'Agent') : (a.partnerName || null),
             isPartnerReferral: isAgent || Boolean(a.isPartnerReferral || a.partnerName),
@@ -333,17 +346,24 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     );
   };
 
-  const hrList = React.useMemo(() => {
+  const sourcesList = React.useMemo(() => {
+    if (serverSources && serverSources.length > 0) return serverSources;
     const map = {};
     applications.forEach(a => {
-      const name = (a.hrName || a.referredBy || 'Direct Sourced').trim();
-      if (name) {
-        if (!map[name]) map[name] = { name, count: 0, code: a.hrCode || a.referredBy || '' };
-        map[name].count += 1;
+      const name = (a.sourceName || a.hrName || a.referredBy || 'Direct Sourced').trim();
+      const type = a.sourceType || (a.isPartnerReferral ? 'Agent' : 'HR');
+      const code = a.hrCode || a.referredBy || '';
+      const key = `${type}:::${name.toLowerCase()}`;
+      if (!map[key]) {
+        map[key] = { name, type, code, count: 0 };
       }
+      map[key].count += 1;
     });
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [applications]);
+  }, [applications, serverSources]);
+
+  // Backward compatibility alias
+  const hrList = sourcesList;
 
   const filteredApps = applications.filter(a => {
     const q = search.toLowerCase().trim();
@@ -354,6 +374,8 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       (a.jobTitle || '').toLowerCase().includes(q) ||
       (a.companyName || '').toLowerCase().includes(q) ||
       (a.hrName || '').toLowerCase().includes(q) ||
+      (a.sourceName || '').toLowerCase().includes(q) ||
+      (a.partnerName || '').toLowerCase().includes(q) ||
       (a.referredBy || '').toLowerCase().includes(q) ||
       (a.followUpAssignedName || '').toLowerCase().includes(q);
 
@@ -369,12 +391,15 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       matchesStatus = String(a.followUpStatus || 'Unclaimed').toLowerCase() === statusFilter.toLowerCase();
     }
 
+    const targetFilter = hrFilter.toLowerCase().trim();
     const matchesHr =
       hrFilter === 'all' ||
-      String(a.hrName || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
-      String(a.hrCode || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
-      String(a.referredBy || '').toLowerCase().trim() === hrFilter.toLowerCase().trim() ||
-      String(a.followUpAssignedName || '').toLowerCase().trim() === hrFilter.toLowerCase().trim();
+      String(a.hrName || '').toLowerCase().trim() === targetFilter ||
+      String(a.sourceName || '').toLowerCase().trim() === targetFilter ||
+      String(a.partnerName || '').toLowerCase().trim() === targetFilter ||
+      String(a.hrCode || '').toLowerCase().trim() === targetFilter ||
+      String(a.referredBy || '').toLowerCase().trim() === targetFilter ||
+      String(a.followUpAssignedName || '').toLowerCase().trim() === targetFilter;
 
     return matchesSearch && matchesStatus && matchesHr;
   });
@@ -475,6 +500,110 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
         </button>
       </div>
 
+      {/* HR & Agent Source Filter Bar (Pill selector) */}
+      <div style={{
+        background: '#ffffff',
+        border: '1.5px solid #e2e8f0',
+        borderRadius: '12px',
+        padding: '10px 14px',
+        marginBottom: '1.25rem',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span>🎯 Filter by HR / Agent Source:</span>
+            <span style={{ fontSize: '0.72rem', color: '#059669', background: '#ecfdf5', padding: '2px 8px', borderRadius: '6px', fontWeight: 700 }}>
+              Processing Only (No Selected/Rejected)
+            </span>
+          </div>
+          {hrFilter !== 'all' && (
+            <button
+              onClick={() => setHrFilter('all')}
+              style={{
+                background: '#fee2e2',
+                border: '1px solid #fecaca',
+                color: '#b91c1c',
+                padding: '3px 10px',
+                borderRadius: '6px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              ✕ Show All Sources
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+          <button
+            onClick={() => setHrFilter('all')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 14px',
+              borderRadius: '20px',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              border: hrFilter === 'all' ? '2px solid #2563eb' : '1px solid #cbd5e1',
+              background: hrFilter === 'all' ? '#eff6ff' : '#f8fafc',
+              color: hrFilter === 'all' ? '#1d4ed8' : '#475569',
+              boxShadow: hrFilter === 'all' ? '0 1px 3px rgba(37,99,235,0.15)' : 'none'
+            }}
+          >
+            👥 All Sources ({applications.length})
+          </button>
+
+          {sourcesList.map(src => {
+            const isSelected = hrFilter.toLowerCase() === src.name.toLowerCase() || (src.code && hrFilter.toLowerCase() === src.code.toLowerCase());
+            const isAgent = src.type === 'Agent';
+            return (
+              <button
+                key={`${src.type}-${src.name}`}
+                onClick={() => setHrFilter(isSelected ? 'all' : src.name)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  border: isSelected
+                    ? (isAgent ? '2px solid #d97706' : '2px solid #2563eb')
+                    : '1px solid #cbd5e1',
+                  background: isSelected
+                    ? (isAgent ? '#fef3c7' : '#eff6ff')
+                    : '#ffffff',
+                  color: isSelected
+                    ? (isAgent ? '#92400e' : '#1d4ed8')
+                    : '#334155',
+                  boxShadow: isSelected ? '0 2px 4px rgba(0,0,0,0.06)' : 'none'
+                }}
+              >
+                <span>{isAgent ? '🤝 Agent:' : '👤 HR:'}</span>
+                <span style={{ fontWeight: 800 }}>{src.name}</span>
+                <span style={{
+                  background: isSelected ? (isAgent ? '#fbbf24' : '#93c5fd') : '#f1f5f9',
+                  color: isSelected ? (isAgent ? '#78350f' : '#1e3a8a') : '#475569',
+                  padding: '1px 6px',
+                  borderRadius: '10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 800
+                }}>
+                  {src.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Search & Status Filter */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
@@ -507,7 +636,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           <option value="Not Interested">Not Interested</option>
         </select>
 
-        {/* HR Name Filter Dropdown */}
+        {/* HR & Agent Filter Dropdown */}
         <select
           value={hrFilter}
           onChange={(e) => setHrFilter(e.target.value)}
@@ -522,10 +651,10 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             cursor: 'pointer'
           }}
         >
-          <option value="all">👤 All HRs ({applications.length})</option>
-          {hrList.map(hr => (
-            <option key={hr.name} value={hr.name}>
-              {hr.name} {hr.code ? `(${hr.code})` : ''} — {hr.count} candidates
+          <option value="all">👥 All HRs & Agents ({applications.length})</option>
+          {sourcesList.map(src => (
+            <option key={`${src.type}-${src.name}`} value={src.name}>
+              {src.type === 'Agent' ? '🤝 Agent:' : '👤 HR:'} {src.name} {src.code ? `(${src.code})` : ''} — {src.count} processing
             </option>
           ))}
         </select>

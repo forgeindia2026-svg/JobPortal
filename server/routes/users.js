@@ -162,6 +162,7 @@ router.put('/hr/:id', async (req, res) => {
     if (profilePhoto !== undefined) hrUser.profilePhoto = profilePhoto;
     if (branch !== undefined) hrUser.branch = branch;
     if (req.body.isFollowUpHr !== undefined) hrUser.isFollowUpHr = Boolean(req.body.isFollowUpHr);
+    if (req.body.followUpAssignedSources !== undefined) hrUser.followUpAssignedSources = req.body.followUpAssignedSources;
     if (password && password.trim()) {
       hrUser.passwordHash = 'dummy_hash_' + password;
     }
@@ -179,10 +180,13 @@ router.put('/hr/:id', async (req, res) => {
 router.put('/hr/:id/follow-up', async (req, res) => {
   try {
     const { id } = req.params;
-    const { isFollowUpHr } = req.body;
+    const { isFollowUpHr, followUpAssignedSources } = req.body;
+    const updateSet = {};
+    if (isFollowUpHr !== undefined) updateSet.isFollowUpHr = Boolean(isFollowUpHr);
+    if (followUpAssignedSources !== undefined) updateSet.followUpAssignedSources = followUpAssignedSources;
     const hrUser = await UserModel.findOneAndUpdate(
       { $or: [{ id }, { _id: id }], role: 'hr' },
-      { $set: { isFollowUpHr: Boolean(isFollowUpHr) } },
+      { $set: updateSet },
       { returnDocument: 'after' }
     );
     if (!hrUser) return res.status(404).json({ error: 'HR user not found.' });

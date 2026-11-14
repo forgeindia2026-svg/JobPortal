@@ -395,45 +395,80 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   };
 
 
-  const handleToggleFollowUpHr = async (hr) => {
-    const newStatus = !hr.isFollowUpHr;
+  // Follow-up HR Source Assignment State
+  const [followUpConfigHr, setFollowUpConfigHr] = useState(null);
+  const [followUpAccessEnabled, setFollowUpAccessEnabled] = useState(false);
+  const [followUpSourceMode, setFollowUpSourceMode] = useState('all'); // 'all' | 'specific'
+  const [followUpSelectedSources, setFollowUpSelectedSources] = useState([]);
+  const [followUpSourceSearch, setFollowUpSourceSearch] = useState('');
+  const [followUpSaving, setFollowUpSaving] = useState(false);
+
+  const handleOpenFollowUpConfig = (hr) => {
+    setFollowUpConfigHr(hr);
+    setFollowUpAccessEnabled(Boolean(hr.isFollowUpHr));
+    const existing = Array.isArray(hr.followUpAssignedSources) ? hr.followUpAssignedSources : [];
+    if (existing.length === 0 || existing.includes('all')) {
+      setFollowUpSourceMode('all');
+      setFollowUpSelectedSources([]);
+    } else {
+      setFollowUpSourceMode('specific');
+      setFollowUpSelectedSources(existing);
+    }
+  };
+
+  const handleSaveFollowUpConfig = async () => {
+    if (!followUpConfigHr) return;
+    setFollowUpSaving(true);
+    const targetSources = (!followUpAccessEnabled)
+      ? []
+      : (followUpSourceMode === 'all' ? ['all'] : followUpSelectedSources);
+
     try {
-      // 1. Update HR document directly in backend MongoDB
       await Promise.allSettled([
-        fetch(`${API_URL}/api/users/hr/${hr.id}/follow-up`, {
+        fetch(`${API_URL}/api/users/hr/${followUpConfigHr.id}/follow-up`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: newStatus })
+          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
         }),
-        fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+        fetch(`${API_URL}/api/users/hr/${followUpConfigHr.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: newStatus })
+          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
         }),
-        fetch(`${API_URL}/api/follow-ups/toggle-hr/${hr.id}`, {
+        fetch(`${API_URL}/api/follow-ups/toggle-hr/${followUpConfigHr.id}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: newStatus })
+          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
         })
       ]);
 
-      // 2. Keep local storage synced for instant offline-first speed
       try {
         const stored = JSON.parse(localStorage.getItem('fic_follow_up_hrs') || '{}');
-        if (newStatus) {
-          stored[hr.id] = true;
+        if (followUpAccessEnabled) {
+          stored[followUpConfigHr.id] = { enabled: true, sources: targetSources };
         } else {
-          delete stored[hr.id];
+          delete stored[followUpConfigHr.id];
         }
         localStorage.setItem('fic_follow_up_hrs', JSON.stringify(stored));
       } catch (e) {}
 
-      // 4. Update local state
-      setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, isFollowUpHr: newStatus } : h));
+      setHrs(prev => prev.map(h => h.id === followUpConfigHr.id ? {
+        ...h,
+        isFollowUpHr: followUpAccessEnabled,
+        followUpAssignedSources: targetSources
+      } : h));
+
+      setFollowUpConfigHr(null);
     } catch (err) {
-      console.error('Error toggling Follow-up HR:', err);
-      alert('Failed to update Follow-up HR access: ' + err.message);
+      console.error('Error saving Follow-up HR config:', err);
+      alert('Failed to update Follow-up HR configuration: ' + err.message);
+    } finally {
+      setFollowUpSaving(false);
     }
+  };
+
+  const handleToggleFollowUpHr = async (hr) => {
+    handleOpenFollowUpConfig(hr);
   };
 
   const handleTabChange = (tab) => {
@@ -6645,7 +6680,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       <td>
                         <button
                           type="button"
-                          onClick={() => handleToggleFollowUpHr(hr)}
+                          onClick={() => handleOpenFollowUpConfig(hr)}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -6660,10 +6695,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             cursor: 'pointer',
                             transition: 'all 0.15s ease'
                           }}
-                          title={hr.isFollowUpHr ? 'Click to disable Follow-up access' : 'Click to enable Follow-up access'}
+                          title={hr.isFollowUpHr ? 'Click to configure Follow-up assigned HRs & Agents' : 'Click to enable Follow-up access'}
                         >
                           <Headphones size={13} color={hr.isFollowUpHr ? '#059669' : '#94a3b8'} />
-                          {hr.isFollowUpHr ? 'Assigned ✓' : 'Assign +'}
+                          {hr.isFollowUpHr
+                            ? (Array.isArray(hr.followUpAssignedSources) && hr.followUpAssignedSources.length > 0 && !hr.followUpAssignedSources.includes('all')
+                              ? `Assigned (${hr.followUpAssignedSources.length}) ✓`
+                              : 'Assigned (All) ✓')
+                            : 'Assign +'}
                         </button>
                       </td>
                       <td><span className="badge badge-active">Active</span></td>
@@ -6860,7 +6899,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleToggleFollowUpHr(hr)}
+                          onClick={() => handleOpenFollowUpConfig(hr)}
                           style={{
                             padding: '4px 10px',
                             borderRadius: '6px',
@@ -6872,7 +6911,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             cursor: 'pointer'
                           }}
                         >
-                          {hr.isFollowUpHr ? 'Assigned ✓' : 'Assign +'}
+                          {hr.isFollowUpHr
+                            ? (Array.isArray(hr.followUpAssignedSources) && hr.followUpAssignedSources.length > 0 && !hr.followUpAssignedSources.includes('all')
+                              ? `Assigned (${hr.followUpAssignedSources.length}) ✓`
+                              : 'Assigned (All) ✓')
+                            : 'Assign +'}
                         </button>
                       </div>
                       {/* Actions Bar */}
@@ -10333,6 +10376,266 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   {incentiveSaving ? 'Saving...' : '✅ Save Incentive'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Follow-up HR Source Configuration Modal */}
+      {followUpConfigHr && (
+        <div className="modal-overlay" onClick={() => setFollowUpConfigHr(null)}>
+          <div
+            className="modal"
+            onClick={e => e.stopPropagation()}
+            style={{ maxWidth: '600px', width: '95%', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', borderRadius: '16px' }}
+          >
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px', marginBottom: '14px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Headphones size={20} color="#059669" />
+                  Follow-up Central Access: {followUpConfigHr.name}
+                </h3>
+                <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                  Configure which HRs and Agents {followUpConfigHr.name} can follow up on.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFollowUpConfigHr(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '4px' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Access Toggle */}
+            <div style={{
+              background: followUpAccessEnabled ? '#ecfdf5' : '#f8fafc',
+              border: followUpAccessEnabled ? '1.5px solid #a7f3d0' : '1.5px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '12px 16px',
+              marginBottom: '1rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.9rem', color: followUpAccessEnabled ? '#047857' : '#334155' }}>
+                  {followUpAccessEnabled ? '✅ Follow-up Access Enabled' : '⏸️ Follow-up Access Disabled'}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
+                  {followUpAccessEnabled ? 'This HR can access the Follow-up Central pipeline in Web & Mobile' : 'Toggle on to grant follow-up pipeline access'}
+                </div>
+              </div>
+              <label style={{ position: 'relative', display: 'inline-block', width: '48px', height: '26px', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={followUpAccessEnabled}
+                  onChange={e => setFollowUpAccessEnabled(e.target.checked)}
+                  style={{ opacity: 0, width: 0, height: 0 }}
+                />
+                <span style={{
+                  position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
+                  backgroundColor: followUpAccessEnabled ? '#10b981' : '#cbd5e1',
+                  borderRadius: '26px',
+                  transition: '0.2s'
+                }}>
+                  <span style={{
+                    position: 'absolute', content: '""', height: '20px', width: '20px', left: followUpAccessEnabled ? '25px' : '3px', bottom: '3px',
+                    backgroundColor: 'white', borderRadius: '50%', transition: '0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                  }} />
+                </span>
+              </label>
+            </div>
+
+            {followUpAccessEnabled && (
+              <>
+                {/* Source Selection Mode */}
+                <div style={{ marginBottom: '1rem' }}>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '8px' }}>
+                    Select HR & Agent Sources for Follow-up:
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpSourceMode('all')}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: followUpSourceMode === 'all' ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                        background: followUpSourceMode === 'all' ? '#eff6ff' : '#ffffff',
+                        color: followUpSourceMode === 'all' ? '#1d4ed8' : '#475569',
+                        fontWeight: 700,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      🌐 All HRs & Agents
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpSourceMode('specific')}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: followUpSourceMode === 'specific' ? '2px solid #059669' : '1px solid #cbd5e1',
+                        background: followUpSourceMode === 'specific' ? '#ecfdf5' : '#ffffff',
+                        color: followUpSourceMode === 'specific' ? '#047857' : '#475569',
+                        fontWeight: 700,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      🎯 Specific HRs & Agents ({followUpSelectedSources.length})
+                    </button>
+                  </div>
+                </div>
+
+                {followUpSourceMode === 'specific' && (
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px', marginBottom: '1rem' }}>
+                    {/* Search filter for sources */}
+                    <input
+                      type="text"
+                      placeholder="Search HR or Agent name..."
+                      value={followUpSourceSearch}
+                      onChange={e => setFollowUpSourceSearch(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.82rem',
+                        marginBottom: '10px'
+                      }}
+                    />
+
+                    {/* HR List */}
+                    <div style={{ marginBottom: '10px' }}>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#1e40af', textTransform: 'uppercase', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        👤 HR Team Members ({hrs.filter(h => h.id !== followUpConfigHr.id && h.name !== '__FOLLOW_UP_HR_MARKER__').length}):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '140px', overflowY: 'auto' }}>
+                        {hrs
+                          .filter(h => h.id !== followUpConfigHr.id && h.name !== '__FOLLOW_UP_HR_MARKER__')
+                          .filter(h => !followUpSourceSearch || h.name.toLowerCase().includes(followUpSourceSearch.toLowerCase()))
+                          .map(h => {
+                            const isChecked = followUpSelectedSources.some(s => s.toLowerCase() === h.name.toLowerCase() || s.toLowerCase() === (h.referralCode || '').toLowerCase());
+                            return (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => {
+                                  if (isChecked) {
+                                    setFollowUpSelectedSources(prev => prev.filter(s => s.toLowerCase() !== h.name.toLowerCase() && s.toLowerCase() !== (h.referralCode || '').toLowerCase()));
+                                  } else {
+                                    setFollowUpSelectedSources(prev => [...prev, h.name]);
+                                  }
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  borderRadius: '16px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  border: isChecked ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                  background: isChecked ? '#eff6ff' : '#ffffff',
+                                  color: isChecked ? '#1d4ed8' : '#334155'
+                                }}
+                              >
+                                <span>{isChecked ? '✓' : '+'}</span>
+                                <span>{h.name}</span>
+                                {h.referralCode && <span style={{ fontSize: '0.68rem', color: '#64748b' }}>({h.referralCode})</span>}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+
+                    {/* Agent List */}
+                    <div>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#b45309', textTransform: 'uppercase', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        🤝 Registered Agents ({allAgents.filter(a => a.name !== '__FOLLOW_UP_HR_MARKER__').length}):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '140px', overflowY: 'auto' }}>
+                        {allAgents
+                          .filter(a => a.name !== '__FOLLOW_UP_HR_MARKER__')
+                          .filter(a => !followUpSourceSearch || a.name.toLowerCase().includes(followUpSourceSearch.toLowerCase()))
+                          .map(a => {
+                            const isChecked = followUpSelectedSources.some(s => s.toLowerCase() === a.name.toLowerCase() || s.toLowerCase() === (a.referralCode || '').toLowerCase());
+                            return (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() => {
+                                  if (isChecked) {
+                                    setFollowUpSelectedSources(prev => prev.filter(s => s.toLowerCase() !== a.name.toLowerCase() && s.toLowerCase() !== (a.referralCode || '').toLowerCase()));
+                                  } else {
+                                    setFollowUpSelectedSources(prev => [...prev, a.name]);
+                                  }
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  borderRadius: '16px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  border: isChecked ? '1.5px solid #d97706' : '1px solid #cbd5e1',
+                                  background: isChecked ? '#fef3c7' : '#ffffff',
+                                  color: isChecked ? '#92400e' : '#334155'
+                                }}
+                              >
+                                <span>{isChecked ? '✓' : '+'}</span>
+                                <span>{a.name}</span>
+                                {a.referralCode && <span style={{ fontSize: '0.68rem', color: '#64748b' }}>({a.referralCode})</span>}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Info Note on Processing Only */}
+                <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '10px 14px', marginBottom: '1rem', fontSize: '0.78rem', color: '#065f46' }}>
+                  <strong>🔒 Automatic Pipeline Scoping:</strong> In Follow-up Central, candidates are strictly filtered to show <strong>ONLY active candidates in &quot;Processing&quot;</strong>. Terminal statuses like <code>Selected</code> and <code>Rejected</code> are automatically hidden.
+                </div>
+              </>
+            )}
+
+            {/* Modal Actions */}
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '1rem' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setFollowUpConfigHr(null)}
+                style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={followUpSaving}
+                onClick={handleSaveFollowUpConfig}
+                style={{ padding: '8px 20px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #10b981, #059669)', border: 'none', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {followUpSaving ? 'Saving...' : '💾 Save Assignment'}
+              </button>
             </div>
           </div>
         </div>
