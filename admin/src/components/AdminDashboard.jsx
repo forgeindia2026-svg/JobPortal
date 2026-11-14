@@ -1557,7 +1557,21 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const isCandidateInBranch = (app, targetBranch, hrsList = []) => {
     if (!targetBranch || targetBranch.toLowerCase() === 'all') return true;
     const bLower = targetBranch.trim().toLowerCase();
+    const isTargetBengaluru = bLower === 'bengaluru' || bLower === 'bangalore';
 
+    const refCode = String(app.referredBy || '').trim().toLowerCase();
+    const hr = (hrsList || []).find(h => String(h.referralCode || '').trim().toLowerCase() === refCode);
+    const hrBranch = String(hr?.branch || hr?.teamLeaderBranch || '').trim().toLowerCase();
+
+    // 1. If referred by an HR who has a branch, the HR's branch is the STRICT authority
+    if (hrBranch) {
+      if (isTargetBengaluru) {
+        return hrBranch.includes('bangalore') || hrBranch.includes('bengaluru');
+      }
+      return hrBranch.includes(bLower);
+    }
+
+    // 2. Direct application fallback (no HR): use candidate location / city
     const candLoc = String(
       app.candidateLocation || 
       app.location || 
@@ -1566,16 +1580,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       ''
     ).trim().toLowerCase();
 
-    const refCode = String(app.referredBy || '').trim().toLowerCase();
-    const hr = (hrsList || []).find(h => String(h.referralCode || '').trim().toLowerCase() === refCode);
-    const hrBranch = String(hr?.branch || '').trim().toLowerCase();
-
-    if (bLower === 'bengaluru' || bLower === 'bangalore') {
-      return candLoc.includes('bangalore') || candLoc.includes('bengaluru') ||
-             hrBranch.includes('bangalore') || hrBranch.includes('bengaluru');
+    if (isTargetBengaluru) {
+      return candLoc.includes('bangalore') || candLoc.includes('bengaluru');
     }
 
-    return candLoc.includes(bLower) || hrBranch.includes(bLower);
+    return candLoc.includes(bLower);
   };
 
   // Dynamic available branches
