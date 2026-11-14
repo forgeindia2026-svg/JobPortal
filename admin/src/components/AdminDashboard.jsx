@@ -764,6 +764,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [savingHrRef, setSavingHrRef] = useState(false);
 
   const [appDateFilter, setAppDateFilter] = useState('all');
+  const [appBranchFilter, setAppBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru'
   const [appCustomStartDate, setAppCustomStartDate] = useState('');
   const [appCustomEndDate, setAppCustomEndDate] = useState('');
   const [appSearchQuery, setAppSearchQuery] = useState('');
@@ -1559,7 +1560,37 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const thisMonthAppCount = validApplications.filter(a => isThisMonth(a.appliedAt)).length;
   const customAppCount = validApplications.filter(a => isInCustomDateRange(a.appliedAt, appCustomStartDate, appCustomEndDate)).length;
 
+  const appBranchCounts = useMemo(() => {
+    let krishnagiri = 0;
+    let bengaluru = 0;
+    validApplications.forEach(app => {
+      const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
+      const refCode = String(app.referredBy || '').toLowerCase();
+      const hr = (hrs || []).find(h => String(h.referralCode || '').toLowerCase() === refCode);
+      const hrBranch = String(hr?.branch || '').toLowerCase();
+
+      if (candLoc.includes('krishnagiri') || hrBranch.includes('krishnagiri')) krishnagiri++;
+      if (candLoc.includes('bangalore') || candLoc.includes('bengaluru') || hrBranch.includes('bangalore') || hrBranch.includes('bengaluru')) bengaluru++;
+    });
+    return { all: validApplications.length, krishnagiri, bengaluru };
+  }, [validApplications, hrs]);
+
   const filteredApplications = validApplications.filter(app => {
+    // Branch / Location filter (Krishnagiri / Bengaluru / All)
+    if (appBranchFilter === 'krishnagiri') {
+      const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
+      const refCode = String(app.referredBy || '').toLowerCase();
+      const hr = (hrs || []).find(h => String(h.referralCode || '').toLowerCase() === refCode);
+      const hrBranch = String(hr?.branch || '').toLowerCase();
+      if (!candLoc.includes('krishnagiri') && !hrBranch.includes('krishnagiri')) return false;
+    } else if (appBranchFilter === 'bengaluru') {
+      const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
+      const refCode = String(app.referredBy || '').toLowerCase();
+      const hr = (hrs || []).find(h => String(h.referralCode || '').toLowerCase() === refCode);
+      const hrBranch = String(hr?.branch || '').toLowerCase();
+      if (!candLoc.includes('bangalore') && !candLoc.includes('bengaluru') && !hrBranch.includes('bangalore') && !hrBranch.includes('bengaluru')) return false;
+    }
+
     if (appDateFilter === 'today' && !isToday(app.appliedAt)) return false;
     if (appDateFilter === 'yesterday' && !isYesterday(app.appliedAt)) return false;
     if (appDateFilter === 'last7' && !isLast7Days(app.appliedAt)) return false;
@@ -4170,6 +4201,66 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               )}
             </div>
 
+            {/* Location / Branch Filter Pills (All, Krishnagiri, Bengaluru) */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569', marginRight: '4px' }}>
+                📍 Filter Branch:
+              </span>
+              <button
+                onClick={() => setAppBranchFilter('all')}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: 'none',
+                  background: appBranchFilter === 'all' ? '#0f172a' : '#fff',
+                  color: appBranchFilter === 'all' ? 'white' : '#475569',
+                  boxShadow: appBranchFilter === 'all' ? '0 2px 4px rgba(15,23,42,0.2)' : '0 1px 2px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s'
+                }}
+              >
+                All Branches ({appBranchCounts.all})
+              </button>
+
+              <button
+                onClick={() => setAppBranchFilter('krishnagiri')}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: 'none',
+                  background: appBranchFilter === 'krishnagiri' ? '#2563eb' : '#fff',
+                  color: appBranchFilter === 'krishnagiri' ? 'white' : '#1d4ed8',
+                  boxShadow: appBranchFilter === 'krishnagiri' ? '0 4px 6px -1px rgba(37,99,235,0.3)' : '0 1px 2px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s'
+                }}
+              >
+                Krishnagiri ({appBranchCounts.krishnagiri})
+              </button>
+
+              <button
+                onClick={() => setAppBranchFilter('bengaluru')}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: 'none',
+                  background: appBranchFilter === 'bengaluru' ? '#7c3aed' : '#fff',
+                  color: appBranchFilter === 'bengaluru' ? 'white' : '#6d28d9',
+                  boxShadow: appBranchFilter === 'bengaluru' ? '0 4px 6px -1px rgba(124,58,237,0.3)' : '0 1px 2px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s'
+                }}
+              >
+                Bengaluru ({appBranchCounts.bengaluru})
+              </button>
+            </div>
+
             {/* Quick Date Filter Pills */}
             <div style={{ display: 'flex', gap: '8px', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <button
@@ -4550,6 +4641,67 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   }}
                 >
                   Custom Range {appDateFilter === 'custom' && (appCustomStartDate || appCustomEndDate) ? `(${customAppCount})` : ''}
+                </button>
+              </div>
+
+              {/* Row 2.5: Swipeable Location / Branch Filter Chips (All, Krishnagiri, Bengaluru) */}
+              <div style={{
+                display: 'flex',
+                gap: '6px',
+                overflowX: 'auto',
+                whiteSpace: 'nowrap',
+                paddingBottom: '2px',
+                marginTop: '6px',
+                WebkitOverflowScrolling: 'touch',
+                scrollbarWidth: 'none'
+              }}>
+                <button
+                  onClick={() => setAppBranchFilter('all')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: 'none',
+                    flexShrink: 0,
+                    background: appBranchFilter === 'all' ? '#0f172a' : '#f1f5f9',
+                    color: appBranchFilter === 'all' ? '#fff' : '#475569'
+                  }}
+                >
+                  All Branches ({appBranchCounts.all})
+                </button>
+                <button
+                  onClick={() => setAppBranchFilter('krishnagiri')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: 'none',
+                    flexShrink: 0,
+                    background: appBranchFilter === 'krishnagiri' ? '#2563eb' : '#eff6ff',
+                    color: appBranchFilter === 'krishnagiri' ? '#fff' : '#1d4ed8'
+                  }}
+                >
+                  📍 Krishnagiri ({appBranchCounts.krishnagiri})
+                </button>
+                <button
+                  onClick={() => setAppBranchFilter('bengaluru')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: 'none',
+                    flexShrink: 0,
+                    background: appBranchFilter === 'bengaluru' ? '#7c3aed' : '#f5f3ff',
+                    color: appBranchFilter === 'bengaluru' ? '#fff' : '#6d28d9'
+                  }}
+                >
+                  📍 Bengaluru ({appBranchCounts.bengaluru})
                 </button>
               </div>
 
