@@ -15,6 +15,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
   const [applications, setApplications] = useState([]);
   const [counts, setCounts] = useState({ total: 0, unclaimed: 0, myFollowUps: 0 });
   const [serverSources, setServerSources] = useState([]);
+  const [assignedSources, setAssignedSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -33,7 +34,8 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     try {
       setLoading(true);
       const scope = activeSubTab === 'my' ? 'my' : activeSubTab === 'unclaimed' ? 'unclaimed' : 'all';
-      const hrIdParam = currentUser?.id ? `&hrId=${encodeURIComponent(currentUser.id)}` : '';
+      const userParam = currentUser?.id || currentUser?._id || currentUser?.referralCode || currentUser?.email || '';
+      const hrIdParam = userParam ? `&hrId=${encodeURIComponent(userParam)}` : '';
       
       let poolLoaded = false;
       try {
@@ -43,6 +45,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
           setApplications(Array.isArray(data.applications) ? data.applications : []);
           if (data.counts) setCounts(data.counts);
           if (Array.isArray(data.sourcesList)) setServerSources(data.sourcesList);
+          if (Array.isArray(data.assignedSources)) setAssignedSources(data.assignedSources);
           poolLoaded = true;
         }
       } catch (e) {
@@ -346,10 +349,48 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     );
   };
 
+  // Derive effective assigned sources for this user (if restricted to specific HRs/Agents)
+  const effectiveAssigned = React.useMemo(() => {
+    if (Array.isArray(assignedSources) && assignedSources.length > 0) {
+      const filtered = assignedSources.map(s => String(s || '').trim().toLowerCase()).filter(s => s && s !== 'all');
+      if (filtered.length > 0) return filtered;
+      if (assignedSources.includes('all')) return [];
+    }
+    if (Array.isArray(currentUser?.followUpAssignedSources) && currentUser.followUpAssignedSources.length > 0) {
+      const filtered = currentUser.followUpAssignedSources.map(s => String(s || '').trim().toLowerCase()).filter(s => s && s !== 'all');
+      if (filtered.length > 0) return filtered;
+      if (currentUser.followUpAssignedSources.includes('all')) return [];
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem('fic_follow_up_hrs') || '{}');
+      const myCfg = stored[currentUser?.id] || stored[currentUser?.referralCode] || stored[currentUser?._id];
+      if (myCfg && Array.isArray(myCfg.sources)) {
+        const filtered = myCfg.sources.map(s => String(s || '').trim().toLowerCase()).filter(s => s && s !== 'all');
+        if (filtered.length > 0) return filtered;
+      }
+    } catch (e) {}
+
+    return [];
+  }, [assignedSources, currentUser]);
+
+  // Scoped applications strictly restricted to assigned sources (if any)
+  const scopedApplications = React.useMemo(() => {
+    if (effectiveAssigned.length === 0) return applications;
+    return applications.filter(a => {
+      const hName = String(a.hrName || '').toLowerCase().trim();
+      const sName = String(a.sourceName || '').toLowerCase().trim();
+      const pName = String(a.partnerName || '').toLowerCase().trim();
+      const hCode = String(a.hrCode || '').toLowerCase().trim();
+      const refBy = String(a.referredBy || '').toLowerCase().trim();
+      return effectiveAssigned.some(target =>
+        hName === target || sName === target || pName === target || hCode === target || refBy === target
+      );
+    });
+  }, [applications, effectiveAssigned]);
+
   const sourcesList = React.useMemo(() => {
-    if (serverSources && serverSources.length > 0) return serverSources;
     const map = {};
-    applications.forEach(a => {
+    scopedApplications.forEach(a => {
       const name = (a.sourceName || a.hrName || a.referredBy || 'Direct Sourced').trim();
       const type = a.sourceType || (a.isPartnerReferral ? 'Agent' : 'HR');
       const code = a.hrCode || a.referredBy || '';
@@ -359,13 +400,32 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       }
       map[key].count += 1;
     });
+
+    // If assigned to specific sources but some have 0 active processing apps, still show their pill with 0 count
+    if (effectiveAssigned.length > 0) {
+      effectiveAssigned.forEach(assignedName => {
+        const exists = Object.keys(map).some(k => k.split(':::')[1] === assignedName);
+        if (!exists) {
+          map[`HR:::${assignedName}`] = {
+            name: assignedName.charAt(0).toUpperCase() + assignedName.slice(1),
+            type: 'HR',
+            code: '',
+            count: 0
+          };
+        }
+      });
+    }
+
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [applications, serverSources]);
+  }, [scopedApplications, effectiveAssigned]);
 
   // Backward compatibility alias
   const hrList = sourcesList;
 
-  const filteredApps = applications.filter(a => {
+  const displayTotalCount = scopedApplications.length;
+  const displayUnclaimedCount = scopedApplications.filter(a => !a.followUpAssignedTo).length;
+
+  const filteredApps = scopedApplications.filter(a => {
     const q = search.toLowerCase().trim();
     const matchesSearch =
       !q ||
@@ -428,13 +488,13 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '1.5rem' }}>
         <div style={{ background: '#fff', padding: '14px 16px', borderRadius: '12px', border: '1.5px solid #e2e8f0' }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>All Applications</div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>{counts.total}</div>
+          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>{displayTotalCount}</div>
           <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Direct + Partner Leads</div>
         </div>
 
         <div style={{ background: '#fef3c7', padding: '14px 16px', borderRadius: '12px', border: '1.5px solid #fde68a' }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>Unclaimed In Pool</div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#92400e', marginTop: '4px' }}>{counts.unclaimed}</div>
+          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#92400e', marginTop: '4px' }}>{displayUnclaimedCount}</div>
           <div style={{ fontSize: '0.72rem', color: '#b45309' }}>Available for follow-up HRs to pick</div>
         </div>
 
@@ -480,7 +540,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             color: activeSubTab === 'unclaimed' ? '#fff' : '#475569'
           }}
         >
-          ⚡ Unclaimed Pool ({counts.unclaimed})
+          ⚡ Unclaimed Pool ({displayUnclaimedCount})
         </button>
 
         <button
@@ -496,7 +556,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             color: activeSubTab === 'all' ? '#fff' : '#475569'
           }}
         >
-          🌐 All Applications ({counts.total})
+          🌐 All Applications ({displayTotalCount})
         </button>
       </div>
 
@@ -554,7 +614,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
               boxShadow: hrFilter === 'all' ? '0 1px 3px rgba(37,99,235,0.15)' : 'none'
             }}
           >
-            👥 All Sources ({applications.length})
+            👥 All Sources ({displayTotalCount})
           </button>
 
           {sourcesList.map(src => {
@@ -651,7 +711,7 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
             cursor: 'pointer'
           }}
         >
-          <option value="all">👥 All HRs & Agents ({applications.length})</option>
+          <option value="all">👥 All HRs & Agents ({displayTotalCount})</option>
           {sourcesList.map(src => (
             <option key={`${src.type}-${src.name}`} value={src.name}>
               {src.type === 'Agent' ? '🤝 Agent:' : '👤 HR:'} {src.name} {src.code ? `(${src.code})` : ''} — {src.count} processing

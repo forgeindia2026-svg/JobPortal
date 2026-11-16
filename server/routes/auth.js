@@ -164,6 +164,8 @@ router.post('/login', async (req, res) => {
         canAccessManipalPayout: Boolean(user.canAccessManipalPayout || false),
         allowedBanks: Array.isArray(user.allowedBanks) ? user.allowedBanks : [],
         allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
+        isFollowUpHr: Boolean(user.isFollowUpHr || false),
+        followUpAssignedSources: Array.isArray(user.followUpAssignedSources) ? user.followUpAssignedSources : [],
         approvalStatus: user.approvalStatus || 'approved'
       }
     });

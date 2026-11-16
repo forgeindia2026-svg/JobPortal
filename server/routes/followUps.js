@@ -57,14 +57,20 @@ router.get('/pool', async (req, res) => {
     let myIds = [];
     let requestingUser = null;
     if (hrId) {
-      myIds.push(String(hrId).trim());
-      requestingUser = await UserModel.findOne({
-        $or: [
-          { id: hrId },
-          { referralCode: hrId },
-          ...(typeof hrId === 'string' && hrId.length === 24 && /^[0-9a-fA-F]{24}$/.test(hrId) ? [{ _id: hrId }] : [])
-        ]
-      }).lean();
+      const qId = String(hrId).trim();
+      myIds.push(qId);
+      const mongoose = require('mongoose');
+      const isHex = mongoose.Types.ObjectId.isValid(qId);
+      const orClauses = [
+        { id: qId },
+        { referralCode: qId },
+        { email: qId.toLowerCase() },
+        { name: new RegExp(`^${qId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      ];
+      if (isHex) {
+        orClauses.push({ _id: new mongoose.Types.ObjectId(qId) });
+      }
+      requestingUser = await UserModel.findOne({ $or: orClauses }).lean();
       if (requestingUser) {
         if (requestingUser.id && !myIds.includes(requestingUser.id)) myIds.push(requestingUser.id);
         if (requestingUser.referralCode && !myIds.includes(requestingUser.referralCode)) myIds.push(requestingUser.referralCode);
@@ -382,7 +388,20 @@ router.post('/toggle-hr/:hrId', async (req, res) => {
     const { hrId } = req.params;
     const { isFollowUpHr, followUpAssignedSources } = req.body;
 
-    const hr = await UserModel.findOne({ id: hrId, role: 'hr' });
+    const mongoose = require('mongoose');
+    const isObjectId = mongoose.Types.ObjectId.isValid(hrId);
+    const query = {
+      role: 'hr',
+      $or: [
+        { id: hrId },
+        { referralCode: hrId }
+      ]
+    };
+    if (isObjectId) {
+      query.$or.push({ _id: new mongoose.Types.ObjectId(hrId) });
+    }
+
+    const hr = await UserModel.findOne(query);
     if (!hr) {
       return res.status(404).json({ error: 'HR user not found.' });
     }

@@ -424,23 +424,23 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       : (followUpSourceMode === 'all' ? ['all'] : followUpSelectedSources);
 
     try {
-      await Promise.allSettled([
-        fetch(`${API_URL}/api/users/hr/${followUpConfigHr.id}/follow-up`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
-        }),
-        fetch(`${API_URL}/api/users/hr/${followUpConfigHr.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
-        }),
-        fetch(`${API_URL}/api/follow-ups/toggle-hr/${followUpConfigHr.id}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
-        })
-      ]);
+      const hrIdentifier = followUpConfigHr.id || followUpConfigHr._id || followUpConfigHr.referralCode;
+      const res = await fetch(`${API_URL}/api/users/hr/${hrIdentifier}/follow-up`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `Server returned ${res.status}`);
+      }
+
+      // Redundant sync to toggle endpoint
+      fetch(`${API_URL}/api/follow-ups/toggle-hr/${hrIdentifier}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isFollowUpHr: followUpAccessEnabled, followUpAssignedSources: targetSources })
+      }).catch(() => {});
 
       try {
         const stored = JSON.parse(localStorage.getItem('fic_follow_up_hrs') || '{}');
@@ -452,7 +452,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         localStorage.setItem('fic_follow_up_hrs', JSON.stringify(stored));
       } catch (e) {}
 
-      setHrs(prev => prev.map(h => h.id === followUpConfigHr.id ? {
+      setHrs(prev => prev.map(h => (h.id === followUpConfigHr.id || h._id === followUpConfigHr._id) ? {
         ...h,
         isFollowUpHr: followUpAccessEnabled,
         followUpAssignedSources: targetSources

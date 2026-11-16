@@ -184,8 +184,22 @@ router.put('/hr/:id/follow-up', async (req, res) => {
     const updateSet = {};
     if (isFollowUpHr !== undefined) updateSet.isFollowUpHr = Boolean(isFollowUpHr);
     if (followUpAssignedSources !== undefined) updateSet.followUpAssignedSources = followUpAssignedSources;
+
+    const mongoose = require('mongoose');
+    const isObjectId = mongoose.Types.ObjectId.isValid(id);
+    const query = {
+      role: 'hr',
+      $or: [
+        { id: id },
+        { referralCode: id }
+      ]
+    };
+    if (isObjectId) {
+      query.$or.push({ _id: new mongoose.Types.ObjectId(id) });
+    }
+
     const hrUser = await UserModel.findOneAndUpdate(
-      { $or: [{ id }, { _id: id }], role: 'hr' },
+      query,
       { $set: updateSet },
       { returnDocument: 'after' }
     );
