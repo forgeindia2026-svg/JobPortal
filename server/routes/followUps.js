@@ -78,20 +78,10 @@ router.get('/pool', async (req, res) => {
       }
     }
 
-    // Fetch valid non-pending applications
-    let query = {
+    // Fetch valid non-pending applications (fetch entire candidate pool so counts and sources are always accurate)
+    const query = {
       status: { $ne: 'Payment Pending' }
     };
-
-    if (scope === 'my' && myIds.length > 0) {
-      query.followUpAssignedTo = { $in: myIds };
-    } else if (scope === 'unclaimed') {
-      query.$or = [
-        { followUpAssignedTo: null },
-        { followUpAssignedTo: '' },
-        { followUpAssignedTo: { $exists: false } }
-      ];
-    }
 
     const [apps, candidates, jobs, companies, itProcesses, users] = await Promise.all([
       ApplicationModel.find(query).sort({ appliedAt: -1 }).lean(),
@@ -141,7 +131,7 @@ router.get('/pool', async (req, res) => {
       });
     }
 
-    // Build distinct sources list (HRs and Agents) with active processing candidate counts
+    // Build distinct sources list (HRs and Agents) with active processing candidate counts across entire assigned pool
     const sourceMap = {};
     populated.forEach(a => {
       const name = (a.sourceName || a.hrName || 'Direct Sourced').trim();
@@ -158,10 +148,42 @@ router.get('/pool', async (req, res) => {
       }
       sourceMap[key].count += 1;
     });
+
+    // If restricted to specific sources, ensure all assigned sources exist in sourceMap even if count is 0
+    if (validAssignedSources.length > 0) {
+      validAssignedSources.forEach(target => {
+        const exists = Object.keys(sourceMap).some(k => k.split(':::')[1] === target);
+        if (!exists) {
+          const matchedUser = users.find(u =>
+            (u.name && u.name.toLowerCase().trim() === target) ||
+            (u.referralCode && u.referralCode.toLowerCase().trim() === target)
+          );
+          sourceMap[`HR:::${target}`] = {
+            name: matchedUser?.name || (target.charAt(0).toUpperCase() + target.slice(1)),
+            type: matchedUser?.role === 'agent' ? 'Agent' : 'HR',
+            code: matchedUser?.referralCode || '',
+            count: 0
+          };
+        }
+      });
+    }
+
     const sourcesList = Object.values(sourceMap).sort((a, b) => b.count - a.count);
 
-    // Optional server-side HR / Agent filter if passed (e.g., clicking Anbuselvan)
+    // Summary counts for tabs (accurately computed from the complete assigned processing pool)
+    const totalCount = populated.length;
+    const unclaimedCount = populated.filter(a => !a.followUpAssignedTo).length;
+    const myCount = myIds.length > 0 ? populated.filter(a => myIds.includes(a.followUpAssignedTo)).length : 0;
+
+    // Filter displayed applications by scope tab ('my' | 'unclaimed' | 'all')
     let displayList = populated;
+    if (scope === 'my' && myIds.length > 0) {
+      displayList = populated.filter(a => myIds.includes(a.followUpAssignedTo));
+    } else if (scope === 'unclaimed') {
+      displayList = populated.filter(a => !a.followUpAssignedTo);
+    }
+
+    // Optional server-side HR / Agent filter if passed (e.g., clicking Nandhini)
     if (hrFilter && hrFilter !== 'all') {
       const qLower = String(hrFilter).toLowerCase().trim();
       displayList = displayList.filter(a =>
@@ -173,11 +195,6 @@ router.get('/pool', async (req, res) => {
         String(a.followUpAssignedName || '').toLowerCase().trim() === qLower
       );
     }
-
-    // Summary counts for tabs (scoped strictly to valid processing candidates)
-    const totalCount = populated.length;
-    const unclaimedCount = populated.filter(a => !a.followUpAssignedTo).length;
-    const myCount = myIds.length > 0 ? populated.filter(a => myIds.includes(a.followUpAssignedTo)).length : 0;
 
     res.json({
       applications: displayList,

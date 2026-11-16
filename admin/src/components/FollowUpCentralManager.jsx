@@ -154,6 +154,13 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     fetchFollowUps();
   }, [fetchFollowUps]);
 
+  // If HR has 0 active follow-ups, switch tab to unclaimed pool so they immediately see available candidates
+  useEffect(() => {
+    if (activeSubTab === 'my' && counts.myFollowUps === 0 && counts.unclaimed > 0) {
+      setActiveSubTab('unclaimed');
+    }
+  }, [counts.myFollowUps, counts.unclaimed]);
+
   // Claim application (Pick to My Follow-ups) with backend sync
   const handleClaim = async (app) => {
     if (!currentUser?.id && !currentUser?.referralCode) return;
@@ -389,6 +396,18 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
   }, [applications, effectiveAssigned]);
 
   const sourcesList = React.useMemo(() => {
+    // If the server provided sourcesList computed from the complete assigned processing pool, use it directly!
+    if (Array.isArray(serverSources) && serverSources.length > 0) {
+      if (effectiveAssigned.length > 0) {
+        return serverSources.filter(src => {
+          const sName = String(src.name || '').toLowerCase().trim();
+          const sCode = String(src.code || '').toLowerCase().trim();
+          return effectiveAssigned.some(t => t === sName || t === sCode);
+        });
+      }
+      return serverSources;
+    }
+
     const map = {};
     scopedApplications.forEach(a => {
       const name = (a.sourceName || a.hrName || a.referredBy || 'Direct Sourced').trim();
@@ -417,13 +436,13 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
     }
 
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [scopedApplications, effectiveAssigned]);
+  }, [serverSources, scopedApplications, effectiveAssigned]);
 
   // Backward compatibility alias
   const hrList = sourcesList;
 
-  const displayTotalCount = scopedApplications.length;
-  const displayUnclaimedCount = scopedApplications.filter(a => !a.followUpAssignedTo).length;
+  const displayTotalCount = counts.total !== undefined ? counts.total : scopedApplications.length;
+  const displayUnclaimedCount = counts.unclaimed !== undefined ? counts.unclaimed : scopedApplications.filter(a => !a.followUpAssignedTo).length;
 
   const filteredApps = scopedApplications.filter(a => {
     const q = search.toLowerCase().trim();
@@ -735,6 +754,26 @@ export default function FollowUpCentralManager({ API_URL, currentUser }) {
               ? 'You have not claimed any applications yet. Switch to "Unclaimed Pool" to pick candidates.'
               : 'No applications match your search or filter.'}
           </div>
+          {activeSubTab === 'my' && displayUnclaimedCount > 0 && (
+            <div style={{ marginTop: '1rem' }}>
+              <button
+                onClick={() => setActiveSubTab('unclaimed')}
+                style={{
+                  background: '#d97706',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 18px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(217,119,6,0.2)'
+                }}
+              >
+                ⚡ Go to Unclaimed Pool ({displayUnclaimedCount})
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
