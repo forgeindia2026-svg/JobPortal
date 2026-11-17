@@ -6,6 +6,13 @@ import {
   Award, Flame, Target, ShieldCheck, ChevronDown, ChevronUp, Check, UserCheck, Briefcase, X, FolderKanban, Code
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import {
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext,
+  computeBranchLeaderboardStats
+} from '../utils/leaderboardDateFilter';
 
 const CLOSED_STATUSES = ['selected', 'joined', 'joined manipal', 'converted', 'hired'];
 
@@ -114,6 +121,13 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7'
   const [appSearch, setAppSearch] = useState('');
+
+  // Leaderboard Date Filter
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('overall');
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
 
   // HR list filters
   const [hrSearch, setHrSearch] = useState('');
@@ -1043,9 +1057,10 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                   </div>
                 </div>
 
-                {/* 2 Leadership Boards: Top Applications Received & Top Closers (All Executive HRs) */}
+                {/* 3 Leadership Boards: Top Applications Received, Top Closers, and Branch Top Applications Received */}
                 {(() => {
-                  const validApps = (applications || []).filter(app => {
+                  const filteredByDate = filterApplicationsByDate(applications || [], leaderboardDateFilter, leaderboardCustomMonth);
+                  const validApps = filteredByDate.filter(app => {
                     const s = String(app.status || '').toLowerCase().trim();
                     return s !== 'payment pending' && s !== 'unpaid';
                   });
@@ -1074,11 +1089,92 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                   });
                   const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
                   const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
+                  const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, branches);
+                  const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
+                  const monthOptions = getRecentMonthOptions(12);
 
                   return (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginBottom: '1.75rem' }}>
-                      {/* Top Applications Received Card */}
-                      <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                    <div style={{ marginBottom: '2rem' }}>
+                      {/* Period Filter Bar */}
+                      <div style={{
+                        background: '#ffffff',
+                        borderRadius: '14px',
+                        padding: '14px 18px',
+                        marginBottom: '1rem',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+                        border: '1px solid #e2e8f0',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            📅 Filter Leaderboards:
+                          </span>
+                          <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                            ({activeRangeSubtext})
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                          {LEADERBOARD_DATE_FILTERS.map((f) => {
+                            const isSelected = leaderboardDateFilter === f.id;
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => setLeaderboardDateFilter(f.id)}
+                                style={{
+                                  padding: '6px 14px',
+                                  fontSize: '0.8rem',
+                                  fontWeight: isSelected ? 700 : 500,
+                                  color: isSelected ? '#ffffff' : '#475569',
+                                  background: isSelected ? '#2563eb' : '#f1f5f9',
+                                  border: isSelected ? '1px solid #1d4ed8' : '1px solid #e2e8f0',
+                                  borderRadius: '8px',
+                                  cursor: 'pointer',
+                                  transition: 'all 0.15s ease',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                {f.label}
+                              </button>
+                            );
+                          })}
+
+                          {leaderboardDateFilter === 'month_wise' && (
+                            <select
+                              value={leaderboardCustomMonth}
+                              onChange={(e) => setLeaderboardCustomMonth(e.target.value)}
+                              style={{
+                                padding: '6px 12px',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                color: '#1e293b',
+                                background: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '8px',
+                                cursor: 'pointer',
+                                outline: 'none'
+                              }}
+                            >
+                              {monthOptions.map((m) => (
+                                <option key={m.value} value={m.value}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+                        {/* Top Applications Received Card */}
+                        <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
                         <div style={{ marginBottom: '1.25rem' }}>
                           <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
                             🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSourcers.length} Executive HRs)</span>
@@ -1344,9 +1440,131 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                           </div>
                         )}
                       </div>
+
+                      {/* Branch Top Applications Received Card */}
+                      <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                        <div style={{ marginBottom: '1.25rem' }}>
+                          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                            🏢 Branch Top Applications <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({branchLeaderboardStats.length} Branches)</span>
+                          </h3>
+                          <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                            {activeRangeSubtext} • Click branch to filter applications
+                          </p>
+                        </div>
+                        {branchLeaderboardStats.length === 0 ? (
+                          <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No branches found yet.</div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '460px', overflowY: 'auto', paddingRight: '6px' }}>
+                            {branchLeaderboardStats.map((branch, idx) => {
+                              const isScored = Number(branch.totalSourced || 0) > 0;
+                              return (
+                                <div
+                                  key={branch.branch || idx}
+                                  onClick={() => {
+                                    setBranchFilter(branch.branch.toLowerCase());
+                                    setTlFilter('all');
+                                    setHrFilter('all');
+                                    setActiveTab('applied');
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '12px 14px',
+                                    background: '#f8fafc',
+                                    borderRadius: '12px',
+                                    border: '1px solid #f1f5f9',
+                                    cursor: 'pointer',
+                                    transition: 'all 0.2s ease',
+                                    userSelect: 'none'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    e.currentTarget.style.background = '#f5f3ff';
+                                    e.currentTarget.style.borderColor = '#ddd6fe';
+                                    e.currentTarget.style.transform = 'translateY(-2px)';
+                                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(124, 58, 237, 0.08)';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    e.currentTarget.style.background = '#f8fafc';
+                                    e.currentTarget.style.borderColor = '#f1f5f9';
+                                    e.currentTarget.style.transform = 'translateY(0)';
+                                    e.currentTarget.style.boxShadow = 'none';
+                                  }}
+                                  title={`Click to filter applications for ${branch.branch} branch`}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                    <div style={{ position: 'relative', flexShrink: 0 }}>
+                                      <div style={{
+                                        width: '46px',
+                                        height: '46px',
+                                        borderRadius: '12px',
+                                        background: isScored ? (idx === 0 ? '#f5d0fe' : idx === 1 ? '#e0e7ff' : '#ede9fe') : '#f1f5f9',
+                                        color: isScored ? (idx === 0 ? '#86198f' : idx === 1 ? '#3730a3' : '#5b21b6') : '#64748b',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontWeight: '800',
+                                        fontSize: '1.25rem',
+                                        border: isScored ? (idx === 0 ? '2px solid #d946ef' : idx === 1 ? '2px solid #6366f1' : '2px solid #8b5cf6') : '2px solid #e2e8f0'
+                                      }}>
+                                        🏢
+                                      </div>
+                                      {isScored && idx < 3 && (
+                                        <span style={{
+                                          position: 'absolute',
+                                          bottom: '-4px',
+                                          right: '-4px',
+                                          width: '20px',
+                                          height: '20px',
+                                          borderRadius: '50%',
+                                          background: idx === 0 ? '#d946ef' : idx === 1 ? '#6366f1' : '#8b5cf6',
+                                          color: '#fff',
+                                          fontSize: '0.68rem',
+                                          fontWeight: '800',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          border: '2px solid #fff',
+                                          boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                        }}>
+                                          {idx + 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>
+                                        {branch.branch} Branch
+                                      </div>
+                                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <span>👥 {branch.hrCount} HRs</span>
+                                        <span>•</span>
+                                        <span style={{ color: '#16a34a', fontWeight: 600 }}>🏆 {branch.totalClosed} Closed</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                    <span style={{
+                                      fontSize: '1.15rem',
+                                      fontWeight: 800,
+                                      color: isScored ? '#7c3aed' : '#94a3b8',
+                                      background: isScored ? '#f3e8ff' : '#f1f5f9',
+                                      padding: '4px 10px',
+                                      borderRadius: '8px'
+                                    }}>
+                                      {branch.totalSourced}
+                                    </span>
+                                    <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Applications</div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  );
-                })()}
+                  </div>
+                );
+              })()}
               </div>
             )}
 

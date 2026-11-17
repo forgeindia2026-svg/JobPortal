@@ -23,6 +23,13 @@ import OfferLettersManager from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import AdminMlmSettingsManager from './AdminMlmSettingsManager';
 import { uploadToCloudinary } from '../utils/cloudinary';
+import {
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext,
+  computeBranchLeaderboardStats
+} from '../utils/leaderboardDateFilter';
 
 // Bank themes & styling helpers for Admin Dashboard
 const getBankBrandGradient = (name) => {
@@ -243,6 +250,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [activeTab, setActiveTab] = useState(() => {
     const hash = window.location.hash.replace('#', '');
     return hash || 'dashboard';
+  });
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('overall');
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const [paymentSubTab, setPaymentSubTab] = useState('success');
   const [syncingRazorpay, setSyncingRazorpay] = useState(false);
@@ -3477,11 +3489,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
             </div>
 
             {(() => {
+              const filteredLeaderboardApps = filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+
               const hrStats = hrs
                 .filter(hr => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
                 .map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase();
-                const hrApps = validApplications.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
+                const hrApps = filteredLeaderboardApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
                 const closedApps = hrApps.filter(app => {
                   const s = String(app.status || '').toLowerCase().trim();
                   if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
@@ -3496,214 +3510,411 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   totalClosed: closedApps.length
                 };
               });
+
               const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
+              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers);
+              const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               
               return (
-                <div style={{ marginTop: '2.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
-                  {/* Top Sourcers Card */}
-                  <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                    <div style={{ marginBottom: '1.25rem' }}>
-                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                        🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topSourcers.length} HRs)</span>
-                      </h3>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Click on any HR or count to view their candidates</p>
+                <div style={{ marginTop: '2.5rem' }}>
+                  {/* Leadership Boards Time Range Filter Bar */}
+                  <div style={{
+                    marginBottom: '1.25rem',
+                    background: '#ffffff',
+                    padding: '12px 18px',
+                    borderRadius: '16px',
+                    border: '1.5px solid #e2e8f0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '12px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        🏆 Leaderboard Period:
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {LEADERBOARD_DATE_FILTERS.map(f => {
+                          const isActive = leaderboardDateFilter === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setLeaderboardDateFilter(f.id)}
+                              style={{
+                                padding: '6px 14px',
+                                borderRadius: '20px',
+                                fontSize: '0.82rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                border: isActive ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                background: isActive ? '#eff6ff' : '#ffffff',
+                                color: isActive ? '#1d4ed8' : '#475569',
+                                boxShadow: isActive ? '0 2px 4px rgba(37,99,235,0.15)' : 'none',
+                                transition: 'all 0.15s ease',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px'
+                              }}
+                            >
+                              <span>{f.icon}</span>
+                              <span>{f.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
-                      {topSourcers.map((hr, idx) => {
-                        const isScored = Number(hr.totalSourced || 0) > 0;
-                        return (
-                          <div
-                            key={hr.id || idx}
-                            onClick={() => handleOpenHrCandidates(hr, 'all')}
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      {leaderboardDateFilter === 'month_wise' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>Month:</span>
+                          <select
+                            value={leaderboardCustomMonth}
+                            onChange={(e) => setLeaderboardCustomMonth(e.target.value)}
                             style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '12px 14px',
-                              background: '#f8fafc',
-                              borderRadius: '12px',
-                              border: '1px solid #f1f5f9',
-                              cursor: 'pointer',
-                              transition: 'all 0.2s ease',
-                              userSelect: 'none'
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              border: '1.5px solid #2563eb',
+                              background: '#ffffff',
+                              color: '#1e293b',
+                              fontSize: '0.82rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
                             }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#eff6ff';
-                              e.currentTarget.style.borderColor = '#bfdbfe';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = '#f8fafc';
-                              e.currentTarget.style.borderColor = '#f1f5f9';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                              e.currentTarget.style.boxShadow = 'none';
-                            }}
-                            title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                              <div style={{ position: 'relative', flexShrink: 0 }}>
-                                <div style={{
-                                  width: '48px',
-                                  height: '48px',
-                                  borderRadius: '50%',
-                                  overflow: 'hidden',
-                                  boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                  border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                  background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                  color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: '800',
-                                  fontSize: '1.15rem'
-                                }}>
-                                  {hr.profilePhoto ? (
-                                    <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                  ) : (
-                                    (hr.name || 'HR').charAt(0).toUpperCase()
-                                  )}
-                                </div>
-                                {isScored && (
-                                  <div style={{
-                                    position: 'absolute',
-                                    bottom: '-2px',
-                                    right: '-4px',
-                                    minWidth: '20px',
-                                    height: '20px',
-                                    padding: '0 4px',
-                                    borderRadius: '10px',
-                                    background: idx === 0 ? 'linear-gradient(135deg, #eab308, #ca8a04)' : idx === 1 ? 'linear-gradient(135deg, #94a3b8, #64748b)' : idx === 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : '#64748b',
-                                    color: '#ffffff',
-                                    fontSize: '0.65rem',
-                                    fontWeight: '800',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '2px solid #ffffff',
-                                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
-                                  }}>
-                                    #{idx + 1}
-                                  </div>
-                                )}
-                              </div>
-                              <div>
-                                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center' }}>
-                              <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.25rem' }}>
-                                {hr.totalSourced || 0}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                            {getRecentMonthOptions(12).map(opt => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#2563eb', background: '#eff6ff', padding: '4px 10px', borderRadius: '12px' }}>
+                        {activeRangeSubtext}
+                      </div>
                     </div>
                   </div>
 
-                  {/* Top Closers Card */}
-                  <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                    <div style={{ marginBottom: '1.25rem' }}>
-                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topClosers.length} HRs - Selected & Closed)</span>
-                      </h3>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Click on any HR or count to view their candidates</p>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
-                      {topClosers.map((hr, idx) => {
-                        const isScored = Number(hr.totalClosed || 0) > 0;
-                        return (
-                          <div
-                            key={hr.id || idx}
-                            onClick={() => handleOpenHrCandidates(hr, 'selected_closed')}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '12px 14px',
-                              background: '#f8fafc',
-                              borderRadius: '12px',
-                              border: '1px solid #f1f5f9',
-                              cursor: 'pointer',
-                              transition: 'all 0.2s ease',
-                              userSelect: 'none'
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#ecfdf5';
-                              e.currentTarget.style.borderColor = '#a7f3d0';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = '#f8fafc';
-                              e.currentTarget.style.borderColor = '#f1f5f9';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                              e.currentTarget.style.boxShadow = 'none';
-                            }}
-                            title={`Click to view all closed/selected candidates of ${hr.name}`}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                              <div style={{ position: 'relative', flexShrink: 0 }}>
-                                <div style={{
-                                  width: '48px',
-                                  height: '48px',
-                                  borderRadius: '50%',
-                                  overflow: 'hidden',
-                                  boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                  border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                  background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                  color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: '800',
-                                  fontSize: '1.15rem'
-                                }}>
-                                  {hr.profilePhoto ? (
-                                    <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                  ) : (
-                                    (hr.name || 'HR').charAt(0).toUpperCase()
-                                  )}
-                                </div>
-                                {isScored && (
+                  {/* 3 Leaderboard Cards Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+                    {/* Card 1: Top Sourcers Card */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topSourcers.length} HRs)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                          {activeRangeSubtext} • Click HR to view candidates
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                        {topSourcers.map((hr, idx) => {
+                          const isScored = Number(hr.totalSourced || 0) > 0;
+                          return (
+                            <div
+                              key={hr.id || idx}
+                              onClick={() => handleOpenHrCandidates(hr, 'all')}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px',
+                                background: '#f8fafc',
+                                borderRadius: '12px',
+                                border: '1px solid #f1f5f9',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                userSelect: 'none'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.background = '#eff6ff';
+                                e.currentTarget.style.borderColor = '#bfdbfe';
+                                e.currentTarget.style.transform = 'translateY(-2px)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.background = '#f8fafc';
+                                e.currentTarget.style.borderColor = '#f1f5f9';
+                                e.currentTarget.style.transform = 'translateY(0)';
+                                e.currentTarget.style.boxShadow = 'none';
+                              }}
+                              title={`Click to view candidates of ${hr.name}`}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
                                   <div style={{
-                                    position: 'absolute',
-                                    bottom: '-2px',
-                                    right: '-4px',
-                                    minWidth: '20px',
-                                    height: '20px',
-                                    padding: '0 4px',
-                                    borderRadius: '10px',
-                                    background: idx === 0 ? 'linear-gradient(135deg, #eab308, #ca8a04)' : idx === 1 ? 'linear-gradient(135deg, #94a3b8, #64748b)' : idx === 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : '#64748b',
-                                    color: '#ffffff',
-                                    fontSize: '0.65rem',
-                                    fontWeight: '800',
+                                    width: '48px',
+                                    height: '48px',
+                                    borderRadius: '50%',
+                                    overflow: 'hidden',
+                                    boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                    border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                    background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                    color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    border: '2px solid #ffffff',
-                                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                    fontWeight: '800',
+                                    fontSize: '1.15rem'
                                   }}>
-                                    #{idx + 1}
+                                    {hr.profilePhoto ? (
+                                      <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                      (hr.name || 'HR').charAt(0).toUpperCase()
+                                    )}
                                   </div>
-                                )}
+                                  {isScored && (
+                                    <div style={{
+                                      position: 'absolute',
+                                      bottom: '-2px',
+                                      right: '-4px',
+                                      minWidth: '20px',
+                                      height: '20px',
+                                      padding: '0 4px',
+                                      borderRadius: '10px',
+                                      background: idx === 0 ? 'linear-gradient(135deg, #eab308, #ca8a04)' : idx === 1 ? 'linear-gradient(135deg, #94a3b8, #64748b)' : idx === 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : '#64748b',
+                                      color: '#ffffff',
+                                      fontSize: '0.65rem',
+                                      fontWeight: '800',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      border: '2px solid #ffffff',
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                    }}>
+                                      #{idx + 1}
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                                </div>
                               </div>
-                              <div>
-                                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                              <div style={{ display: 'flex', alignItems: 'center' }}>
+                                <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.25rem' }}>
+                                  {hr.totalSourced || 0}
+                                </div>
                               </div>
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center' }}>
-                              <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>
-                                {hr.totalClosed || 0}
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Card 2: Top Closers Card */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topClosers.length} HRs - Selected & Closed)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                          {activeRangeSubtext} • Click HR to view candidates
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                        {topClosers.map((hr, idx) => {
+                          const isScored = Number(hr.totalClosed || 0) > 0;
+                          return (
+                            <div
+                              key={hr.id || idx}
+                              onClick={() => handleOpenHrCandidates(hr, 'selected_closed')}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px',
+                                background: '#f8fafc',
+                                borderRadius: '12px',
+                                border: '1px solid #f1f5f9',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                userSelect: 'none'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.background = '#ecfdf5';
+                                e.currentTarget.style.borderColor = '#a7f3d0';
+                                e.currentTarget.style.transform = 'translateY(-2px)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.background = '#f8fafc';
+                                e.currentTarget.style.borderColor = '#f1f5f9';
+                                e.currentTarget.style.transform = 'translateY(0)';
+                                e.currentTarget.style.boxShadow = 'none';
+                              }}
+                              title={`Click to view all closed/selected candidates of ${hr.name}`}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                  <div style={{
+                                    width: '48px',
+                                    height: '48px',
+                                    borderRadius: '50%',
+                                    overflow: 'hidden',
+                                    boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                    border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                    background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                    color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: '800',
+                                    fontSize: '1.15rem'
+                                  }}>
+                                    {hr.profilePhoto ? (
+                                      <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                      (hr.name || 'HR').charAt(0).toUpperCase()
+                                    )}
+                                  </div>
+                                  {isScored && (
+                                    <div style={{
+                                      position: 'absolute',
+                                      bottom: '-2px',
+                                      right: '-4px',
+                                      minWidth: '20px',
+                                      height: '20px',
+                                      padding: '0 4px',
+                                      borderRadius: '10px',
+                                      background: idx === 0 ? 'linear-gradient(135deg, #eab308, #ca8a04)' : idx === 1 ? 'linear-gradient(135deg, #94a3b8, #64748b)' : idx === 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : '#64748b',
+                                      color: '#ffffff',
+                                      fontSize: '0.65rem',
+                                      fontWeight: '800',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      border: '2px solid #ffffff',
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                    }}>
+                                      #{idx + 1}
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center' }}>
+                                <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>
+                                  {hr.totalClosed || 0}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Card 3: Branch Top Applications Received Card */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🏢 Branch Top Applications <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({branchLeaderboardStats.length} Branches)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                          {activeRangeSubtext} • Click branch to view candidates
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                        {branchLeaderboardStats.map((branch, idx) => {
+                          const isScored = Number(branch.totalSourced || 0) > 0;
+                          return (
+                            <div
+                              key={branch.branch || idx}
+                              onClick={() => {
+                                setActiveTab('applications');
+                                setAppBranchFilter(branch.branch.toLowerCase());
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px',
+                                background: '#f8fafc',
+                                borderRadius: '12px',
+                                border: '1px solid #f1f5f9',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                userSelect: 'none'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.background = '#f5f3ff';
+                                e.currentTarget.style.borderColor = '#ddd6fe';
+                                e.currentTarget.style.transform = 'translateY(-2px)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(124, 58, 237, 0.08)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.background = '#f8fafc';
+                                e.currentTarget.style.borderColor = '#f1f5f9';
+                                e.currentTarget.style.transform = 'translateY(0)';
+                                e.currentTarget.style.boxShadow = 'none';
+                              }}
+                              title={`Click to view all ${branch.totalSourced || 0} applications for ${branch.branch} branch`}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                  <div style={{
+                                    width: '48px',
+                                    height: '48px',
+                                    borderRadius: '12px',
+                                    border: isScored ? (idx === 0 ? '2px solid #8b5cf6' : idx === 1 ? '2px solid #a855f7' : idx === 2 ? '2px solid #c084fc' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                    background: isScored ? (idx === 0 ? '#ede9fe' : idx === 1 ? '#f3e8ff' : idx === 2 ? '#faf5ff' : '#f1f5f9') : '#f1f5f9',
+                                    color: isScored ? '#6d28d9' : '#64748b',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: '800',
+                                    fontSize: '1.25rem'
+                                  }}>
+                                    🏢
+                                  </div>
+                                  {isScored && (
+                                    <div style={{
+                                      position: 'absolute',
+                                      bottom: '-2px',
+                                      right: '-4px',
+                                      minWidth: '20px',
+                                      height: '20px',
+                                      padding: '0 4px',
+                                      borderRadius: '10px',
+                                      background: idx === 0 ? 'linear-gradient(135deg, #7c3aed, #6d28d9)' : idx === 1 ? 'linear-gradient(135deg, #9333ea, #7e22ce)' : idx === 2 ? 'linear-gradient(135deg, #a855f7, #9333ea)' : '#64748b',
+                                      color: '#ffffff',
+                                      fontSize: '0.65rem',
+                                      fontWeight: '800',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      border: '2px solid #ffffff',
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                    }}>
+                                      #{idx + 1}
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{branch.branch}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>
+                                    {branch.hrCount} HRs • {branch.totalClosed || 0} Closed
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                <div style={{ fontWeight: '800', color: isScored ? '#7c3aed' : '#94a3b8', fontSize: '1.25rem' }}>
+                                  {branch.totalSourced || 0}
+                                </div>
+                                <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748b' }}>apps</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>

@@ -5,9 +5,20 @@ import {
   UserPlus, X, Trash2, AlertCircle, Flame
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import {
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext
+} from '../utils/leaderboardDateFilter';
 
 export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onLogout }) {
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'team_hrs' | 'applications' | 'interviews' | 'incentives'
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('overall');
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [overviewData, setOverviewData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedHrForCandidateBreakdown, setSelectedHrForCandidateBreakdown] = useState(null);
@@ -457,7 +468,8 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
 
             {/* 2 Leadership Boards: Top Applications Received & Top Closers (Team HRs Only) */}
             {(() => {
-              const validApps = (validApplications || []).filter(app => {
+              const dateFilteredApps = filterApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const validApps = dateFilteredApps.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid';
               });
@@ -486,9 +498,91 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
               });
               const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
+              const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
 
               return (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginBottom: '0.5rem' }}>
+                <div style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>
+                  {/* Time Range Filter Bar */}
+                  <div style={{
+                    marginBottom: '1.25rem',
+                    background: '#ffffff',
+                    padding: '12px 18px',
+                    borderRadius: '16px',
+                    border: '1.5px solid #e2e8f0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '12px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b' }}>
+                        🏆 Leaderboard Period:
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {LEADERBOARD_DATE_FILTERS.map(f => {
+                          const isActive = leaderboardDateFilter === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setLeaderboardDateFilter(f.id)}
+                              style={{
+                                padding: '6px 14px',
+                                borderRadius: '20px',
+                                fontSize: '0.82rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                border: isActive ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                background: isActive ? '#eff6ff' : '#ffffff',
+                                color: isActive ? '#1d4ed8' : '#475569',
+                                boxShadow: isActive ? '0 2px 4px rgba(37,99,235,0.15)' : 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px'
+                              }}
+                            >
+                              <span>{f.icon}</span>
+                              <span>{f.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      {leaderboardDateFilter === 'month_wise' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>Month:</span>
+                          <select
+                            value={leaderboardCustomMonth}
+                            onChange={(e) => setLeaderboardCustomMonth(e.target.value)}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              border: '1.5px solid #2563eb',
+                              background: '#ffffff',
+                              color: '#1e293b',
+                              fontSize: '0.82rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {getRecentMonthOptions(12).map(opt => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#2563eb', background: '#eff6ff', padding: '4px 10px', borderRadius: '12px' }}>
+                        {activeRangeSubtext}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginBottom: '0.5rem' }}>
                   {/* Top Applications Received Card */}
                   <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
                     <div style={{ marginBottom: '1.25rem' }}>
@@ -731,8 +825,9 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                     )}
                   </div>
                 </div>
-              );
-            })()}
+              </div>
+            );
+          })()}
 
             {/* Team HRs Quick List (Direct access to Image 2 model) */}
             <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
