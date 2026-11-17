@@ -251,7 +251,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     const hash = window.location.hash.replace('#', '');
     return hash || 'dashboard';
   });
-  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('overall');
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -3601,7 +3601,125 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
                   {/* 3 Leaderboard Cards Grid */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
-                    {/* Card 1: Top Sourcers Card */}
+                    {/* Card 1: Branch Top Applications Received Card */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🏢 Branch Top Applications <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({branchLeaderboardStats.length} Branches)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                          {activeRangeSubtext} • Click branch to view candidates
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                        {branchLeaderboardStats.map((branch, idx) => {
+                          const isScored = Number(branch.totalSourced || 0) > 0;
+                          const rowBg = idx === 0
+                            ? 'linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%)'
+                            : idx === 1
+                            ? 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)'
+                            : idx === 2
+                            ? 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)'
+                            : '#f8fafc';
+                          const rowBorder = idx === 0 ? '1.5px solid #d8b4fe' : idx === 1 ? '1.5px solid #bfdbfe' : idx === 2 ? '1.5px solid #fed7aa' : '1px solid #f1f5f9';
+                          const badgeBg = idx === 0 ? 'linear-gradient(135deg, #7c3aed, #6d28d9)' : idx === 1 ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : idx === 2 ? 'linear-gradient(135deg, #ea580c, #c2410c)' : '#64748b';
+                          const nameColor = idx === 0 ? '#4c1d95' : idx === 1 ? '#1e3a8a' : idx === 2 ? '#7c2d12' : '#1e293b';
+
+                          return (
+                            <div
+                              key={branch.branch || idx}
+                              onClick={() => {
+                                setActiveTab('applications');
+                                setAppBranchFilter(branch.branch.toLowerCase());
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px',
+                                background: rowBg,
+                                borderRadius: '14px',
+                                border: rowBorder,
+                                boxShadow: idx === 0 ? '0 4px 12px rgba(124, 58, 237, 0.08)' : idx === 1 ? '0 4px 12px rgba(37, 99, 235, 0.08)' : 'none',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                userSelect: 'none'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.transform = 'translateY(-2px)';
+                                e.currentTarget.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.08)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.transform = 'translateY(0)';
+                                e.currentTarget.style.boxShadow = idx === 0 ? '0 4px 12px rgba(124, 58, 237, 0.08)' : idx === 1 ? '0 4px 12px rgba(37, 99, 235, 0.08)' : 'none';
+                              }}
+                              title={`Click to view all ${branch.totalSourced || 0} applications for ${branch.branch} branch`}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                  <div style={{
+                                    width: '48px',
+                                    height: '48px',
+                                    borderRadius: '50%',
+                                    border: isScored ? (idx === 0 ? '2.5px solid #8b5cf6' : idx === 1 ? '2.5px solid #3b82f6' : idx === 2 ? '2.5px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                    background: '#0a0f1d',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    overflow: 'hidden',
+                                    padding: '2px',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
+                                  }}>
+                                    <img src="/logos/fic_branch_logo.png" alt="FIC Branch" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  </div>
+                                  {isScored && (
+                                    <div style={{
+                                      position: 'absolute',
+                                      bottom: '-2px',
+                                      right: '-4px',
+                                      minWidth: '20px',
+                                      height: '20px',
+                                      padding: '0 4px',
+                                      borderRadius: '10px',
+                                      background: badgeBg,
+                                      color: '#ffffff',
+                                      fontSize: '0.65rem',
+                                      fontWeight: '800',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      border: '2px solid #ffffff',
+                                      boxShadow: '0 1px 4px rgba(0,0,0,0.25)'
+                                    }}>
+                                      #{idx + 1}
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '800', color: nameColor, fontSize: '1.02rem' }}>{branch.branch}</div>
+                                  <div style={{ fontSize: '0.78rem', color: idx === 0 ? '#6d28d9' : idx === 1 ? '#1d4ed8' : '#64748b', fontWeight: '600' }}>
+                                    {branch.hrCount} HRs • {branch.totalClosed || 0} Closed
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                <div style={{
+                                  fontWeight: '900',
+                                  fontSize: '1.3rem',
+                                  color: idx === 0 ? '#6d28d9' : idx === 1 ? '#1d4ed8' : idx === 2 ? '#c2410c' : '#64748b'
+                                }}>
+                                  {branch.totalSourced || 0}
+                                </div>
+                                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: idx === 0 ? '#7c3aed' : idx === 1 ? '#2563eb' : '#64748b', textTransform: 'uppercase' }}>apps</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Card 2: Top Sourcers Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <div style={{ marginBottom: '1.25rem' }}>
                         <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
@@ -3706,7 +3824,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       </div>
                     </div>
 
-                    {/* Card 2: Top Closers Card */}
+                    {/* Card 3: Top Closers Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <div style={{ marginBottom: '1.25rem' }}>
                         <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
@@ -3804,112 +3922,6 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>
                                   {hr.totalClosed || 0}
                                 </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Card 3: Branch Top Applications Received Card */}
-                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ marginBottom: '1.25rem' }}>
-                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                          🏢 Branch Top Applications <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({branchLeaderboardStats.length} Branches)</span>
-                        </h3>
-                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
-                          {activeRangeSubtext} • Click branch to view candidates
-                        </p>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
-                        {branchLeaderboardStats.map((branch, idx) => {
-                          const isScored = Number(branch.totalSourced || 0) > 0;
-                          return (
-                            <div
-                              key={branch.branch || idx}
-                              onClick={() => {
-                                setActiveTab('applications');
-                                setAppBranchFilter(branch.branch.toLowerCase());
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              }}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '12px 14px',
-                                background: '#f8fafc',
-                                borderRadius: '12px',
-                                border: '1px solid #f1f5f9',
-                                cursor: 'pointer',
-                                transition: 'all 0.2s ease',
-                                userSelect: 'none'
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.background = '#f5f3ff';
-                                e.currentTarget.style.borderColor = '#ddd6fe';
-                                e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(124, 58, 237, 0.08)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.background = '#f8fafc';
-                                e.currentTarget.style.borderColor = '#f1f5f9';
-                                e.currentTarget.style.transform = 'translateY(0)';
-                                e.currentTarget.style.boxShadow = 'none';
-                              }}
-                              title={`Click to view all ${branch.totalSourced || 0} applications for ${branch.branch} branch`}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                                <div style={{ position: 'relative', flexShrink: 0 }}>
-                                  <div style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '12px',
-                                    border: isScored ? (idx === 0 ? '2px solid #8b5cf6' : idx === 1 ? '2px solid #a855f7' : idx === 2 ? '2px solid #c084fc' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                    background: isScored ? (idx === 0 ? '#ede9fe' : idx === 1 ? '#f3e8ff' : idx === 2 ? '#faf5ff' : '#f1f5f9') : '#f1f5f9',
-                                    color: isScored ? '#6d28d9' : '#64748b',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontWeight: '800',
-                                    fontSize: '1.25rem'
-                                  }}>
-                                    🏢
-                                  </div>
-                                  {isScored && (
-                                    <div style={{
-                                      position: 'absolute',
-                                      bottom: '-2px',
-                                      right: '-4px',
-                                      minWidth: '20px',
-                                      height: '20px',
-                                      padding: '0 4px',
-                                      borderRadius: '10px',
-                                      background: idx === 0 ? 'linear-gradient(135deg, #7c3aed, #6d28d9)' : idx === 1 ? 'linear-gradient(135deg, #9333ea, #7e22ce)' : idx === 2 ? 'linear-gradient(135deg, #a855f7, #9333ea)' : '#64748b',
-                                      color: '#ffffff',
-                                      fontSize: '0.65rem',
-                                      fontWeight: '800',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '2px solid #ffffff',
-                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
-                                    }}>
-                                      #{idx + 1}
-                                    </div>
-                                  )}
-                                </div>
-                                <div>
-                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{branch.branch}</div>
-                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>
-                                    {branch.hrCount} HRs • {branch.totalClosed || 0} Closed
-                                  </div>
-                                </div>
-                              </div>
-                              <div style={{ textAlign: 'right' }}>
-                                <div style={{ fontWeight: '800', color: isScored ? '#7c3aed' : '#94a3b8', fontSize: '1.25rem' }}>
-                                  {branch.totalSourced || 0}
-                                </div>
-                                <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748b' }}>apps</div>
                               </div>
                             </div>
                           );

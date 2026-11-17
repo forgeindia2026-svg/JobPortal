@@ -14,7 +14,7 @@ import {
 
 export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onLogout }) {
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'team_hrs' | 'applications' | 'interviews' | 'incentives'
-  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('overall');
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
