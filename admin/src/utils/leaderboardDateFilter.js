@@ -56,7 +56,7 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
 
   knownBranches.forEach(b => {
     const cleanB = String(b).trim();
-    if (cleanB && cleanB.toLowerCase() !== 'all') {
+    if (cleanB && cleanB.toLowerCase() !== 'all' && cleanB.toLowerCase() !== 'other' && cleanB.toLowerCase() !== 'unknown') {
       const canonical = cleanB.charAt(0).toUpperCase() + cleanB.slice(1);
       if (!branchMap[canonical]) {
         branchMap[canonical] = {
@@ -73,7 +73,10 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
   (hrs || []).forEach(h => {
     const b = String(h.branch || h.teamLeaderBranch || '').trim();
     if (b) {
-      const canonical = b.charAt(0).toUpperCase() + b.slice(1);
+      let canonical = b.charAt(0).toUpperCase() + b.slice(1);
+      if (canonical.toLowerCase() === 'other' || canonical.toLowerCase() === 'unknown') {
+        canonical = 'Krishnagiri';
+      }
       if (branchMap[canonical]) {
         branchMap[canonical].hrCount += 1;
       }
@@ -87,11 +90,17 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
 
     if (!branchName && candidateLoc) {
       const locLower = candidateLoc.toLowerCase();
-      if (locLower.includes('krishna')) branchName = 'Krishnagiri';
-      else if (locLower.includes('bengaluru') || locLower.includes('bangalore')) branchName = 'Bengaluru';
+      if (locLower.includes('bengaluru') || locLower.includes('bangalore')) {
+        branchName = 'Bengaluru';
+      } else if (locLower.includes('krishna')) {
+        branchName = 'Krishnagiri';
+      }
     }
 
-    if (!branchName) branchName = 'Other';
+    // All partners, agents, direct applications, or unassigned leads belong to Krishnagiri (HQ)
+    if (!branchName || branchName.toLowerCase() === 'other' || branchName.toLowerCase() === 'unknown') {
+      branchName = 'Krishnagiri';
+    }
 
     const canonical = branchName.charAt(0).toUpperCase() + branchName.slice(1);
     if (!branchMap[canonical]) {
@@ -111,7 +120,9 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
     }
   });
 
-  return Object.values(branchMap).sort((a, b) => b.totalSourced - a.totalSourced);
+  return Object.values(branchMap)
+    .filter(b => b.branch.toLowerCase() !== 'other' && b.branch.toLowerCase() !== 'unknown')
+    .sort((a, b) => b.totalSourced - a.totalSourced);
 }
 
 export const LEADERBOARD_DATE_FILTERS = [

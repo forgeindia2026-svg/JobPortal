@@ -1190,16 +1190,16 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                               {branchLeaderboardStats.map((branch, idx) => {
                                 const isScored = Number(branch.totalSourced || 0) > 0;
                                 const cardGradient = idx === 0
-                                  ? 'linear-gradient(135deg, #7c3aed 0%, #4c1d95 100%)' // Royal Violet / Purple
+                                  ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' // Top Branch -> Vibrant Green
                                   : idx === 1
-                                  ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)' // Deep Ocean Blue
+                                  ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
                                   : idx === 2
                                   ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
                                   : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
                                 const cardShadow = idx === 0
-                                  ? '0 6px 18px rgba(124, 58, 237, 0.28)'
+                                  ? '0 6px 18px rgba(22, 163, 74, 0.28)'
                                   : idx === 1
-                                  ? '0 6px 18px rgba(2, 132, 199, 0.28)'
+                                  ? '0 6px 18px rgba(220, 38, 38, 0.28)'
                                   : '0 4px 12px rgba(0, 0, 0, 0.15)';
                                 const badgeBg = idx === 0
                                   ? 'linear-gradient(135deg, #f59e0b, #d97706)'
