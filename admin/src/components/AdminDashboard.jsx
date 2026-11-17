@@ -488,6 +488,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     setSidebarOpen(false);
     setSelectedHrForCandidates(null);
     setSelectedBankForDashboard(null);
+    setSelectedBankJobRole(null);
     setDashboardBankStatusFilter('all');
     setDashboardBankSearch('');
     setDashboardBankDateFilter('all');
@@ -497,6 +498,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   };
 
   const [selectedBankForDashboard, setSelectedBankForDashboard] = useState(null);
+  const [selectedBankJobRole, setSelectedBankJobRole] = useState(null);
   const [dashboardBankStatusFilter, setDashboardBankStatusFilter] = useState('all');
   const [dashboardBankSearch, setDashboardBankSearch] = useState('');
   const [dashboardBankDateFilter, setDashboardBankDateFilter] = useState('all');
@@ -2014,6 +2016,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       list = list.filter(app => String(app.referredBy || '').toLowerCase() === dashboardBankHrFilter.toLowerCase());
     }
 
+    // Filter by specific job role if selected
+    if (selectedBankJobRole && selectedBankJobRole !== 'all') {
+      const targetRole = selectedBankJobRole.trim().toLowerCase();
+      list = list.filter(app => {
+        const appJob = String(app.jobTitle || app.title || '').trim().toLowerCase();
+        return appJob === targetRole;
+      });
+    }
+
     if (dashboardBankSearch.trim()) {
       const q = dashboardBankSearch.trim().toLowerCase();
       list = list.filter(app => {
@@ -2028,7 +2039,99 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     }
 
     return list;
-  }, [adminBankingApplications, selectedBankForDashboard, dashboardBankStatusFilter, dashboardBankDateFilter, dashboardBankCustomStartDate, dashboardBankCustomEndDate, dashboardBankHrFilter, dashboardBankSearch, interviews]);
+  }, [adminBankingApplications, selectedBankForDashboard, selectedBankJobRole, dashboardBankStatusFilter, dashboardBankDateFilter, dashboardBankCustomStartDate, dashboardBankCustomEndDate, dashboardBankHrFilter, dashboardBankSearch, interviews]);
+
+  // Group active job roles under the selected bank
+  const selectedBankJobGroups = useMemo(() => {
+    if (!selectedBankForDashboard) return [];
+
+    const bankApps = adminBankingApplications.filter(app => {
+      const appBank = getNormalizedBankName(app.companyName);
+      return appBank.toLowerCase() === selectedBankForDashboard.toLowerCase();
+    });
+
+    const jobMap = {};
+
+    // 1. Pre-seed with registered jobs for this bank
+    (jobs || []).forEach(j => {
+      const bName = getNormalizedBankName(j.companyName || '');
+      if (bName.toLowerCase() === selectedBankForDashboard.toLowerCase()) {
+        const title = String(j.title || '').trim();
+        if (title && !jobMap[title.toLowerCase()]) {
+          jobMap[title.toLowerCase()] = {
+            jobTitle: title,
+            jobId: j.id || j._id,
+            totalCount: 0,
+            processing: 0,
+            interview: 0,
+            document: 0,
+            selected: 0,
+            closed: 0,
+            rejected: 0,
+            applications: []
+          };
+        }
+      }
+    });
+
+    // 2. Tally candidate applications under this bank
+    bankApps.forEach(app => {
+      const rawTitle = String(app.jobTitle || app.title || 'Banking Executive').trim();
+      const key = rawTitle.toLowerCase();
+      if (!jobMap[key]) {
+        jobMap[key] = {
+          jobTitle: rawTitle,
+          jobId: app.jobId || null,
+          totalCount: 0,
+          processing: 0,
+          interview: 0,
+          document: 0,
+          selected: 0,
+          closed: 0,
+          rejected: 0,
+          applications: []
+        };
+      }
+
+      jobMap[key].totalCount++;
+      jobMap[key].applications.push(app);
+
+      const cat = getBankAppCategoryStatus(app, interviews);
+      if (cat === 'selected') jobMap[key].selected++;
+      else if (cat === 'closed') jobMap[key].closed++;
+      else if (cat === 'rejected') jobMap[key].rejected++;
+      else if (cat === 'interview') jobMap[key].interview++;
+      else if (cat === 'document') jobMap[key].document++;
+      else jobMap[key].processing++;
+    });
+
+    return Object.values(jobMap).sort((a, b) => b.totalCount - a.totalCount);
+  }, [adminBankingApplications, jobs, selectedBankForDashboard, interviews]);
+
+  // Selected Job Role detail object
+  const activeBankJobObj = useMemo(() => {
+    if (!selectedBankJobRole) return null;
+    if (selectedBankJobRole === 'all') {
+      return {
+        jobTitle: 'All Roles Combined',
+        totalCount: selectedAdminBankObj?.totalCount || 0,
+        processing: selectedAdminBankObj?.processing || 0,
+        interview: selectedAdminBankObj?.interview || 0,
+        selected: selectedAdminBankObj?.selected || 0,
+        closed: selectedAdminBankObj?.closed || 0,
+        rejected: selectedAdminBankObj?.rejected || 0
+      };
+    }
+    return selectedBankJobGroups.find(j => j.jobTitle.trim().toLowerCase() === selectedBankJobRole.trim().toLowerCase()) || {
+      jobTitle: selectedBankJobRole,
+      totalCount: filteredDashboardBankCandidates.length,
+      processing: 0,
+      interview: 0,
+      selected: 0,
+      closed: 0,
+      rejected: 0
+    };
+  }, [selectedBankJobRole, selectedBankJobGroups, selectedAdminBankObj, filteredDashboardBankCandidates.length]);
 
   const handleDeleteJob = async (id) => {
     if (!window.confirm('Are you sure you want to delete this job opening?')) return;
@@ -2164,230 +2267,583 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     link.click();
   };
 
-  const renderDashboardBankDetailView = () => (
-    <div style={{ animation: 'fadeIn 0.2s ease-in-out', marginBottom: '2rem' }}>
-      {/* Back button & Scope Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '1.25rem' }}>
-        <button
-          onClick={() => {
-            setSelectedBankForDashboard(null);
-            setDashboardBankStatusFilter('all');
-            setDashboardBankSearch('');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            background: '#0f172a',
-            border: 'none',
-            borderRadius: '10px',
-            color: '#ffffff',
-            fontWeight: 700,
-            fontSize: '0.9rem',
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.2)',
-            transition: 'all 0.2s ease'
-          }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
-        >
-          <ArrowLeft size={18} /> Back to Overview
-        </button>
+  const renderDashboardBankDetailView = () => {
+    const bankStyleGradient = getBankBrandGradient(selectedBankForDashboard);
+    const bankShadowClr = getBankShadowColor(selectedBankForDashboard);
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            onClick={handleExportDashboardBankCSV}
-            style={{
-              background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-              border: 'none',
-              color: '#ffffff',
-              padding: '10px 18px',
-              borderRadius: '8px',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
-            }}
-          >
-            <Download size={16} /> Export CSV
-          </button>
-          <span style={{
-            fontSize: '0.88rem',
-            fontWeight: 800,
-            color: '#0f172a',
-            background: '#f1f5f9',
-            padding: '6px 14px',
-            borderRadius: '20px',
-            border: '1px solid #e2e8f0'
-          }}>
-            🏛️ {selectedBankForDashboard}
-          </span>
-        </div>
-      </div>
-
-      {/* Bank Hero Banner */}
-      {selectedAdminBankObj && (
-        <div style={{
-          background: getBankBrandGradient(selectedAdminBankObj.bankName),
-          borderRadius: '18px',
-          padding: '1.5rem 1.75rem',
-          marginBottom: '1.5rem',
-          color: '#ffffff',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          boxShadow: `0 12px 32px ${getBankShadowColor(selectedAdminBankObj.bankName)}`,
-          position: 'relative',
-          overflow: 'hidden',
-          border: '1.5px solid rgba(255, 255, 255, 0.2)'
-        }}>
-          {/* Decorative Radial Lights */}
-          <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '160px', height: '160px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 70%)', pointerEvents: 'none' }} />
-          <div style={{ position: 'absolute', bottom: '-30px', left: '40px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', zIndex: 1 }}>
-            <img
-              src={selectedAdminBankObj.logo}
-              alt={selectedAdminBankObj.bankName}
-              onError={(e) => { e.currentTarget.src = '/logo.png'; }}
-              style={{
-                width: '58px',
-                height: '58px',
-                borderRadius: '14px',
-                objectFit: 'contain',
-                background: '#ffffff',
-                padding: '6px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.2)'
-              }}
-            />
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 800, color: '#ffffff' }}>
-                  {selectedAdminBankObj.bankName}
-                </h2>
-                <span style={{
-                  background: 'rgba(255, 255, 255, 0.22)',
-                  color: '#ffffff',
-                  border: '1px solid rgba(255, 255, 255, 0.35)',
-                  backdropFilter: 'blur(4px)',
-                  padding: '4px 12px',
-                  borderRadius: '20px',
-                  fontSize: '0.82rem',
-                  fontWeight: 800
-                }}>
-                  {selectedAdminBankObj.totalCount} Candidates
-                </span>
-              </div>
-              <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px' }}>
-                Banking Partner • Candidate pipeline & status management
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Filter Badges on Banner */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', zIndex: 1 }}>
-            <button
-              onClick={() => setDashboardBankStatusFilter('all')}
-              style={{
-                border: dashboardBankStatusFilter === 'all' ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.3)',
-                background: dashboardBankStatusFilter === 'all' ? '#ffffff' : 'rgba(255,255,255,0.15)',
-                color: dashboardBankStatusFilter === 'all' ? '#0f172a' : '#ffffff',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              All: {selectedAdminBankObj.totalCount}
-            </button>
-            <button
-              onClick={() => setDashboardBankStatusFilter('processing')}
-              style={{
-                border: dashboardBankStatusFilter === 'processing' ? '2px solid #fef08a' : '1px solid rgba(254, 240, 138, 0.4)',
-                background: dashboardBankStatusFilter === 'processing' ? '#fef08a' : 'rgba(254, 240, 138, 0.2)',
-                color: dashboardBankStatusFilter === 'processing' ? '#854d0e' : '#fef08a',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              ⏳ Processing: {selectedAdminBankObj.processing}
-            </button>
-            <button
-              onClick={() => setDashboardBankStatusFilter('interview')}
-              style={{
-                border: dashboardBankStatusFilter === 'interview' ? '2px solid #e9d5ff' : '1px solid rgba(233, 213, 255, 0.4)',
-                background: dashboardBankStatusFilter === 'interview' ? '#e9d5ff' : 'rgba(233, 213, 255, 0.2)',
-                color: dashboardBankStatusFilter === 'interview' ? '#581c87' : '#e9d5ff',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              📅 Interview: {selectedAdminBankObj.interview}
-            </button>
-            <button
-              onClick={() => setDashboardBankStatusFilter('selected')}
-              style={{
-                border: dashboardBankStatusFilter === 'selected' ? '2px solid #bbf7d0' : '1px solid rgba(187, 247, 208, 0.4)',
-                background: dashboardBankStatusFilter === 'selected' ? '#bbf7d0' : 'rgba(187, 247, 208, 0.25)',
-                color: dashboardBankStatusFilter === 'selected' ? '#14532d' : '#bbf7d0',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.78rem',
-                fontWeight: 800,
-                cursor: 'pointer'
-              }}
-            >
-              ✓ Selected: {selectedAdminBankObj.selected}
-            </button>
-            <button
-              onClick={() => setDashboardBankStatusFilter('closed')}
-              style={{
-                border: dashboardBankStatusFilter === 'closed' ? '2px solid #86efac' : '1px solid rgba(134, 239, 172, 0.4)',
-                background: dashboardBankStatusFilter === 'closed' ? '#86efac' : 'rgba(134, 239, 172, 0.25)',
-                color: dashboardBankStatusFilter === 'closed' ? '#065f46' : '#86efac',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.78rem',
-                fontWeight: 800,
-                cursor: 'pointer'
-              }}
-            >
-              🔒 Closed: {selectedAdminBankObj.closed || 0}
-            </button>
-            {selectedAdminBankObj.rejected > 0 && (
+    return (
+      <div style={{ animation: 'fadeIn 0.2s ease-in-out', marginBottom: '2rem' }}>
+        {/* Top Navigation & Scope Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {selectedBankJobRole ? (
+              <>
+                <button
+                  onClick={() => {
+                    setSelectedBankJobRole(null);
+                    setDashboardBankStatusFilter('all');
+                    setDashboardBankSearch('');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '10px 18px',
+                    background: '#0f172a',
+                    border: 'none',
+                    borderRadius: '10px',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.2)',
+                    transition: 'all 0.2s ease'
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
+                >
+                  <ArrowLeft size={18} /> Back to ${selectedBankForDashboard} Job Roles
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectedBankForDashboard(null);
+                    setSelectedBankJobRole(null);
+                    setDashboardBankStatusFilter('all');
+                    setDashboardBankSearch('');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '10px 14px',
+                    background: '#f1f5f9',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '10px',
+                    color: '#475569',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  All Banks
+                </button>
+              </>
+            ) : (
               <button
-                onClick={() => setDashboardBankStatusFilter('rejected')}
-                style={{
-                  border: dashboardBankStatusFilter === 'rejected' ? '2px solid #fecaca' : '1px solid rgba(254, 202, 202, 0.4)',
-                  background: dashboardBankStatusFilter === 'rejected' ? '#fecaca' : 'rgba(254, 202, 202, 0.2)',
-                  color: dashboardBankStatusFilter === 'rejected' ? '#991b1b' : '#fecaca',
-                  padding: '6px 12px',
-                  borderRadius: '10px',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
+                onClick={() => {
+                  setSelectedBankForDashboard(null);
+                  setSelectedBankJobRole(null);
+                  setDashboardBankStatusFilter('all');
+                  setDashboardBankSearch('');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px 18px',
+                  background: '#0f172a',
+                  border: 'none',
+                  borderRadius: '10px',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.2)',
+                  transition: 'all 0.2s ease'
+                }}
+                onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
               >
-                ✕ Rejected: {selectedAdminBankObj.rejected}
+                <ArrowLeft size={18} /> Back to Overview
               </button>
             )}
           </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              onClick={handleExportDashboardBankCSV}
+              style={{
+                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                border: 'none',
+                color: '#ffffff',
+                padding: '10px 18px',
+                borderRadius: '8px',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
+              }}
+            >
+              <Download size={16} /> Export CSV
+            </button>
+            <span style={{
+              fontSize: '0.88rem',
+              fontWeight: 800,
+              color: '#0f172a',
+              background: '#f1f5f9',
+              padding: '6px 14px',
+              borderRadius: '20px',
+              border: '1px solid #e2e8f0',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}>
+              <span>🏛️ {selectedBankForDashboard}</span>
+              {selectedBankJobRole && (
+                <>
+                  <span style={{ color: '#94a3b8' }}>›</span>
+                  <span style={{ color: '#2563eb' }}>💼 {activeBankJobObj?.jobTitle || selectedBankJobRole}</span>
+                </>
+              )}
+            </span>
+          </div>
         </div>
-      )}
+
+        {/* STAGE 1: If no job role selected, show Bank Banner + Job Role KPI Cards */}
+        {!selectedBankJobRole ? (
+          <div>
+            {/* Bank Hero Banner */}
+            {selectedAdminBankObj && (
+              <div style={{
+                background: bankStyleGradient,
+                borderRadius: '18px',
+                padding: '1.5rem 1.75rem',
+                marginBottom: '1.75rem',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '16px',
+                boxShadow: `0 12px 32px ${bankShadowClr}`,
+                position: 'relative',
+                overflow: 'hidden',
+                border: '1.5px solid rgba(255, 255, 255, 0.2)'
+              }}>
+                {/* Decorative Radial Lights */}
+                <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '160px', height: '160px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 70%)', pointerEvents: 'none' }} />
+                <div style={{ position: 'absolute', bottom: '-30px', left: '40px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', zIndex: 1 }}>
+                  <img
+                    src={selectedAdminBankObj.logo}
+                    alt={selectedAdminBankObj.bankName}
+                    onError={(e) => { e.currentTarget.src = '/logo.png'; }}
+                    style={{
+                      width: '58px',
+                      height: '58px',
+                      borderRadius: '14px',
+                      objectFit: 'contain',
+                      background: '#ffffff',
+                      padding: '6px',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.2)'
+                    }}
+                  />
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <h2 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 800, color: '#ffffff' }}>
+                        {selectedAdminBankObj.bankName}
+                      </h2>
+                      <span style={{
+                        background: 'rgba(255, 255, 255, 0.22)',
+                        color: '#ffffff',
+                        border: '1px solid rgba(255, 255, 255, 0.35)',
+                        backdropFilter: 'blur(4px)',
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        fontSize: '0.82rem',
+                        fontWeight: 800
+                      }}>
+                        {selectedAdminBankObj.totalCount} Total Candidates
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px' }}>
+                      Banking Partner • Select a job role below to view applicant cards
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status Pills on Banner */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', zIndex: 1 }}>
+                  <span style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.3)', color: '#ffffff', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 700 }}>
+                    All: {selectedAdminBankObj.totalCount}
+                  </span>
+                  <span style={{ background: 'rgba(254, 240, 138, 0.2)', border: '1px solid rgba(254, 240, 138, 0.4)', color: '#fef08a', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 700 }}>
+                    ⏳ Processing: {selectedAdminBankObj.processing}
+                  </span>
+                  <span style={{ background: 'rgba(233, 213, 255, 0.2)', border: '1px solid rgba(233, 213, 255, 0.4)', color: '#e9d5ff', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 700 }}>
+                    📅 Interview: {selectedAdminBankObj.interview}
+                  </span>
+                  <span style={{ background: 'rgba(187, 247, 208, 0.25)', border: '1px solid rgba(187, 247, 208, 0.4)', color: '#bbf7d0', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 800 }}>
+                    ✓ Selected: {selectedAdminBankObj.selected}
+                  </span>
+                  <span style={{ background: 'rgba(134, 239, 172, 0.25)', border: '1px solid rgba(134, 239, 172, 0.4)', color: '#86efac', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 800 }}>
+                    🔒 Closed: {selectedAdminBankObj.closed || 0}
+                  </span>
+                  {selectedAdminBankObj.rejected > 0 && (
+                    <span style={{ background: 'rgba(254, 202, 202, 0.2)', border: '1px solid rgba(254, 202, 202, 0.4)', color: '#fecaca', padding: '6px 12px', borderRadius: '10px', fontSize: '0.78rem', fontWeight: 700 }}>
+                      ✕ Rejected: {selectedAdminBankObj.rejected}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Section Header: Select a Job Role */}
+            <div style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>💼</span> Select a Job Role to View Candidates <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 600 }}>({selectedBankJobGroups.length} Active Roles)</span>
+                </h3>
+                <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '4px 0 0 0' }}>
+                  Click on any job role card below to view applicant cards with full admin controls, interviews, and status updates.
+                </p>
+              </div>
+
+              {selectedAdminBankObj?.totalCount > 0 && (
+                <button
+                  onClick={() => {
+                    setSelectedBankJobRole('all');
+                    setDashboardBankStatusFilter('all');
+                    setDashboardBankSearch('');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  style={{
+                    background: '#f8fafc',
+                    border: '1.5px solid #cbd5e1',
+                    color: '#1e293b',
+                    padding: '8px 16px',
+                    borderRadius: '10px',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    transition: 'all 0.15s ease'
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.background = '#e2e8f0'; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = '#f8fafc'; }}
+                >
+                  📋 View All {selectedAdminBankObj.totalCount} Candidates Combined
+                </button>
+              )}
+            </div>
+
+            {/* Job Role KPI Cards Grid */}
+            {selectedBankJobGroups.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '3rem 1rem',
+                background: '#ffffff',
+                borderRadius: '16px',
+                border: '1.5px dashed #cbd5e1',
+                color: '#64748b'
+              }}>
+                <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>💼</div>
+                <div style={{ fontWeight: 700, fontSize: '1.1rem', color: '#1e293b' }}>No Job Roles Found</div>
+                <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>
+                  No active job positions or candidate applications found for {selectedBankForDashboard}.
+                </div>
+              </div>
+            ) : (
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+                gap: '16px'
+              }}>
+                {selectedBankJobGroups.map((job) => (
+                  <div
+                    key={job.jobTitle}
+                    onClick={() => {
+                      setSelectedBankJobRole(job.jobTitle);
+                      setDashboardBankStatusFilter('all');
+                      setDashboardBankSearch('');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style={{
+                      background: bankStyleGradient,
+                      borderRadius: '20px',
+                      border: '1.5px solid rgba(255, 255, 255, 0.22)',
+                      boxShadow: `0 10px 24px ${bankShadowClr}, inset 0 1px 0 rgba(255,255,255,0.2)`,
+                      padding: '1.4rem',
+                      cursor: 'pointer',
+                      position: 'relative',
+                      overflow: 'hidden',
+                      color: '#ffffff',
+                      transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)'
+                    }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.transform = 'translateY(-4px) scale(1.015)';
+                      e.currentTarget.style.boxShadow = `0 16px 36px ${bankShadowClr}, inset 0 1px 0 rgba(255,255,255,0.28)`;
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.transform = 'none';
+                      e.currentTarget.style.boxShadow = `0 10px 24px ${bankShadowClr}, inset 0 1px 0 rgba(255,255,255,0.2)`;
+                    }}
+                  >
+                    {/* Decorative Radial Lights */}
+                    <div style={{ position: 'absolute', top: '-30px', right: '-30px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 70%)', pointerEvents: 'none' }} />
+                    <div style={{ position: 'absolute', bottom: '-20px', left: '20px', width: '90px', height: '90px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
+
+                    {/* Top Row: Job Icon + Job Title + Applied Badge */}
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', marginBottom: '14px', position: 'relative', zIndex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '12px',
+                          background: '#ffffff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.3rem',
+                          boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                          flexShrink: 0
+                        }}>
+                          💼
+                        </div>
+                        <div>
+                          <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#ffffff', lineHeight: 1.3 }}>
+                            {job.jobTitle}
+                          </h4>
+                          <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.85)' }}>
+                            {selectedBankForDashboard} • Banking Role
+                          </span>
+                        </div>
+                      </div>
+                      <span style={{
+                        background: 'rgba(255, 255, 255, 0.25)',
+                        color: '#ffffff',
+                        border: '1px solid rgba(255, 255, 255, 0.4)',
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        fontSize: '0.82rem',
+                        fontWeight: 800,
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {job.totalCount} Applied
+                      </span>
+                    </div>
+
+                    {/* Status Breakdown Badges */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px', position: 'relative', zIndex: 1 }}>
+                      <span style={{ background: 'rgba(254, 240, 138, 0.25)', color: '#fef08a', border: '1px solid rgba(254, 240, 138, 0.45)', padding: '3px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 700 }}>
+                        ⏳ Processing: {job.processing}
+                      </span>
+                      <span style={{ background: 'rgba(233, 213, 255, 0.25)', color: '#e9d5ff', border: '1px solid rgba(233, 213, 255, 0.45)', padding: '3px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 700 }}>
+                        📅 Interview: {job.interview}
+                      </span>
+                      <span style={{ background: 'rgba(187, 247, 208, 0.25)', color: '#bbf7d0', border: '1px solid rgba(187, 247, 208, 0.45)', padding: '3px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 800 }}>
+                        ✓ Selected: {job.selected}
+                      </span>
+                      <span style={{ background: 'rgba(134, 239, 172, 0.25)', color: '#86efac', border: '1px solid rgba(134, 239, 172, 0.45)', padding: '3px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 800 }}>
+                        🔒 Closed: {job.closed || 0}
+                      </span>
+                      {job.rejected > 0 && (
+                        <span style={{ background: 'rgba(254, 202, 202, 0.25)', color: '#fecaca', border: '1px solid rgba(254, 202, 202, 0.45)', padding: '3px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 700 }}>
+                          ✕ Rejected: {job.rejected}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Bottom Action Row */}
+                    <div style={{
+                      borderTop: '1px solid rgba(255, 255, 255, 0.2)',
+                      paddingTop: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: '0.85rem',
+                      fontWeight: 700,
+                      color: '#ffffff',
+                      position: 'relative',
+                      zIndex: 1
+                    }}>
+                      <span>View Candidates & Status</span>
+                      <span style={{
+                        background: 'rgba(255, 255, 255, 0.25)',
+                        borderRadius: '50%',
+                        width: '26px',
+                        height: '26px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.85rem'
+                      }}>
+                        ›
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* STAGE 2: If a job role is selected, show Active Job Banner + Candidate Cards Grid */
+          <div>
+            {/* Active Job Hero Banner */}
+            <div style={{
+              background: bankStyleGradient,
+              borderRadius: '18px',
+              padding: '1.5rem 1.75rem',
+              marginBottom: '1.5rem',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '16px',
+              boxShadow: `0 12px 32px ${bankShadowClr}`,
+              position: 'relative',
+              overflow: 'hidden',
+              border: '1.5px solid rgba(255, 255, 255, 0.2)'
+            }}>
+              {/* Decorative Radial Lights */}
+              <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '160px', height: '160px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 70%)', pointerEvents: 'none' }} />
+              <div style={{ position: 'absolute', bottom: '-30px', left: '40px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', zIndex: 1 }}>
+                <img
+                  src={selectedAdminBankObj?.logo || getBankLogo(selectedBankForDashboard)}
+                  alt={selectedBankForDashboard}
+                  onError={(e) => { e.currentTarget.src = '/logo.png'; }}
+                  style={{
+                    width: '58px',
+                    height: '58px',
+                    borderRadius: '14px',
+                    objectFit: 'contain',
+                    background: '#ffffff',
+                    padding: '6px',
+                    boxShadow: '0 4px 12px rgba(0,0,0,0.2)'
+                  }}
+                />
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h2 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: '#ffffff' }}>
+                      {activeBankJobObj?.jobTitle || selectedBankJobRole}
+                    </h2>
+                    <span style={{
+                      background: 'rgba(255, 255, 255, 0.22)',
+                      color: '#ffffff',
+                      border: '1px solid rgba(255, 255, 255, 0.35)',
+                      backdropFilter: 'blur(4px)',
+                      padding: '4px 12px',
+                      borderRadius: '20px',
+                      fontSize: '0.82rem',
+                      fontWeight: 800
+                    }}>
+                      {activeBankJobObj?.totalCount || filteredDashboardBankCandidates.length} Candidates
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px' }}>
+                    {selectedBankForDashboard} • Candidate pipeline & status management
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Filter Badges on Job Banner */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', zIndex: 1 }}>
+                <button
+                  onClick={() => setDashboardBankStatusFilter('all')}
+                  style={{
+                    border: dashboardBankStatusFilter === 'all' ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.3)',
+                    background: dashboardBankStatusFilter === 'all' ? '#ffffff' : 'rgba(255,255,255,0.15)',
+                    color: dashboardBankStatusFilter === 'all' ? '#0f172a' : '#ffffff',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  All: {activeBankJobObj?.totalCount || 0}
+                </button>
+                <button
+                  onClick={() => setDashboardBankStatusFilter('processing')}
+                  style={{
+                    border: dashboardBankStatusFilter === 'processing' ? '2px solid #fef08a' : '1px solid rgba(254, 240, 138, 0.4)',
+                    background: dashboardBankStatusFilter === 'processing' ? '#fef08a' : 'rgba(254, 240, 138, 0.2)',
+                    color: dashboardBankStatusFilter === 'processing' ? '#854d0e' : '#fef08a',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  ⏳ Processing: {activeBankJobObj?.processing || 0}
+                </button>
+                <button
+                  onClick={() => setDashboardBankStatusFilter('interview')}
+                  style={{
+                    border: dashboardBankStatusFilter === 'interview' ? '2px solid #e9d5ff' : '1px solid rgba(233, 213, 255, 0.4)',
+                    background: dashboardBankStatusFilter === 'interview' ? '#e9d5ff' : 'rgba(233, 213, 255, 0.2)',
+                    color: dashboardBankStatusFilter === 'interview' ? '#581c87' : '#e9d5ff',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  📅 Interview: {activeBankJobObj?.interview || 0}
+                </button>
+                <button
+                  onClick={() => setDashboardBankStatusFilter('selected')}
+                  style={{
+                    border: dashboardBankStatusFilter === 'selected' ? '2px solid #bbf7d0' : '1px solid rgba(187, 247, 208, 0.4)',
+                    background: dashboardBankStatusFilter === 'selected' ? '#bbf7d0' : 'rgba(187, 247, 208, 0.25)',
+                    color: dashboardBankStatusFilter === 'selected' ? '#14532d' : '#bbf7d0',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  ✓ Selected: {activeBankJobObj?.selected || 0}
+                </button>
+                <button
+                  onClick={() => setDashboardBankStatusFilter('closed')}
+                  style={{
+                    border: dashboardBankStatusFilter === 'closed' ? '2px solid #86efac' : '1px solid rgba(134, 239, 172, 0.4)',
+                    background: dashboardBankStatusFilter === 'closed' ? '#86efac' : 'rgba(134, 239, 172, 0.25)',
+                    color: dashboardBankStatusFilter === 'closed' ? '#065f46' : '#86efac',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  🔒 Closed: {activeBankJobObj?.closed || 0}
+                </button>
+                {activeBankJobObj?.rejected > 0 && (
+                  <button
+                    onClick={() => setDashboardBankStatusFilter('rejected')}
+                    style={{
+                      border: dashboardBankStatusFilter === 'rejected' ? '2px solid #fecaca' : '1px solid rgba(254, 202, 202, 0.4)',
+                      background: dashboardBankStatusFilter === 'rejected' ? '#fecaca' : 'rgba(254, 202, 202, 0.2)',
+                      color: dashboardBankStatusFilter === 'rejected' ? '#991b1b' : '#fecaca',
+                      padding: '6px 12px',
+                      borderRadius: '10px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ✕ Rejected: {activeBankJobObj.rejected}
+                  </button>
+                )}
+              </div>
+            </div>
 
       {/* Search & Filter Toolbar */}
       <div style={{
@@ -2935,8 +3391,12 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           })}
         </div>
       )}
-    </div>
-  );
+
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const getStatusBadge = (status) => {
     const s = (status || '').toLowerCase();
@@ -3990,6 +4450,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       key={bank.bankName}
                       onClick={() => {
                         setSelectedBankForDashboard(bank.bankName);
+                        setSelectedBankJobRole(null);
                         setDashboardBankStatusFilter('all');
                         setDashboardBankSearch('');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
