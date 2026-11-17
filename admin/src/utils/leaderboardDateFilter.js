@@ -37,48 +37,43 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
     return s !== 'payment pending' && s !== 'unpaid';
   });
 
+  const normalizeToRealBranch = (str) => {
+    const s = String(str || '').toLowerCase().trim();
+    if (s.includes('bengaluru') || s.includes('bangalore')) return 'Bengaluru';
+    return 'Krishnagiri';
+  };
+
   const hrBranchMap = {};
   (hrs || []).forEach(h => {
     const code = String(h.referralCode || '').toLowerCase().trim();
-    const branch = String(h.branch || h.teamLeaderBranch || '').trim();
-    if (code && branch) {
-      hrBranchMap[code] = branch;
+    const rawBranch = String(h.branch || h.teamLeaderBranch || '').trim();
+    if (code) {
+      hrBranchMap[code] = normalizeToRealBranch(rawBranch);
     }
   });
 
-  const branchMap = {};
-  const knownBranches = new Set([
-    'Krishnagiri',
-    'Bengaluru',
-    ...((branchManagers || []).map(bm => bm.branch).filter(Boolean)),
-    ...((hrs || []).map(h => h.branch).filter(Boolean))
-  ]);
-
-  knownBranches.forEach(b => {
-    const cleanB = String(b).trim();
-    if (cleanB && cleanB.toLowerCase() !== 'all' && cleanB.toLowerCase() !== 'other' && cleanB.toLowerCase() !== 'unknown') {
-      const canonical = cleanB.charAt(0).toUpperCase() + cleanB.slice(1);
-      if (!branchMap[canonical]) {
-        branchMap[canonical] = {
-          branch: canonical,
-          totalSourced: 0,
-          totalClosed: 0,
-          hrCount: 0,
-          applications: []
-        };
-      }
-    }
-  });
+  const branchMap = {
+    Krishnagiri: {
+      branch: 'Krishnagiri',
+      totalSourced: 0,
+      totalClosed: 0,
+      hrCount: 0,
+      applications: [],
+    },
+    Bengaluru: {
+      branch: 'Bengaluru',
+      totalSourced: 0,
+      totalClosed: 0,
+      hrCount: 0,
+      applications: [],
+    },
+  };
 
   (hrs || []).forEach(h => {
-    const b = String(h.branch || h.teamLeaderBranch || '').trim();
-    if (b) {
-      let canonical = b.charAt(0).toUpperCase() + b.slice(1);
-      if (canonical.toLowerCase() === 'other' || canonical.toLowerCase() === 'unknown') {
-        canonical = 'Krishnagiri';
-      }
-      if (branchMap[canonical]) {
-        branchMap[canonical].hrCount += 1;
+    if (h && h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_')) {
+      const b = normalizeToRealBranch(h.branch || h.teamLeaderBranch);
+      if (branchMap[b]) {
+        branchMap[b].hrCount += 1;
       }
     }
   });
@@ -86,43 +81,24 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
   validApps.forEach(app => {
     const ref = String(app.referredBy || '').toLowerCase().trim();
     const candidateLoc = String(app.candidateLocation || app.candidateDetails?.location || '').trim();
-    let branchName = hrBranchMap[ref];
+    let b = hrBranchMap[ref];
 
-    if (!branchName && candidateLoc) {
-      const locLower = candidateLoc.toLowerCase();
-      if (locLower.includes('bengaluru') || locLower.includes('bangalore')) {
-        branchName = 'Bengaluru';
-      } else if (locLower.includes('krishna')) {
-        branchName = 'Krishnagiri';
+    if (!b && candidateLoc) {
+      const loc = candidateLoc.toLowerCase();
+      if (loc.includes('bengaluru') || loc.includes('bangalore')) {
+        b = 'Bengaluru';
       }
     }
 
-    // All partners, agents, direct applications, or unassigned leads belong to Krishnagiri (HQ)
-    if (!branchName || branchName.toLowerCase() === 'other' || branchName.toLowerCase() === 'unknown') {
-      branchName = 'Krishnagiri';
-    }
-
-    const canonical = branchName.charAt(0).toUpperCase() + branchName.slice(1);
-    if (!branchMap[canonical]) {
-      branchMap[canonical] = {
-        branch: canonical,
-        totalSourced: 0,
-        totalClosed: 0,
-        hrCount: 0,
-        applications: []
-      };
-    }
-
-    branchMap[canonical].totalSourced += 1;
-    branchMap[canonical].applications.push(app);
+    const branchName = normalizeToRealBranch(b);
+    branchMap[branchName].totalSourced += 1;
+    branchMap[branchName].applications.push(app);
     if (isApplicationClosed(app)) {
-      branchMap[canonical].totalClosed += 1;
+      branchMap[branchName].totalClosed += 1;
     }
   });
 
-  return Object.values(branchMap)
-    .filter(b => b.branch.toLowerCase() !== 'other' && b.branch.toLowerCase() !== 'unknown')
-    .sort((a, b) => b.totalSourced - a.totalSourced);
+  return [branchMap.Krishnagiri, branchMap.Bengaluru].sort((a, b) => b.totalSourced - a.totalSourced);
 }
 
 export const LEADERBOARD_DATE_FILTERS = [
