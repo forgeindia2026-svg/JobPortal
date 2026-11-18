@@ -801,7 +801,7 @@ export default function AdsManager({
               {summary ? (summary.totalApplications || 0) : 0}
             </div>
             <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
-              Applications
+              Applied
             </div>
           </div>
         </div>
@@ -1037,7 +1037,7 @@ export default function AdsManager({
                     </div>
 
                     <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '8px 12px', textAlign: 'center', minWidth: '70px' }}>
-                      <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Apps</div>
+                      <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Applied</div>
                       <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#7c3aed', marginTop: '2px' }}>{camp.applicationsCount}</div>
                     </div>
 
