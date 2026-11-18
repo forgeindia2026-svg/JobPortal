@@ -187,6 +187,12 @@ async function syncRazorpayPayments() {
       return { success: true, count: 0, synced: [] };
     }
 
+    // Guard against reusing the same payment for multiple applications
+    const existingPaidApps = await ApplicationModel.find({
+      paymentId: { $exists: true, $ne: null }
+    }, 'paymentId').lean();
+    const usedPaymentIds = new Set(existingPaidApps.map(a => a.paymentId).filter(Boolean));
+
     const synced = [];
 
     for (const app of pendingApps) {
@@ -194,8 +200,10 @@ async function syncRazorpayPayments() {
       const cleanMob = String(rawMob).replace(/\D/g, '').slice(-10);
       const email = (app.candidateEmail || app.candidateDetails?.email || '').trim().toLowerCase();
 
-      // Find captured payment in Razorpay matching this candidate
+      // Find captured payment in Razorpay matching this candidate that has NOT yet been claimed
       const matchedPayment = capturedPayments.find(p => {
+        if (usedPaymentIds.has(p.id)) return false;
+
         const pContact = String(p.contact || '').replace(/\D/g, '').slice(-10);
         const pEmail = String(p.email || '').trim().toLowerCase();
 
@@ -208,6 +216,7 @@ async function syncRazorpayPayments() {
       });
 
       if (matchedPayment) {
+        usedPaymentIds.add(matchedPayment.id);
         const paidAt = new Date(matchedPayment.created_at * 1000).toISOString();
         app.status = 'Applied';
         app.paymentId = matchedPayment.id;
@@ -271,6 +280,13 @@ router.post('/webhook', async (req, res) => {
         }
 
         if (orConditions.length > 0) {
+          // Check if this payment ID is already claimed by any application
+          const alreadyClaimed = await ApplicationModel.findOne({ paymentId: payment.id });
+          if (alreadyClaimed) {
+            console.log(`⚠️ [Razorpay Webhook] Payment ${payment.id} already claimed by ${alreadyClaimed.applicationNumber || alreadyClaimed.id}. Skipping duplicate.`);
+            return res.json({ status: 'ok', message: 'Payment already claimed' });
+          }
+
           const app = await ApplicationModel.findOne({
             status: { $regex: /^payment pending$/i },
             $or: orConditions

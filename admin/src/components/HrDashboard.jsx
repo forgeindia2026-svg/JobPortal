@@ -1409,16 +1409,21 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   </div>
 
                   {/* 3 Leaderboard Cards Grid */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
                     {/* 1. Branch Top Applications Received Card */}
-                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        🏢 Branch Top Applications <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({branchLeaderboardStats.length} Branches)</span>
-                      </h3>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1.25rem' }}>
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                        <h3 style={{ fontSize: '1.08rem', fontWeight: '800', color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+                          🏢 Branch Top Applications
+                        </h3>
+                        <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
+                          ({branchLeaderboardStats.length} Branches)
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1rem' }}>
                         {activeRangeSubtext}
                       </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
                         {branchLeaderboardStats.map((branch, idx) => {
                           const isScored = Number(branch.totalSourced || 0) > 0;
                           const cardGradient = idx === 0
@@ -1439,6 +1444,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                             ? 'linear-gradient(135deg, #94a3b8, #64748b)'
                             : 'linear-gradient(135deg, #f97316, #ea580c)';
 
+                          const branchDisplayName = String(branch.branch || '').replace(/\s*branch\s*$/i, '');
+
                           return (
                             <div
                               key={branch.branch || idx}
@@ -1446,67 +1453,68 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
-                                padding: '14px 16px',
+                                padding: '12px 14px',
                                 background: cardGradient,
-                                borderRadius: '16px',
-                                border: '1px solid rgba(255, 255, 255, 0.18)',
+                                borderRadius: '14px',
+                                border: '1px solid rgba(255, 255, 255, 0.2)',
                                 boxShadow: cardShadow,
                                 color: '#ffffff',
-                                marginBottom: '4px'
+                                gap: '10px'
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                                 <div style={{ position: 'relative', flexShrink: 0 }}>
                                   <div style={{
-                                    width: '50px',
-                                    height: '50px',
+                                    width: '44px',
+                                    height: '44px',
                                     borderRadius: '50%',
-                                    border: '2.5px solid rgba(255, 255, 255, 0.9)',
+                                    border: '2px solid rgba(255, 255, 255, 0.95)',
                                     background: '#ffffff',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                     overflow: 'hidden',
                                     padding: '2px',
-                                    boxShadow: '0 4px 12px rgba(0,0,0,0.25)'
+                                    boxShadow: '0 4px 10px rgba(0,0,0,0.25)'
                                   }}>
-                                    <img src="/logos/fic_branch_logo.png" alt={branch.branch} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                    <img src="/logos/fic_branch_logo.png" alt={branchDisplayName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                                   </div>
                                   {isScored && idx < 3 && (
                                     <span style={{
                                       position: 'absolute',
                                       bottom: '-3px',
                                       right: '-4px',
-                                      width: '22px',
-                                      height: '22px',
-                                      borderRadius: '11px',
+                                      width: '20px',
+                                      height: '20px',
+                                      borderRadius: '10px',
                                       background: badgeBg,
                                       color: '#ffffff',
-                                      fontSize: '0.68rem',
+                                      fontSize: '0.65rem',
                                       fontWeight: '900',
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      border: '2px solid #ffffff',
+                                      border: '1.5px solid #ffffff',
                                       boxShadow: '0 2px 5px rgba(0,0,0,0.3)'
                                     }}>
                                       #{idx + 1}
                                     </span>
                                   )}
                                 </div>
-                                <div>
-                                  <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.08rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
-                                    {branch.branch} Branch
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.02rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {branchDisplayName}
                                   </div>
-                                  <div style={{ fontSize: '0.78rem', color: 'rgba(255, 255, 255, 0.9)', fontWeight: '600', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ fontSize: '0.74rem', color: 'rgba(255, 255, 255, 0.95)', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
                                     <span>👥 {branch.hrCount} HRs</span>
-                                    <span>•</span>
+                                    <span style={{ opacity: 0.7 }}>•</span>
                                     <span style={{
                                       background: 'rgba(255, 255, 255, 0.22)',
-                                      padding: '2px 8px',
-                                      borderRadius: '10px',
+                                      padding: '1px 6px',
+                                      borderRadius: '8px',
                                       color: '#ffffff',
-                                      fontWeight: '700'
+                                      fontWeight: '700',
+                                      fontSize: '0.72rem'
                                     }}>
                                       🏆 {branch.totalClosed} Closed
                                     </span>
@@ -1515,24 +1523,25 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                               </div>
                               <div style={{
                                 textAlign: 'center',
-                                background: 'rgba(255, 255, 255, 0.2)',
+                                background: 'rgba(255, 255, 255, 0.22)',
                                 backdropFilter: 'blur(6px)',
                                 border: '1px solid rgba(255, 255, 255, 0.35)',
-                                padding: '6px 14px',
+                                padding: '6px 10px',
                                 borderRadius: '12px',
-                                minWidth: '55px',
+                                minWidth: '50px',
+                                flexShrink: 0,
                                 boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
                               }}>
                                 <div style={{
                                   fontWeight: '900',
-                                  fontSize: '1.35rem',
+                                  fontSize: '1.25rem',
                                   color: '#ffffff',
-                                  lineHeight: 1.1
+                                  lineHeight: 1
                                 }}>
                                   {branch.totalSourced}
                                 </div>
-                                <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.9)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                  apps
+                                <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
+                                  APPS
                                 </div>
                               </div>
                             </div>

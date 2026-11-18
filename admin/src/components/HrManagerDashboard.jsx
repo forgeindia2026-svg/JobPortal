@@ -1279,19 +1279,20 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                                           </span>
                                         )}
                                       </div>
-                                      <div>
-                                        <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.08rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
-                                          {branch.branch} Branch
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.02rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                          {String(branch.branch || '').replace(/\s*branch\s*$/i, '')}
                                         </div>
-                                        <div style={{ fontSize: '0.78rem', color: 'rgba(255, 255, 255, 0.9)', fontWeight: '600', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <div style={{ fontSize: '0.74rem', color: 'rgba(255, 255, 255, 0.95)', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
                                           <span>👥 {branch.hrCount} HRs</span>
-                                          <span>•</span>
+                                          <span style={{ opacity: 0.7 }}>•</span>
                                           <span style={{
                                             background: 'rgba(255, 255, 255, 0.22)',
-                                            padding: '2px 8px',
-                                            borderRadius: '10px',
+                                            padding: '1px 6px',
+                                            borderRadius: '8px',
                                             color: '#ffffff',
-                                            fontWeight: '700'
+                                            fontWeight: '700',
+                                            fontSize: '0.72rem'
                                           }}>
                                             🏆 {branch.totalClosed} Closed
                                           </span>
@@ -1300,24 +1301,25 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                                     </div>
                                     <div style={{
                                       textAlign: 'center',
-                                      background: 'rgba(255, 255, 255, 0.2)',
+                                      background: 'rgba(255, 255, 255, 0.22)',
                                       backdropFilter: 'blur(6px)',
                                       border: '1px solid rgba(255, 255, 255, 0.35)',
-                                      padding: '6px 14px',
+                                      padding: '6px 10px',
                                       borderRadius: '12px',
-                                      minWidth: '55px',
+                                      minWidth: '50px',
+                                      flexShrink: 0,
                                       boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
                                     }}>
                                       <div style={{
                                         fontWeight: '900',
-                                        fontSize: '1.35rem',
+                                        fontSize: '1.25rem',
                                         color: '#ffffff',
-                                        lineHeight: 1.1
+                                        lineHeight: 1
                                       }}>
                                         {branch.totalSourced}
                                       </div>
-                                      <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.9)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                        apps
+                                      <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
+                                        APPS
                                       </div>
                                     </div>
                                   </div>
@@ -1418,7 +1420,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                                       </div>
                                       <div>
                                         <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>
-                                          {branch.branch} Branch
+                                          {String(branch.branch || '').replace(/\s*branch\s*$/i, '')}
                                         </div>
                                         <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                           <span>👥 {branch.hrCount} HRs</span>
