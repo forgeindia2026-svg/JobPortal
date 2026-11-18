@@ -207,6 +207,14 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'This job is currently hold on. Applications are temporarily paused.' });
     }
 
+    // Check if paymentId is already claimed by another application
+    if (paymentId && !String(paymentId).startsWith('PENDING_') && !String(paymentId).startsWith('MANUAL_ADMIN_')) {
+      const existingWithPayment = await ApplicationModel.findOne({ paymentId }).lean();
+      if (existingWithPayment) {
+        return res.status(400).json({ error: `Payment ID ${paymentId} has already been claimed by application ${existingWithPayment.applicationNumber || existingWithPayment.id}.` });
+      }
+    }
+
     let cand = candidateId ? db.candidates.find(c => c.id === candidateId) : null;
     const cDet = req.body.candidateDetails || {};
 
@@ -394,7 +402,22 @@ router.put('/:id/status', async (req, res) => {
     if (status) updateObj.status = status;
     if (adminNotes !== undefined) updateObj.adminNotes = adminNotes;
     if (referredBy !== undefined) updateObj.referredBy = referredBy || null;
-    if (paymentId) updateObj.paymentId = paymentId;
+    if (paymentId) {
+      if (!String(paymentId).startsWith('PENDING_') && !String(paymentId).startsWith('MANUAL_ADMIN_')) {
+        const duplicateClaim = await ApplicationModel.findOne({
+          paymentId,
+          $nor: [
+            { id: id },
+            ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+            { applicationNumber: id }
+          ]
+        }).lean();
+        if (duplicateClaim) {
+          return res.status(400).json({ error: `Payment ID ${paymentId} has already been claimed by application ${duplicateClaim.applicationNumber || duplicateClaim.id}.` });
+        }
+      }
+      updateObj.paymentId = paymentId;
+    }
     if (razorpayOrderId !== undefined) updateObj.razorpayOrderId = razorpayOrderId;
     if (paymentLinkId !== undefined) updateObj.paymentLinkId = paymentLinkId;
     if (paymentId || (status && String(status).toLowerCase() === 'applied')) {
