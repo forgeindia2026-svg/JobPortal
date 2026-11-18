@@ -1,6 +1,15 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const { AdCampaignModel, AdSuggestionModel } = require('../db');
+
+function buildIdQuery(id) {
+  const conditions = [{ id: id }];
+  if (id && mongoose.Types.ObjectId.isValid(id)) {
+    conditions.push({ _id: id });
+  }
+  return { $or: conditions };
+}
 
 /**
  * Helper to compute date range strings in 'YYYY-MM-DD'
@@ -293,7 +302,7 @@ router.put('/:id', async (req, res) => {
     if (updateData.conversionsCount !== undefined) updateData.conversionsCount = Number(updateData.conversionsCount);
 
     const updated = await AdCampaignModel.findOneAndUpdate(
-      { $or: [{ id }, { _id: id }] },
+      buildIdQuery(id),
       { $set: updateData },
       { new: true }
     ).lean();
@@ -316,7 +325,7 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const deleted = await AdCampaignModel.findOneAndDelete({ $or: [{ id }, { _id: id }] });
+    const deleted = await AdCampaignModel.findOneAndDelete(buildIdQuery(id));
     if (!deleted) {
       return res.status(404).json({ error: 'Ad campaign not found.' });
     }
@@ -428,7 +437,7 @@ router.put('/suggestions/:id/status', async (req, res) => {
     }
 
     const updated = await AdSuggestionModel.findOneAndUpdate(
-      { $or: [{ id }, { _id: id }] },
+      buildIdQuery(id),
       { $set: update },
       { new: true }
     ).lean();
@@ -451,7 +460,7 @@ router.put('/suggestions/:id/status', async (req, res) => {
 router.delete('/suggestions/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const deleted = await AdSuggestionModel.findOneAndDelete({ $or: [{ id }, { _id: id }] });
+    const deleted = await AdSuggestionModel.findOneAndDelete(buildIdQuery(id));
     if (!deleted) {
       return res.status(404).json({ error: 'Suggestion not found.' });
     }
