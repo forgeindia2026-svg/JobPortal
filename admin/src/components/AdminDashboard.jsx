@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Megaphone,
   Headphones,
   PhoneCall,
   LayoutDashboard, FolderTree, Building2, Briefcase, Users, FileText, Gift, Check, X,
@@ -22,6 +23,7 @@ import OfferTargetsManager from './OfferTargetsManager';
 import OfferLettersManager from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import AdminMlmSettingsManager from './AdminMlmSettingsManager';
+import AdsManager from './AdsManager';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
@@ -3613,6 +3615,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           }}
         >
           <FileText size={18} color={activeTab === 'offer_letters' ? '#2563eb' : undefined} /> Offer Letters 📄
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'ads' ? 'active' : ''}`}
+          onClick={() => handleTabChange('ads')}
+          style={{
+            background: activeTab === 'ads' ? 'rgba(99, 102, 241, 0.15)' : undefined,
+            color: activeTab === 'ads' ? '#4f46e5' : undefined,
+            fontWeight: activeTab === 'ads' ? 700 : undefined
+          }}
+        >
+          <Megaphone size={18} color={activeTab === 'ads' ? '#4f46e5' : undefined} /> Ads & Campaigns 📢
         </button>
 
         <button
@@ -8084,6 +8098,16 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   : a
               ));
             }}
+          />
+        )}
+
+        {activeTab === 'ads' && (
+          <AdsManager
+            API_URL={API_URL}
+            userRole="admin"
+            currentUser={currentUser}
+            companies={companies}
+            jobs={jobs}
           />
         )}
         {activeTab === 'partners_admin' && !selectedHrForCandidates && (

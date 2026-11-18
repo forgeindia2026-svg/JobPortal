@@ -507,6 +507,71 @@ const OfferProgramModel = mongoose.model('OfferProgram', offerProgramSchema);
 
 const BranchItProjectModel = mongoose.model('BranchItProject', branchItProjectSchema);
 
+// Ad Campaign Schema (for tracking digital ads run per bank, job, branch, manager)
+const adCampaignSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  date: { type: String, required: true }, // 'YYYY-MM-DD'
+  branch: { type: String, required: true }, // 'Krishnagiri' | 'Bengaluru'
+  bankId: { type: String, required: true },
+  bankName: { type: String, required: true },
+  jobId: { type: String, required: true },
+  jobTitle: { type: String, required: true },
+  accountName: { type: String, required: true }, // Run by name / Ad Account
+  platform: {
+    type: String,
+    default: 'Meta (FB/Insta)',
+    enum: ['Meta (FB/Insta)', 'Google Ads', 'Instagram', 'WhatsApp Ads', 'LinkedIn', 'Other']
+  },
+  adSpend: { type: Number, default: 0 },
+  leadsCount: { type: Number, default: 0 },
+  applicationsCount: { type: Number, default: 0 },
+  conversionsCount: { type: Number, default: 0 },
+  status: {
+    type: String,
+    default: 'Active',
+    enum: ['Active', 'Paused', 'Completed']
+  },
+  createdBy: { type: String },
+  createdByName: { type: String },
+  createdByRole: { type: String, enum: ['admin', 'branch_manager'] },
+  notes: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+adCampaignSchema.index({ date: -1 });
+adCampaignSchema.index({ branch: 1 });
+adCampaignSchema.index({ bankId: 1 });
+adCampaignSchema.index({ jobId: 1 });
+adCampaignSchema.index({ status: 1 });
+
+const AdCampaignModel = mongoose.model('AdCampaign', adCampaignSchema);
+
+// Ad Suggestion Schema (Admin recommendations to Branch Managers)
+const adSuggestionSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  targetBranch: { type: String, default: 'All' }, // 'All' | 'Krishnagiri' | 'Bengaluru'
+  bankId: { type: String, required: true },
+  bankName: { type: String, required: true },
+  jobId: { type: String, required: true },
+  jobTitle: { type: String, required: true },
+  recommendedBudget: { type: Number, default: 1000 },
+  targetLeads: { type: Number, default: 50 },
+  priority: { type: String, default: 'High', enum: ['Urgent', 'High', 'Medium', 'Normal'] },
+  reason: { type: String, default: '' },
+  status: { type: String, default: 'Pending', enum: ['Pending', 'Accepted', 'Running', 'Completed', 'Dismissed'] },
+  suggestedBy: { type: String, default: 'Admin' },
+  acceptedBy: { type: String },
+  acceptedAt: { type: String },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+adSuggestionSchema.index({ targetBranch: 1 });
+adSuggestionSchema.index({ status: 1 });
+
+const AdSuggestionModel = mongoose.model('AdSuggestion', adSuggestionSchema);
+
 const initialData = {
   users: [
     {
@@ -1180,6 +1245,8 @@ module.exports = {
   BranchItProjectModel,
   BranchItMasterProjectModel,
   OfferTargetModel,
-  OfferProgramModel
+  OfferProgramModel,
+  AdCampaignModel,
+  AdSuggestionModel
 };
 

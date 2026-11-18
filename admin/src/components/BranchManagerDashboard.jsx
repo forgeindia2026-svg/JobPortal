@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Megaphone,
   Users, UserPlus, Clock, CheckCircle2, ShieldCheck, Mail, Phone, MapPin, Building2,
   RefreshCw, FileText, CheckCircle, Briefcase, Filter, Search, Award, TrendingUp, ChevronRight,
   LayoutDashboard, CalendarDays, Gift, ArrowLeft, ExternalLink, X, Code, FileCheck, Download, Calendar, Wallet, LogOut, Flame
@@ -7,6 +8,7 @@ import {
 import BranchItProjectsTab from './BranchItProjectsTab';
 import ManipalPayoutManager from './ManipalPayoutManager';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import AdsManager from './AdsManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -23,6 +25,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [companies, setCompanies] = useState([]);
+  const [jobs, setJobs] = useState([]);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/companies`).then(r => r.json()).then(d => setCompanies(Array.isArray(d) ? d : [])).catch(() => {});
+    fetch(`${API_URL}/api/jobs`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : [])).catch(() => {});
+  }, [API_URL]);
 
   // TL Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -529,8 +538,25 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         <button
           className={`nav-item ${activeTab === 'offers_targets' ? 'active' : ''}`}
           onClick={() => handleTabChange('offers_targets')}
+          style={{
+            background: activeTab === 'offers_targets' ? 'rgba(249, 115, 22, 0.15)' : undefined,
+            color: activeTab === 'offers_targets' ? '#f97316' : undefined,
+            fontWeight: activeTab === 'offers_targets' ? 700 : undefined
+          }}
         >
           <Flame size={18} color="#f97316" /> Offers & Targets 🔥
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'ads' ? 'active' : ''}`}
+          onClick={() => handleTabChange('ads')}
+          style={{
+            background: activeTab === 'ads' ? 'rgba(99, 102, 241, 0.15)' : undefined,
+            color: activeTab === 'ads' ? '#4f46e5' : undefined,
+            fontWeight: activeTab === 'ads' ? 700 : undefined
+          }}
+        >
+          <Megaphone size={18} color={activeTab === 'ads' ? '#4f46e5' : undefined} /> Branch Ads 📢
         </button>
 
         {canAccessManipalPayout && (
@@ -2225,6 +2251,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
 
         {activeTab === 'offers_targets' && (
           <OffersAndTargetsView API_URL={API_URL} currentUser={currentUser} />
+        )}
+
+        {activeTab === 'ads' && (
+          <AdsManager
+            API_URL={API_URL}
+            userRole="branch_manager"
+            currentUser={currentUser}
+            companies={companies}
+            jobs={jobs}
+          />
         )}
       </div>
 
