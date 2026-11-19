@@ -645,27 +645,30 @@ router.put('/job-target', async (req, res) => {
     const { jobId, enabled, teamTarget, individualSlabs, bankName, jobTitle } = req.body;
     if (!jobId) return res.status(400).json({ error: 'jobId is required.' });
 
-    let program = await OfferProgramModel.findOne({ id: 'active_program' });
-    if (!program) {
-      program = new OfferProgramModel({ id: 'active_program' });
-    }
-
-    const currentJobConfigs = program.jobConfigs || {};
-    currentJobConfigs[jobId] = {
-      ...(currentJobConfigs[jobId] || {}),
-      ...(enabled !== undefined ? { enabled } : {}),
+    const newConfig = {
+      ...(enabled !== undefined ? { enabled: Boolean(enabled) } : { enabled: true }),
       ...(teamTarget !== undefined ? { teamTarget } : {}),
       ...(individualSlabs !== undefined ? { individualSlabs } : {}),
       ...(bankName !== undefined ? { bankName } : {}),
       ...(jobTitle !== undefined ? { jobTitle } : {})
     };
 
-    program.jobConfigs = currentJobConfigs;
-    program.markModified('jobConfigs');
-    program.updatedAt = new Date().toISOString();
-    await program.save();
+    // Update using atomic MongoDB $set so it persists directly and never gets stripped
+    const updateFields = {
+      [`jobConfigs.${jobId}`]: newConfig,
+      updatedAt: new Date().toISOString()
+    };
+    if (jobTitle) {
+      updateFields[`jobConfigs.${jobTitle}`] = newConfig;
+    }
 
-    res.json({ message: `Target for job ${jobTitle || jobId} updated successfully`, jobConfig: currentJobConfigs[jobId] });
+    const updated = await OfferProgramModel.findOneAndUpdate(
+      { id: 'active_program' },
+      { $set: updateFields },
+      { new: true, upsert: true }
+    ).lean();
+
+    res.json({ message: `Target for job ${jobTitle || jobId} updated successfully`, jobConfig: updated?.jobConfigs?.[jobId] || newConfig });
   } catch (err) {
     console.error('Error updating job target:', err);
     res.status(500).json({ error: 'Failed to update job target.' });

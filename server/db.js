@@ -165,6 +165,9 @@ const applicationSchema = new mongoose.Schema({
   followUpNotes: { type: [mongoose.Schema.Types.Mixed], default: [] },
   followUpLastUpdated: { type: String, default: null },
   nextFollowUpDate: { type: String, default: null },
+  selectedAt: String,
+  closedAt: String,
+  statusUpdatedAt: String,
   updatedAt: String
 }, { strict: false });
 
@@ -501,6 +504,7 @@ const offerProgramSchema = new mongoose.Schema({
     ]
   },
   bankConfigs: { type: mongoose.Schema.Types.Mixed, default: {} },
+  jobConfigs: { type: mongoose.Schema.Types.Mixed, default: {} },
   updatedAt: String
 }, { strict: false });
 const OfferProgramModel = mongoose.model('OfferProgram', offerProgramSchema);

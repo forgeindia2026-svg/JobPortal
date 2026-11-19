@@ -188,6 +188,20 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       setErrorMsg('');
       setSuccessMsg('');
 
+      const cleanTeamTarget = {
+        targetCount: Number(card.teamTarget?.targetCount) || 20,
+        rewardAmount: Number(card.teamTarget?.rewardAmount) || 30000,
+        rewardTitle: card.teamTarget?.rewardTitle || '₹30,000 Team Cash Reward',
+        description: card.teamTarget?.description || ''
+      };
+
+      const cleanSlabs = (card.individualSlabs || []).map((s, idx) => ({
+        count: Number(s.count) || ((idx + 1) * 5),
+        rewardAmount: Number(s.rewardAmount) || ((idx + 1) * 5000),
+        rewardTitle: s.rewardTitle || `Milestone ${idx + 1}`,
+        description: s.description || ''
+      }));
+
       const res = await fetch(`${API_URL}/api/offer-targets/job-target`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -195,14 +209,15 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
           jobId: card.jobId,
           jobTitle: card.jobTitle,
           bankName: card.bankName,
-          enabled: card.enabled,
-          teamTarget: card.teamTarget,
-          individualSlabs: card.individualSlabs
+          enabled: card.enabled !== false,
+          teamTarget: cleanTeamTarget,
+          individualSlabs: cleanSlabs
         })
       });
 
       if (res.ok) {
         setSuccessMsg(`✅ Target for ${card.bankName} (${card.jobTitle}) saved successfully! Live portal updated.`);
+        await loadData();
         setTimeout(() => setSuccessMsg(''), 5000);
       } else {
         setErrorMsg(`Failed to save target for ${card.jobTitle}.`);
