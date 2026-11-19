@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet } from 'lucide-react';
+  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
 import AgentsManager from './AgentsManager';
@@ -8,11 +8,13 @@ import SubAgentsManager from './SubAgentsManager';
 import PartnerWalletManager from './PartnerWalletManager';
 import OffersAndTargetsModal from './OffersAndTargetsModal';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import BankProofHrView from './BankProofHrView';
 import OfferLettersManager, { extractOffer } from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats
@@ -910,6 +912,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             </button>
           )}
 
+          <button
+            className={`nav-item ${activeTab === 'bank_proof' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('bank_proof'); setSidebarOpen && setSidebarOpen(false); }}
+            style={{
+              whiteSpace: 'nowrap',
+              background: activeTab === 'bank_proof' ? 'linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(3, 105, 161, 0.15) 100%)' : 'transparent',
+              color: activeTab === 'bank_proof' ? '#0284c7' : undefined,
+              fontWeight: activeTab === 'bank_proof' ? 700 : undefined
+            }}
+          >
+            <CreditCard size={18} color={activeTab === 'bank_proof' ? '#0284c7' : undefined} />
+            <span>Bank Proof 💳</span>
+          </button>
+
           <button className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => { setActiveTab('settings'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <Settings size={18} /><span>Settings</span>
           </button>
@@ -1067,6 +1083,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             }}
             onNavigateTab={(tab) => setActiveTab(tab)}
             showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'bank_proof' && (
+          <BankProofHrView
+            API_URL={API_URL}
+            currentUser={currentUser}
           />
         )}
 
@@ -1294,7 +1317,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             {/* Leaderboards */}
             {(() => {
               const filteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const closedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const validApps = filteredByDate.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid';
+              });
+              const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid';
               });
@@ -1310,7 +1338,15 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   }
                   return matchCodes.includes(ref);
                 });
-                const closedApps = hrApps.filter(app => {
+                const hrClosedApps = validClosedApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
+                  if (isAgent) {
+                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
+                  }
+                  return matchCodes.includes(ref);
+                });
+                const closedApps = hrClosedApps.filter(app => {
                   const s = String(app.status || '').toLowerCase().trim();
                   if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
                   if (s.includes('l1') || s.includes('l2')) return false;
@@ -1325,7 +1361,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               });
               const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
-              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate);
+              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, [], closedFilteredByDate);
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               const monthOptions = getRecentMonthOptions(12);
               

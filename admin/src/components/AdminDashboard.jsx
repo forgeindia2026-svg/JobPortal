@@ -6,7 +6,7 @@ import {
   LayoutDashboard, FolderTree, Building2, Briefcase, Users, FileText, Gift, Check, X,
   Calendar, CalendarDays, BarChart3, Plus, Edit, Trash2, ExternalLink, RefreshCw, XCircle, GraduationCap, UserPlus, Download, CheckCircle, CreditCard, ArrowLeft, Search, FileCheck, Clock, MousePointerClick,
   Copy, Lock, Eye, EyeOff, Wallet, ChevronRight, Send, Share2, LogOut,
-  UserCog, ShieldCheck, Key, User, Mail, Phone, Shield, Trophy, UserCheck, Layers
+  UserCog, ShieldCheck, Key, User, Mail, Phone, Shield, Trophy, UserCheck, Layers, Target
 } from 'lucide-react';
 
 import JobFormModal from './JobFormModal';
@@ -24,10 +24,12 @@ import OfferLettersManager from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import AdminMlmSettingsManager from './AdminMlmSettingsManager';
 import AdsManager from './AdsManager';
+import BankProofAdminManager from './BankProofAdminManager';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats
@@ -3618,6 +3620,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'offer_targets' ? 'active' : ''}`}
+          onClick={() => handleTabChange('offer_targets')}
+          style={{
+            background: activeTab === 'offer_targets' ? 'linear-gradient(135deg, rgba(249, 115, 22, 0.15) 0%, rgba(234, 88, 12, 0.15) 100%)' : undefined,
+            color: activeTab === 'offer_targets' ? '#ea580c' : undefined,
+            fontWeight: activeTab === 'offer_targets' ? 700 : undefined
+          }}
+        >
+          <Target size={18} color={activeTab === 'offer_targets' ? '#ea580c' : undefined} /> Offers & Targets 🎯
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'bank_proofs' ? 'active' : ''}`}
+          onClick={() => handleTabChange('bank_proofs')}
+          style={{
+            background: activeTab === 'bank_proofs' ? 'linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(3, 105, 161, 0.15) 100%)' : undefined,
+            color: activeTab === 'bank_proofs' ? '#0284c7' : undefined,
+            fontWeight: activeTab === 'bank_proofs' ? 700 : undefined
+          }}
+        >
+          <Building2 size={18} color={activeTab === 'bank_proofs' ? '#0284c7' : undefined} /> FIC Bank Proofs 💳
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'ads' ? 'active' : ''}`}
           onClick={() => handleTabChange('ads')}
           style={{
@@ -3964,13 +3990,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
             {(() => {
               const filteredLeaderboardApps = filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+              const filteredClosedApps = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
 
               const hrStats = hrs
                 .filter(hr => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
                 .map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase();
                 const hrApps = filteredLeaderboardApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
-                const closedApps = hrApps.filter(app => {
+                const hrClosedApps = filteredClosedApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
+                const closedApps = hrClosedApps.filter(app => {
                   const s = String(app.status || '').toLowerCase().trim();
                   if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
                   if (s.includes('l1') || s.includes('l2')) return false;
@@ -3987,7 +4015,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
               const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
-              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers);
+              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers, filteredClosedApps);
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               
               return (
@@ -8078,6 +8106,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           />
         )}
 
+
         {activeTab === 'mlm_settings' && (
           <AdminMlmSettingsManager
             API_URL={API_URL}
@@ -8098,6 +8127,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   : a
               ));
             }}
+          />
+        )}
+
+        {activeTab === 'bank_proofs' && (
+          <BankProofAdminManager
+            API_URL={API_URL}
+            currentUser={currentUser}
           />
         )}
 
@@ -9094,12 +9130,6 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           </div>
         )}
 
-        {activeTab === 'offer_targets' && (
-          <OfferTargetsManager
-            API_URL={API_URL}
-            currentUser={currentUser}
-          />
-        )}
 
         {activeTab === 'admin_profile' && (
           <div style={{ maxWidth: '1100px', margin: '0 auto', paddingBottom: '3rem' }}>

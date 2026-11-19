@@ -70,6 +70,7 @@ app.use('/api/offer-letters', require('./routes/offerLetters'));
 app.use('/api/follow-ups', require('./routes/followUps'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/ads', require('./routes/ads'));
+app.use('/api/bank-proofs', require('./routes/bankProofs'));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

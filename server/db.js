@@ -576,6 +576,43 @@ adSuggestionSchema.index({ status: 1 });
 
 const AdSuggestionModel = mongoose.model('AdSuggestion', adSuggestionSchema);
 
+// Bank Proof Schema (Candidates transferring fee directly to FIC Bank Account)
+const bankProofSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  hrId: { type: String, required: true, index: true },
+  hrName: { type: String, default: '' },
+  hrCode: { type: String, default: '', index: true },
+  candidateId: { type: String, default: '' },
+  candidateName: { type: String, required: true, index: true },
+  candidatePhone: { type: String, default: '' },
+  jobTitle: { type: String, default: '' },
+  bankName: { type: String, default: '' },
+  accountHolderName: { type: String, required: true, index: true }, // Name of the person whose bank account made the payment
+  amount: { type: Number, required: true, index: true }, // e.g., 5000, 6000
+  utrNumber: { type: String, required: true, index: true }, // UTR / Transaction Ref No
+  paymentDate: { type: String, default: () => new Date().toISOString().split('T')[0] },
+  paymentMode: { type: String, default: 'UPI/GPay' },
+  screenshotUrl: { type: String, default: '' },
+  status: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'pending',
+    index: true
+  },
+  adminNote: { type: String, default: '' },
+  verifiedBy: { type: String, default: '' },
+  verifiedByName: { type: String, default: '' },
+  verifiedAt: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+bankProofSchema.index({ createdAt: -1 });
+bankProofSchema.index({ amount: 1 });
+bankProofSchema.index({ utrNumber: 1 });
+
+const BankProofModel = mongoose.model('BankProof', bankProofSchema);
+
 const initialData = {
   users: [
     {
@@ -1251,6 +1288,7 @@ module.exports = {
   OfferTargetModel,
   OfferProgramModel,
   AdCampaignModel,
-  AdSuggestionModel
+  AdSuggestionModel,
+  BankProofModel
 };
 
