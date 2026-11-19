@@ -76,8 +76,9 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
   const [errorMsg, setErrorMsg] = useState('');
 
   // Selected Bank to Configure (For Free Process)
-  const [selectedBank, setSelectedBank] = useState('Bandhan Bank');
+  const [selectedBank, setSelectedBank] = useState('ALL');
   const [selectedProcess, setSelectedProcess] = useState('free'); // 'free' | 'paid'
+  const [jobSearchQuery, setJobSearchQuery] = useState('');
 
   // Master Program State
   const [program, setProgram] = useState({
@@ -109,6 +110,12 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
   // Paid Process (FIC Training) 4 Combo Sets State
   const [paidComboSets, setPaidComboSets] = useState(DEFAULT_COMBO_SETS);
 
+  // Dynamic Process & Job Role targets mapping & state per bank
+  const [bankJobsMap, setBankJobsMap] = useState({});
+  const [bankProcessTargets, setBankProcessTargets] = useState({});
+  const [allJobCards, setAllJobCards] = useState([]);
+  const [savingJobId, setSavingJobId] = useState(null);
+
   // Load Data from API
   const loadData = async () => {
     try {
@@ -116,6 +123,12 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       const res = await fetch(`${API_URL}/api/offer-targets/program`);
       if (res.ok) {
         const json = await res.json();
+        if (json.bankJobsMap) {
+          setBankJobsMap(json.bankJobsMap);
+        }
+        if (json.jobCards) {
+          setAllJobCards(json.jobCards);
+        }
         if (json.program) {
           setProgram(prev => ({
             ...prev,
@@ -136,6 +149,69 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       console.error('Error loading program targets:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUpdateJobField = (jobId, field, val) => {
+    setAllJobCards(prev => prev.map(c => {
+      if (c.jobId !== jobId) return c;
+      if (field === 'enabled') {
+        return { ...c, enabled: val };
+      }
+      if (field.startsWith('teamTarget.')) {
+        const sub = field.replace('teamTarget.', '');
+        return {
+          ...c,
+          teamTarget: {
+            ...c.teamTarget,
+            [sub]: val
+          }
+        };
+      }
+      if (field.startsWith('slab.')) {
+        const parts = field.split('.');
+        const sIdx = Number(parts[1]);
+        const sField = parts[2];
+        const newSlabs = [...(c.individualSlabs || [])];
+        if (newSlabs[sIdx]) {
+          newSlabs[sIdx] = { ...newSlabs[sIdx], [sField]: val };
+        }
+        return { ...c, individualSlabs: newSlabs };
+      }
+      return { ...c, [field]: val };
+    }));
+  };
+
+  const handleSaveJobTarget = async (card) => {
+    try {
+      setSavingJobId(card.jobId);
+      setErrorMsg('');
+      setSuccessMsg('');
+
+      const res = await fetch(`${API_URL}/api/offer-targets/job-target`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jobId: card.jobId,
+          jobTitle: card.jobTitle,
+          bankName: card.bankName,
+          enabled: card.enabled,
+          teamTarget: card.teamTarget,
+          individualSlabs: card.individualSlabs
+        })
+      });
+
+      if (res.ok) {
+        setSuccessMsg(`✅ Target for ${card.bankName} (${card.jobTitle}) saved successfully! Live portal updated.`);
+        setTimeout(() => setSuccessMsg(''), 5000);
+      } else {
+        setErrorMsg(`Failed to save target for ${card.jobTitle}.`);
+      }
+    } catch (err) {
+      console.error('Error saving job target:', err);
+      setErrorMsg('Network error while saving job target.');
+    } finally {
+      setSavingJobId(null);
     }
   };
 
@@ -162,6 +238,26 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
     ];
     setBankTeamTarget(team);
     setBankSlabs(slabs);
+    setBankProcessTargets(bankConf.processTargets || {});
+  };
+
+  const handleUpdateProcessTarget = (jobTitle, field, val) => {
+    setBankProcessTargets(prev => {
+      const isGold = (jobTitle || '').toLowerCase().includes('gold');
+      const existing = prev[jobTitle] || {
+        targetCount: 5,
+        rewardAmount: 10000,
+        rewardTitle: isGold ? '🪙 Gold Loan Cash Reward' : 'Incentive + ₹10,000 Cash Bonus',
+        description: `Close 5 candidates in ${jobTitle} to unlock this reward!`
+      };
+      return {
+        ...prev,
+        [jobTitle]: {
+          ...existing,
+          [field]: val
+        }
+      };
+    });
   };
 
   const handleBankChange = (newBank) => {
@@ -293,7 +389,8 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       const payload = {
         bankName: selectedBank,
         freeTeamTarget: bankTeamTarget,
-        freeIndividualSlabs: bankSlabs
+        freeIndividualSlabs: bankSlabs,
+        processTargets: bankProcessTargets
       };
 
       let saveSuccess = false;
@@ -315,7 +412,8 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
           [selectedBank]: {
             ...(existingConfigs[selectedBank] || {}),
             freeTeamTarget: bankTeamTarget,
-            freeIndividualSlabs: bankSlabs
+            freeIndividualSlabs: bankSlabs,
+            processTargets: bankProcessTargets
           }
         };
 
@@ -674,136 +772,348 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
         </div>
 
         {/* ============================================================== */}
-        {/* SUB-SECTION A: FREE PROCESS CONFIG (BANK-BY-BANK)             */}
+        {/* SUB-SECTION A: FREE PROCESS CONFIG (JOB-BY-JOB FOR ALL BANKS)  */}
         {/* ============================================================== */}
-        {selectedProcess === 'free' && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '10px' }}>
-              <div style={{ width: '100%', maxWidth: '400px' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
-                  Select Bank to Configure:
-                </label>
-                <select
-                  value={selectedBank}
-                  onChange={e => handleBankChange(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '2px solid #0284c7',
-                    fontSize: '1rem',
-                    fontWeight: 800,
-                    color: '#0369a1',
-                    background: '#ffffff'
-                  }}
-                >
-                  {ALL_BANKS.map(b => (
-                    <option key={b} value={b}>{b}</option>
-                  ))}
-                </select>
-              </div>
+        {selectedProcess === 'free' && (() => {
+          const distinctBanks = Array.from(new Set(allJobCards.map(c => c.bankName).filter(Boolean)));
+          const filteredJobs = allJobCards.filter(card => {
+            const matchesBank = selectedBank === 'ALL' || card.bankName === selectedBank;
+            const matchesSearch = !jobSearchQuery.trim() || 
+              (card.jobTitle || '').toLowerCase().includes(jobSearchQuery.toLowerCase()) ||
+              (card.bankName || '').toLowerCase().includes(jobSearchQuery.toLowerCase());
+            return matchesBank && matchesSearch;
+          });
 
-              <button
-                type="button"
-                onClick={handleSaveBankTarget}
-                disabled={savingBank}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '11px 26px',
-                  borderRadius: '12px',
-                  fontSize: '0.95rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  boxShadow: '0 6px 18px -2px rgba(2, 132, 199, 0.4)'
-                }}
-              >
-                <Save size={16} />
-                <span>{savingBank ? 'Saving...' : `💾 Save Targets for ${selectedBank}`}</span>
-              </button>
-            </div>
+          return (
+            <div>
+              {/* Top Controls: Bank Selector & Search */}
+              <div style={{ background: '#f8fafc', borderRadius: '16px', border: '1.5px solid #cbd5e1', padding: '1.25rem', marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '1rem' }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Building2 size={22} color="#0284c7" />
+                      <span>Bank Jobs Target & Visibility Manager</span>
+                    </h4>
+                    <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#64748b' }}>
+                      Configure targets for each job role across all partner banks. Toggle <strong>[Visible / Hidden]</strong> to control exactly which jobs appear on the HR Portal!
+                    </p>
+                  </div>
 
-            {/* TEAM TARGET */}
-            <div style={{ background: '#f8fafc', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '1.25rem', marginBottom: '1.25rem' }}>
-              <h4 style={{ margin: '0 0 1rem', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                Team Target for {selectedBank}
-              </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Target Hires</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={bankTeamTarget.targetCount}
-                    onChange={e => setBankTeamTarget({ ...bankTeamTarget, targetCount: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 800 }}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 800, padding: '5px 12px', borderRadius: '8px', background: '#e0f2fe', color: '#0369a1' }}>
+                      {allJobCards.filter(c => c.enabled !== false).length} Active / {allJobCards.filter(c => c.enabled === false).length} Hidden
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Cash Bonus (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={bankTeamTarget.rewardAmount}
-                    onChange={e => setBankTeamTarget({ ...bankTeamTarget, rewardAmount: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 800, color: '#047857' }}
-                  />
+
+                {/* Bank Filter Tabs */}
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '6px' }}>
+                    FILTER BY BANK:
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBank('ALL')}
+                      style={{
+                        padding: '6px 14px',
+                        borderRadius: '20px',
+                        border: selectedBank === 'ALL' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                        background: selectedBank === 'ALL' ? '#0284c7' : '#ffffff',
+                        color: selectedBank === 'ALL' ? '#ffffff' : '#334155',
+                        fontSize: '0.82rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      All Banks ({allJobCards.length})
+                    </button>
+                    {distinctBanks.map(b => {
+                      const count = allJobCards.filter(c => c.bankName === b).length;
+                      const isSelected = selectedBank === b;
+                      return (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => setSelectedBank(b)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: '20px',
+                            border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                            background: isSelected ? '#0284c7' : '#ffffff',
+                            color: isSelected ? '#ffffff' : '#334155',
+                            fontSize: '0.82rem',
+                            fontWeight: 800,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {b} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
+                {/* Search Bar */}
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Reward Title</label>
                   <input
                     type="text"
-                    value={bankTeamTarget.rewardTitle}
-                    onChange={e => setBankTeamTarget({ ...bankTeamTarget, rewardTitle: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700 }}
+                    value={jobSearchQuery}
+                    onChange={e => setJobSearchQuery(e.target.value)}
+                    placeholder="🔍 Search by Job Title or Bank (e.g. Gold Loan, Assistant Manager, CASA)..."
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1.5px solid #cbd5e1',
+                      fontSize: '0.88rem',
+                      fontWeight: 600,
+                      background: '#ffffff'
+                    }}
                   />
                 </div>
               </div>
-            </div>
 
-            {/* INDIVIDUAL SLABS */}
-            <div style={{ background: '#f8fafc', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '1.25rem' }}>
-              <h4 style={{ margin: '0 0 1rem', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                Individual Slabs for {selectedBank}
-              </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-                {bankSlabs.map((slab, idx) => (
-                  <div key={idx} style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '1rem' }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#059669', marginBottom: '8px' }}>
-                      Milestone {idx + 1}
-                    </div>
-                    <div style={{ marginBottom: '8px' }}>
-                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#64748b' }}>Target Hires</label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={slab.count}
-                        onChange={e => handleUpdateSlab(idx, 'count', Number(e.target.value))}
-                        style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 800 }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#64748b' }}>Cash Bonus (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="500"
-                        value={slab.rewardAmount}
-                        onChange={e => handleUpdateSlab(idx, 'rewardAmount', Number(e.target.value))}
-                        style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 900, color: '#047857' }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {/* Jobs List */}
+              {filteredJobs.length === 0 ? (
+                <div style={{ padding: '2.5rem', textAlign: 'center', background: '#f8fafc', borderRadius: '16px', border: '1.5px dashed #cbd5e1', color: '#64748b' }}>
+                  <AlertCircle size={32} color="#94a3b8" style={{ marginBottom: '8px' }} />
+                  <p style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem' }}>No bank jobs found matching the selected filters.</p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  {filteredJobs.map(card => {
+                    const isLive = card.enabled !== false;
+                    const team = card.teamTarget || {
+                      targetCount: 20,
+                      rewardAmount: 30000,
+                      rewardTitle: '₹30,000 Team Cash Reward',
+                      description: `Complete 20 candidates in ${card.bankName} to win ₹30,000 Team Cash Bonus!`
+                    };
+                    const slabs = (card.individualSlabs && card.individualSlabs.length > 0) ? card.individualSlabs : [
+                      { count: 5, rewardAmount: 5000 },
+                      { count: 10, rewardAmount: 10000 },
+                      { count: 15, rewardAmount: 15000 },
+                      { count: 20, rewardAmount: 25000 }
+                    ];
+                    const isSaving = savingJobId === card.jobId;
+
+                    return (
+                      <div
+                        key={card.jobId}
+                        style={{
+                          background: isLive ? '#ffffff' : '#f8fafc',
+                          borderRadius: '18px',
+                          border: isLive ? '2px solid #0284c7' : '1.5px dashed #94a3b8',
+                          padding: '1.5rem',
+                          boxShadow: isLive ? '0 8px 24px -4px rgba(2, 132, 199, 0.12)' : 'none',
+                          opacity: isLive ? 1 : 0.75,
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        {/* Card Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '1.25rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '1rem' }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                              <span
+                                style={{
+                                  background: '#0369a1',
+                                  color: '#ffffff',
+                                  padding: '4px 10px',
+                                  borderRadius: '8px',
+                                  fontSize: '0.76rem',
+                                  fontWeight: 900,
+                                  letterSpacing: '0.3px'
+                                }}
+                              >
+                                {card.bankName}
+                              </span>
+                              <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+                                ID: {card.jobId}
+                              </span>
+                              <span style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 800, background: '#dcfce7', padding: '2px 8px', borderRadius: '6px' }}>
+                                Total Closures: {card.totalClosures || 0}
+                              </span>
+                            </div>
+
+                            <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900, color: '#0f172a' }}>
+                              {card.jobTitle}
+                            </h3>
+                          </div>
+
+                          {/* Visibility Toggle Button */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateJobField(card.jobId, 'enabled', !isLive)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                padding: '8px 16px',
+                                borderRadius: '10px',
+                                border: 'none',
+                                background: isLive ? '#dcfce7' : '#fee2e2',
+                                color: isLive ? '#15803d' : '#b91c1c',
+                                fontWeight: 800,
+                                fontSize: '0.82rem',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {isLive ? (
+                                <>
+                                  <CheckCircle2 size={16} />
+                                  <span>Visible on HR Portal</span>
+                                </>
+                              ) : (
+                                <>
+                                  <X size={16} />
+                                  <span>Hidden from Portal</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSaveJobTarget(card)}
+                              disabled={isSaving}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                                color: '#ffffff',
+                                border: 'none',
+                                padding: '9px 18px',
+                                borderRadius: '10px',
+                                fontSize: '0.88rem',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)'
+                              }}
+                            >
+                              <Save size={15} />
+                              <span>{isSaving ? 'Saving...' : '💾 Save Target'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Grid of Team Target + Individual Slabs */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
+                          {/* 1. Team Target Box */}
+                          <div style={{ background: '#f8fafc', borderRadius: '14px', border: '1.5px solid #e2e8f0', padding: '1.2rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                              <Users size={18} color="#0284c7" />
+                              <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 900, color: '#0f172a' }}>
+                                Team Goal for {card.jobTitle}
+                              </h4>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                                  Target Hires
+                                </label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={team.targetCount || 20}
+                                  onChange={e => handleUpdateJobField(card.jobId, 'teamTarget.targetCount', Number(e.target.value))}
+                                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 800 }}
+                                />
+                              </div>
+
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                                  Team Cash Reward (₹)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1000"
+                                  value={team.rewardAmount || 30000}
+                                  onChange={e => handleUpdateJobField(card.jobId, 'teamTarget.rewardAmount', Number(e.target.value))}
+                                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 900, color: '#047857' }}
+                                />
+                              </div>
+                            </div>
+
+                            <div style={{ marginBottom: '10px' }}>
+                              <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                                Reward Title
+                              </label>
+                              <input
+                                type="text"
+                                value={team.rewardTitle || '₹30,000 Team Cash Reward'}
+                                onChange={e => handleUpdateJobField(card.jobId, 'teamTarget.rewardTitle', e.target.value)}
+                                style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem' }}
+                              />
+                            </div>
+
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                                Reward Description
+                              </label>
+                              <input
+                                type="text"
+                                value={team.description || `Complete ${team.targetCount || 20} candidates to win ${team.rewardTitle || '₹30,000 Team Cash Reward'}!`}
+                                onChange={e => handleUpdateJobField(card.jobId, 'teamTarget.description', e.target.value)}
+                                style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* 2. Individual Milestones Box */}
+                          <div style={{ background: '#f8fafc', borderRadius: '14px', border: '1.5px solid #e2e8f0', padding: '1.2rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                              <Target size={18} color="#059669" />
+                              <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 900, color: '#0f172a' }}>
+                                Personal Milestones (4 Tiers)
+                              </h4>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                              {slabs.map((slab, sIdx) => (
+                                <div key={sIdx} style={{ background: '#ffffff', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '10px' }}>
+                                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#0284c7', marginBottom: '6px' }}>
+                                    Tier {sIdx + 1} Milestone
+                                  </div>
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '6px' }}>
+                                    <div>
+                                      <label style={{ display: 'block', fontSize: '0.68rem', color: '#64748b' }}>Hires</label>
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        value={slab.count || ((sIdx + 1) * 5)}
+                                        onChange={e => handleUpdateJobField(card.jobId, `slab.${sIdx}.count`, Number(e.target.value))}
+                                        style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 800, fontSize: '0.82rem' }}
+                                      />
+                                    </div>
+                                    <div>
+                                      <label style={{ display: 'block', fontSize: '0.68rem', color: '#64748b' }}>Bonus (₹)</label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="500"
+                                        value={slab.rewardAmount || ((sIdx + 1) * 5000)}
+                                        onChange={e => handleUpdateJobField(card.jobId, `slab.${sIdx}.rewardAmount`, Number(e.target.value))}
+                                        style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 900, color: '#047857', fontSize: '0.82rem' }}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* SUB-SECTION B: PAID PROCESS (FIC TRAINING 4 COMBO SETS)        */}

@@ -213,15 +213,17 @@ export default function OffersAndTargetsView({
     const hash = window.location.hash.replace('#', '');
     if (hash.startsWith('offers_targets/')) {
       const sub = hash.replace('offers_targets/', '').split('/')[0];
-      if (['categories', 'free_process', 'paid_process', 'bank_detail', 'combo_detail'].includes(sub)) {
+      if (['categories', 'free_process', 'paid_process', 'bank_detail', 'combo_detail', 'job_detail'].includes(sub)) {
         return sub;
       }
     }
     return 'categories';
   };
-  const [viewMode, setViewMode] = useState(getInitialSubMode); // 'categories' | 'free_process' | 'paid_process' | 'bank_detail' | 'combo_detail'
+  const [viewMode, setViewMode] = useState(getInitialSubMode); // 'categories' | 'free_process' | 'paid_process' | 'bank_detail' | 'combo_detail' | 'job_detail'
   const [selectedCombo, setSelectedCombo] = useState(null);
   const [selectedComboIdx, setSelectedComboIdx] = useState(0);
+  const [selectedJob, setSelectedJob] = useState(null);
+  const [selectedBankFilter, setSelectedBankFilter] = useState('ALL');
   const [copiedText, setCopiedText] = useState(null);
   const [rewardPreference, setRewardPreference] = useState('both'); // 'tab' | 'cash' | 'both'
   const [activeProcess, setActiveProcess] = useState(() => {
@@ -280,6 +282,14 @@ export default function OffersAndTargetsView({
 
   const currentBankName = bankList.includes(selectedBank) ? selectedBank : bankList[0];
   const bankStats = programData?.bankStats?.[currentBankName] || {};
+  const bankProcesses = bankStats.processes || [];
+
+  const rawJobCards = programData?.jobCards || [];
+  const activeJobCards = rawJobCards.filter(j => j.enabled !== false);
+  const availableBanks = Array.from(new Set(activeJobCards.map(j => j.bankName)));
+  const filteredJobCards = selectedBankFilter === 'ALL'
+    ? activeJobCards
+    : activeJobCards.filter(j => j.bankName === selectedBankFilter);
 
   const isFree = activeProcess === 'free';
   const teamProgress = bankStats.freeTeamProgress || {
@@ -292,6 +302,10 @@ export default function OffersAndTargetsView({
     rewardTitle: '₹30,000 Team Cash Reward',
     description: `Complete 20 candidates in ${currentBankName} to win ₹30,000 Team Cash Bonus!`
   };
+
+  const cleanTeamDescription = (teamProgress.description && !teamProgress.description.includes('Bandhan Bank')) || currentBankName.includes('Bandhan')
+    ? teamProgress.description
+    : `Complete ${teamProgress.targetCount} candidates in ${currentBankName} to win ₹${Number(teamProgress.rewardAmount || 30000).toLocaleString('en-IN')} Team Cash Bonus!`;
 
   const individualSlabs = bankStats.freeIndividualSlabs || [
     { count: 5, rewardAmount: 5000, rewardTitle: 'Incentive + ₹5,000 Cash Bonus', description: `Close 5 candidates in ${currentBankName}`, myClosedCount: 0, remainingCount: 5, percentage: 0, isAchieved: false },
@@ -349,6 +363,12 @@ export default function OffersAndTargetsView({
     pushSubView('bank_detail', { bank: bName });
   };
 
+  const handleOpenJobDetail = (jobCard) => {
+    setSelectedJob(jobCard);
+    setSelectedBank(jobCard.bankName);
+    pushSubView('job_detail', { jobId: jobCard.jobId, bank: jobCard.bankName });
+  };
+
   const handleOpenComboDetail = (comboSet, idx) => {
     setSelectedCombo(comboSet);
     setSelectedComboIdx(idx);
@@ -366,6 +386,7 @@ export default function OffersAndTargetsView({
 
   const handleBackToCategories = () => goBackSubView('categories');
   const handleBackToBanks = () => goBackSubView('free_process');
+  const handleBackToJobs = () => goBackSubView('free_process');
   const handleBackToChallengeSets = () => goBackSubView('paid_process');
 
   useEffect(() => {
@@ -386,17 +407,23 @@ export default function OffersAndTargetsView({
             setSelectedCombo(paidComboSets[cIdx]);
           }
         }
-      } else if (subMode === 'free_process' || subMode === 'bank_detail') {
+      } else if (subMode === 'free_process' || subMode === 'bank_detail' || subMode === 'job_detail') {
         setActiveProcess('free');
         if (subMode === 'bank_detail' && e?.state?.bank) {
           setSelectedBank(e.state.bank);
+        } else if (subMode === 'job_detail' && e?.state?.jobId && programData?.jobCards) {
+          const found = programData.jobCards.find(j => j.jobId === e.state.jobId);
+          if (found) {
+            setSelectedJob(found);
+            setSelectedBank(found.bankName);
+          }
         }
       }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [paidComboSets, selectedComboIdx]);
+  }, [paidComboSets, selectedComboIdx, programData?.jobCards]);
 
   const portalBase = candidatePortalBaseUrl || (typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5173' : 'https://jobs.forgeindiaconnect.in');
   const hrRefCode = currentUser?.referralCode || currentUser?.id || '';
@@ -839,7 +866,31 @@ export default function OffersAndTargetsView({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {viewMode === 'bank_detail' ? (
+          {viewMode === 'job_detail' ? (
+            <button
+              onClick={handleBackToJobs}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                borderRadius: '10px',
+                background: '#ffffff',
+                border: '1.5px solid #0284c7',
+                color: '#0369a1',
+                fontWeight: 800,
+                fontSize: '0.84rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 6px rgba(2, 132, 199, 0.12)',
+                transition: 'all 0.15s ease'
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = '#f0f9ff'; }}
+              onMouseLeave={e => { e.currentTarget.style.background = '#ffffff'; }}
+            >
+              <ArrowLeft size={16} />
+              <span>← Back to All Bank Jobs</span>
+            </button>
+          ) : viewMode === 'bank_detail' ? (
             <button
               onClick={handleBackToBanks}
               style={{
@@ -954,7 +1005,21 @@ export default function OffersAndTargetsView({
             {viewMode === 'free_process' && (
               <>
                 <span style={{ margin: '0 5px' }}>/</span>
-                <span style={{ fontWeight: 800, color: '#ea580c' }}>Free Process (10 Partner Banks)</span>
+                <span style={{ fontWeight: 800, color: '#ea580c' }}>Free Banking Jobs</span>
+              </>
+            )}
+
+            {viewMode === 'job_detail' && selectedJob && (
+              <>
+                <span style={{ margin: '0 5px' }}>/</span>
+                <span
+                  onClick={handleBackToJobs}
+                  style={{ cursor: 'pointer', color: '#0284c7', fontWeight: 600 }}
+                >
+                  Free Process
+                </span>
+                <span style={{ margin: '0 5px' }}>/</span>
+                <span style={{ fontWeight: 800, color: '#0f172a' }}>{selectedJob.bankName} ({selectedJob.jobTitle})</span>
               </>
             )}
 
@@ -1431,7 +1496,7 @@ export default function OffersAndTargetsView({
       )}
 
       {/* ============================================================== */}
-      {/* VIEW MODE 2: FREE PROCESS - 10 PARTNER BANKS GRID              */}
+      {/* VIEW MODE 2: FREE PROCESS - ALL PARTNER BANK JOBS GRID         */}
       {/* ============================================================== */}
       {viewMode === 'free_process' && (
         <div style={{ marginBottom: '2rem' }}>
@@ -1439,21 +1504,74 @@ export default function OffersAndTargetsView({
             <div>
               <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Building2 size={20} color="#ea580c" />
-                <span>Select Bank to View Target & Reward Details</span>
+                <span>Select Job Role to View Target & Reward Details</span>
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
-                Click any partner bank below to open its dedicated Team Goal and Individual Bonus Slabs page.
+                Click any partner bank job role below to open its dedicated Team Goal and Individual Bonus Slabs page.
               </p>
             </div>
-            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#c2410c', background: '#fff7ed', border: '1px solid #fdba74', padding: '4px 12px', borderRadius: '12px' }}>
-              10 Partner Banks
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                color: '#c2410c',
+                background: '#fff7ed',
+                border: '1px solid #fdba74',
+                padding: '4px 12px',
+                borderRadius: '12px'
+              }}
+            >
+              {filteredJobCards.length} Active Bank Jobs
             </span>
+          </div>
+
+          {/* QUICK BANK FILTER PILLS */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '1rem' }}>
+            <button
+              onClick={() => setSelectedBankFilter('ALL')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '20px',
+                border: selectedBankFilter === 'ALL' ? '2px solid #ea580c' : '1px solid #cbd5e1',
+                background: selectedBankFilter === 'ALL' ? '#ea580c' : '#ffffff',
+                color: selectedBankFilter === 'ALL' ? '#ffffff' : '#475569',
+                fontSize: '0.78rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              All Bank Roles ({activeJobCards.length})
+            </button>
+            {availableBanks.map(bName => {
+              const isSel = selectedBankFilter === bName;
+              const count = activeJobCards.filter(j => j.bankName === bName).length;
+              return (
+                <button
+                  key={bName}
+                  onClick={() => setSelectedBankFilter(bName)}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    border: isSel ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                    background: isSel ? '#0284c7' : '#ffffff',
+                    color: isSel ? '#ffffff' : '#475569',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {bName} ({count})
+                </button>
+              );
+            })}
           </div>
 
           <style>{`
             .partner-banks-grid {
               display: grid;
-              grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+              grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
               gap: 14px;
             }
             @media (max-width: 768px) {
@@ -1481,22 +1599,22 @@ export default function OffersAndTargetsView({
             }
           `}</style>
 
+          {/* BIG JOB CARDS GRID (EXACT STYLING OF IMAGE 2!) */}
           <div className="partner-banks-grid">
-            {bankList.map((bName) => {
-              const bConfig = BANK_COLORS[bName] || {
+            {filteredJobCards.map((job) => {
+              const bConfig = BANK_COLORS[job.bankName] || {
                 primary: '#ea580c',
                 gradient: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
                 glow: 'rgba(234, 88, 12, 0.45)',
-                desc: 'Scheduled commercial bank partner for 2026 placement drive.'
+                desc: 'Dedicated hiring drive vacancy.'
               };
-              const bStats = programData?.bankStats?.[bName];
-              const closedCount = bStats?.teamClosedFree || 0;
-              const targetCount = bStats?.freeTeamProgress?.targetCount || 20;
+              const targetCount = job.teamTarget?.targetCount || 20;
+              const closedCount = job.teamClosedCount || 0;
 
               return (
                 <div
-                  key={bName}
-                  onClick={() => handleOpenBankDetail(bName)}
+                  key={job.jobId}
+                  onClick={() => handleOpenJobDetail(job)}
                   className="partner-bank-card"
                   style={{
                     background: bConfig.gradient,
@@ -1506,7 +1624,7 @@ export default function OffersAndTargetsView({
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    minHeight: '175px',
+                    minHeight: '190px',
                     boxShadow: `0 10px 24px -4px ${bConfig.glow || 'rgba(0,0,0,0.35)'}`,
                     color: '#ffffff',
                     transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -1553,15 +1671,15 @@ export default function OffersAndTargetsView({
                           boxShadow: '0 3px 8px rgba(0,0,0,0.15)'
                         }}
                       >
-                        {BANK_LOGOS[bName] ? (
+                        {BANK_LOGOS[job.bankName] ? (
                           <img
-                            src={BANK_LOGOS[bName]}
-                            alt={bName}
+                            src={BANK_LOGOS[job.bankName]}
+                            alt={job.bankName}
                             style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                           />
                         ) : (
                           <span style={{ fontWeight: 900, color: bConfig.primary, fontSize: '1rem' }}>
-                            {bName.charAt(0)}
+                            {job.bankName.charAt(0)}
                           </span>
                         )}
                       </div>
@@ -1578,9 +1696,9 @@ export default function OffersAndTargetsView({
                             overflow: 'hidden',
                             textOverflow: 'ellipsis'
                           }}
-                          title={bName}
+                          title={job.bankName}
                         >
-                          {bName}
+                          {job.bankName}
                         </div>
                         <div style={{ fontSize: '0.72rem', color: 'rgba(255, 255, 255, 0.92)', fontWeight: 600, marginTop: '2px' }}>
                           Target: <strong style={{ color: '#ffffff' }}>{targetCount} Hires</strong>
@@ -1588,21 +1706,52 @@ export default function OffersAndTargetsView({
                       </div>
                     </div>
 
+                    {/* ROLE BADGE PROMINENTLY DISPLAYED */}
+                    <div
+                      style={{
+                        background: 'rgba(255, 255, 255, 0.22)',
+                        backdropFilter: 'blur(4px)',
+                        border: '1px solid rgba(255, 255, 255, 0.35)',
+                        borderRadius: '8px',
+                        padding: '4px 8px',
+                        marginTop: '4px',
+                        marginBottom: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <span style={{ fontSize: '0.85rem' }}>{job.isGold ? '🪙' : '💼'}</span>
+                      <span
+                        style={{
+                          fontSize: '0.8rem',
+                          fontWeight: 900,
+                          color: '#ffffff',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}
+                        title={job.jobTitle}
+                      >
+                        Role: {job.jobTitle}
+                      </span>
+                    </div>
+
                     <p
                       className="partner-bank-desc"
                       style={{
                         margin: '0',
-                        fontSize: '0.74rem',
-                        color: 'rgba(255, 255, 255, 0.88)',
-                        lineHeight: 1.38,
+                        fontSize: '0.72rem',
+                        color: 'rgba(255, 255, 255, 0.9)',
+                        lineHeight: 1.35,
                         display: '-webkit-box',
                         WebkitLineClamp: 2,
                         WebkitBoxOrient: 'vertical',
                         overflow: 'hidden',
-                        minHeight: '32px'
+                        minHeight: '28px'
                       }}
                     >
-                      {bConfig.desc || 'Premier partner banking institution with dedicated drive vacancies.'}
+                      {job.teamTarget?.rewardTitle || job.teamTarget?.description || 'Complete hires in this job role to unlock team and individual bonus cash rewards!'}
                     </p>
                   </div>
 
@@ -1623,11 +1772,8 @@ export default function OffersAndTargetsView({
                         fontWeight: 800,
                         color: '#ffffff',
                         background: 'rgba(0, 0, 0, 0.22)',
-                        padding: '2px 7px',
-                        borderRadius: '6px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        whiteSpace: 'nowrap'
+                        padding: '3px 8px',
+                        borderRadius: '6px'
                       }}
                     >
                       {closedCount} Closed
@@ -1635,17 +1781,16 @@ export default function OffersAndTargetsView({
 
                     <span
                       style={{
-                        fontSize: '0.74rem',
+                        fontSize: '0.72rem',
                         fontWeight: 800,
                         color: '#ffffff',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '2px',
-                        whiteSpace: 'nowrap'
+                        gap: '2px'
                       }}
                     >
-                      <span>View</span>
-                      <ChevronRight size={13} />
+                      <span>View Target</span>
+                      <ChevronRight size={14} />
                     </span>
                   </div>
                 </div>
@@ -1673,6 +1818,437 @@ export default function OffersAndTargetsView({
           </div>
         </div>
       )}
+
+      {/* ============================================================== */}
+      {/* VIEW MODE: DEDICATED JOB ROLE DETAIL PAGE                      */}
+      {/* ============================================================== */}
+      {viewMode === 'job_detail' && selectedJob && (() => {
+        const jBankTheme = BANK_COLORS[selectedJob.bankName] || {
+          primary: '#ea580c',
+          bg: '#fff7ed',
+          border: '#fdba74',
+          glow: 'rgba(234, 88, 12, 0.25)'
+        };
+        const jTeam = selectedJob.teamTarget || {
+          targetCount: 20,
+          completedCount: selectedJob.teamClosedCount || 0,
+          remainingCount: Math.max(0, 20 - (selectedJob.teamClosedCount || 0)),
+          percentage: 0,
+          isAchieved: false,
+          rewardAmount: 30000,
+          rewardTitle: '₹30,000 Team Cash Reward',
+          description: `Complete 20 candidates in ${selectedJob.bankName} (${selectedJob.jobTitle}) to win ₹30,000 Team Cash Bonus!`
+        };
+        const jSlabs = selectedJob.individualSlabs || [];
+
+        return (
+          <div>
+            {/* HERO CARD FOR THIS JOB ROLE */}
+            <div
+              style={{
+                background: jBankTheme.bg,
+                border: `2px solid ${jBankTheme.border}`,
+                borderRadius: '18px',
+                padding: '1.25rem',
+                marginBottom: '1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                boxShadow: `0 6px 20px -6px ${jBankTheme.glow || 'rgba(0,0,0,0.06)'}`
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '12px',
+                    background: '#ffffff',
+                    border: `1.5px solid ${jBankTheme.border}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                    flexShrink: 0
+                  }}
+                >
+                  {BANK_LOGOS[selectedJob.bankName] ? (
+                    <img src={BANK_LOGOS[selectedJob.bankName]} alt={selectedJob.bankName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                  ) : (
+                    <Building2 size={24} color={jBankTheme.primary} />
+                  )}
+                </div>
+
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h1 style={{ margin: 0, fontSize: 'clamp(1.15rem, 3.5vw, 1.45rem)', fontWeight: 900, color: jBankTheme.primary, lineHeight: 1.2 }}>
+                      {selectedJob.bankName}
+                    </h1>
+                    <span
+                      style={{
+                        background: selectedJob.isGold ? '#fef3c7' : '#ffffff',
+                        color: selectedJob.isGold ? '#b45309' : jBankTheme.primary,
+                        border: `1px solid ${selectedJob.isGold ? '#f59e0b' : jBankTheme.border}`,
+                        padding: '2px 8px',
+                        borderRadius: '10px',
+                        fontSize: '0.72rem',
+                        fontWeight: 900
+                      }}
+                    >
+                      {selectedJob.isGold ? '🪙 Gold Loan Special' : '💼 Banking Process'}
+                    </span>
+                  </div>
+                  <div style={{ marginTop: '3px', fontSize: '0.92rem', fontWeight: 900, color: '#0f172a' }}>
+                    Role: {selectedJob.jobTitle}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', paddingTop: '4px', borderTop: `1px solid ${jBankTheme.border}` }}>
+                <div
+                  style={{
+                    background: '#ffffff',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    border: `1.5px solid ${jBankTheme.border}`,
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    color: '#334155'
+                  }}
+                >
+                  Your Closures: <strong style={{ color: jBankTheme.primary, fontSize: '1rem' }}>{selectedJob.myClosedCount || 0}</strong>
+                </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    border: `1.5px solid ${jBankTheme.border}`,
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    color: '#334155'
+                  }}
+                >
+                  Team Total: <strong style={{ color: '#0284c7', fontSize: '1rem' }}>{selectedJob.teamClosedCount || 0}</strong> Hires
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 1: TEAM TARGET FOR THIS SPECIFIC JOB ROLE */}
+            <div style={{ marginBottom: '2rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Users size={20} color="#2563eb" />
+                    <span>{selectedJob.jobTitle} Collective Team Goal</span>
+                  </h2>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    All HR team members work together on {selectedJob.bankName} ({selectedJob.jobTitle}) to unlock this cash reward!
+                  </p>
+                </div>
+                <span
+                  style={{
+                    background: 'rgba(37, 99, 235, 0.1)',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    padding: '3px 10px',
+                    borderRadius: '14px',
+                    fontSize: '0.7rem',
+                    fontWeight: 900
+                  }}
+                >
+                  👥 WHOLE TEAM COMBINED
+                </span>
+              </div>
+
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #172554 100%)',
+                  borderRadius: '18px',
+                  border: '1.5px solid rgba(245, 158, 11, 0.45)',
+                  boxShadow: '0 12px 30px -8px rgba(15, 23, 42, 0.45)',
+                  padding: 'clamp(1rem, 3vw, 1.75rem)',
+                  color: '#ffffff',
+                  position: 'relative',
+                  overflow: 'hidden'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '14px',
+                        background: 'rgba(245, 158, 11, 0.2)',
+                        border: '1px solid rgba(245, 158, 11, 0.4)',
+                        color: '#fbbf24',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <Trophy size={24} />
+                    </div>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#ffffff' }}>
+                        {jTeam.rewardTitle || `₹${Number(jTeam.rewardAmount || 30000).toLocaleString('en-IN')} Team Cash Reward`}
+                      </h3>
+                      <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.35 }}>
+                        {jTeam.description || `Complete ${jTeam.targetCount} candidates in ${selectedJob.jobTitle} to unlock ₹${Number(jTeam.rewardAmount || 30000).toLocaleString('en-IN')} Team Cash Bonus!`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: jTeam.isAchieved ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.15)',
+                      border: jTeam.isAchieved ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
+                      padding: '6px 14px',
+                      borderRadius: '12px',
+                      textAlign: 'right'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', fontWeight: 900, color: jTeam.isAchieved ? '#34d399' : '#fef08a' }}>
+                      {jTeam.isAchieved ? '🎉 GOAL UNLOCKED' : 'CASH REWARD'}
+                    </div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: jTeam.isAchieved ? '#34d399' : '#fbbf24' }}>
+                      ₹{Number(jTeam.rewardAmount || 30000).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 800, marginBottom: '6px' }}>
+                    <span style={{ color: '#e2e8f0' }}>
+                      Collective Progress: <strong style={{ color: '#38bdf8' }}>{selectedJob.teamClosedCount || 0} Hires</strong> / {jTeam.targetCount}
+                    </span>
+                    <span style={{ color: '#fbbf24' }}>
+                      {jTeam.percentage || 0}%
+                    </span>
+                  </div>
+
+                  <div style={{ width: '100%', height: '14px', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.12)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${jTeam.percentage || 0}%`,
+                        background: 'linear-gradient(90deg, #38bdf8 0%, #6366f1 50%, #f59e0b 100%)',
+                        borderRadius: '8px',
+                        transition: 'width 0.6s ease'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                  <div style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', padding: '8px 4px', borderRadius: '10px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.64rem', color: '#94a3b8', fontWeight: 800, textTransform: 'uppercase' }}>TEAM CLOSURES</div>
+                    <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>{selectedJob.teamClosedCount || 0}</div>
+                  </div>
+                  <div style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', padding: '8px 4px', borderRadius: '10px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.64rem', color: '#fcd34d', fontWeight: 800, textTransform: 'uppercase' }}>REMAINING</div>
+                    <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#fbbf24', marginTop: '2px' }}>{jTeam.remainingCount} <span style={{ fontSize: '0.75rem', fontWeight: 700 }}>Hires</span></div>
+                  </div>
+                  <div style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', padding: '8px 4px', borderRadius: '10px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.64rem', color: '#6ee7b7', fontWeight: 800, textTransform: 'uppercase' }}>REWARD POOL</div>
+                    <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#34d399', marginTop: '2px' }}>₹{Number(jTeam.rewardAmount || 30000).toLocaleString('en-IN')}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 2: INDIVIDUAL MILESTONE LADDER FOR THIS JOB */}
+            <div style={{ marginBottom: '2rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Award size={20} color="#059669" />
+                    <span>{selectedJob.jobTitle} Personal Milestone Ladder</span>
+                  </h2>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Direct cash bonuses earned exclusively by you on {selectedJob.jobTitle} candidates!
+                  </p>
+                </div>
+                <span
+                  style={{
+                    background: '#ecfdf5',
+                    color: '#047857',
+                    border: '1px solid #a7f3d0',
+                    padding: '3px 10px',
+                    borderRadius: '14px',
+                    fontSize: '0.7rem',
+                    fontWeight: 900
+                  }}
+                >
+                  🎯 YOUR PERSONAL BONUS LADDER
+                </span>
+              </div>
+
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #022c22 0%, #064e3b 50%, #065f46 100%)',
+                  borderRadius: '18px',
+                  border: '1.5px solid rgba(52, 211, 153, 0.4)',
+                  boxShadow: '0 12px 30px -8px rgba(6, 78, 59, 0.45)',
+                  padding: 'clamp(1rem, 3vw, 1.75rem)',
+                  color: '#ffffff',
+                  position: 'relative',
+                  overflow: 'hidden'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div
+                      style={{
+                        width: '46px',
+                        height: '46px',
+                        borderRadius: '14px',
+                        background: 'rgba(52, 211, 153, 0.2)',
+                        border: '1px solid rgba(52, 211, 153, 0.4)',
+                        color: '#34d399',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <Gift size={24} />
+                    </div>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#ffffff' }}>
+                        Personal Cash Rewards Roadmap
+                      </h3>
+                      <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#a7f3d0' }}>
+                        Close candidates in {selectedJob.jobTitle} to climb the tiers and win cash bonuses!
+                      </p>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const myCount = selectedJob.myClosedCount || 0;
+                    const nextSlab = jSlabs.find(s => !s.isAchieved);
+                    return (
+                      <div
+                        style={{
+                          background: 'rgba(52, 211, 153, 0.15)',
+                          border: '1.5px solid #10b981',
+                          padding: '6px 14px',
+                          borderRadius: '12px',
+                          textAlign: 'right'
+                        }}
+                      >
+                        <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', fontWeight: 900, color: '#6ee7b7' }}>
+                          YOUR CURRENT PROGRESS
+                        </div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#ffffff' }}>
+                          <span style={{ color: '#34d399' }}>{myCount}</span> Closures
+                        </div>
+                        {nextSlab && (
+                          <div style={{ fontSize: '0.68rem', color: '#fef08a', fontWeight: 700, marginTop: '2px' }}>
+                            Need {nextSlab.remainingCount} more to win ₹{Number(nextSlab.rewardAmount).toLocaleString('en-IN')}!
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', marginTop: '1.25rem' }}>
+                  {jSlabs.map((slab, idx) => {
+                    const isAchieved = slab.isAchieved;
+                    const remaining = slab.remainingCount || 0;
+                    const tierTitles = ['Tier 1', 'Tier 2', 'Tier 3', 'Elite Tier'];
+                    const tierMedal = idx === 0 ? '🥉' : idx === 1 ? '🥈' : idx === 2 ? '🥇' : '💎';
+
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          background: isAchieved ? 'rgba(16, 185, 129, 0.22)' : 'rgba(255, 255, 255, 0.06)',
+                          border: isAchieved ? '1.5px solid #34d399' : '1px solid rgba(255, 255, 255, 0.12)',
+                          borderRadius: '12px',
+                          padding: '10px 8px',
+                          textAlign: 'center'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.72rem', fontWeight: 800, color: isAchieved ? '#6ee7b7' : '#cbd5e1' }}>
+                          <span>{tierMedal}</span>
+                          <span>{tierTitles[idx] || `Milestone ${idx + 1}`}</span>
+                        </div>
+
+                        <div style={{ fontSize: '1.1rem', fontWeight: 900, color: isAchieved ? '#34d399' : '#fef08a', marginTop: '2px' }}>
+                          ₹{Number(slab.rewardAmount).toLocaleString('en-IN')}
+                        </div>
+
+                        <div style={{ fontSize: '0.68rem', color: '#a7f3d0', marginTop: '1px' }}>
+                          Target: <strong>{slab.count} Hires</strong>
+                        </div>
+
+                        <div
+                          style={{
+                            marginTop: '6px',
+                            padding: '3px 6px',
+                            borderRadius: '6px',
+                            background: isAchieved ? '#059669' : 'rgba(0, 0, 0, 0.25)',
+                            fontSize: '0.64rem',
+                            fontWeight: 800,
+                            color: isAchieved ? '#ffffff' : '#94a3b8',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px'
+                          }}
+                        >
+                          {isAchieved ? (
+                            <>
+                              <CheckCircle2 size={11} />
+                              <span>UNLOCKED</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock size={10} />
+                              <span>Need {remaining}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* BACK BUTTON */}
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.5rem' }}>
+              <button
+                onClick={handleBackToJobs}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '10px 24px',
+                  borderRadius: '12px',
+                  background: '#ffffff',
+                  border: '1.5px solid #0284c7',
+                  color: '#0369a1',
+                  fontWeight: 800,
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 10px rgba(2, 132, 199, 0.12)'
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = '#f0f9ff'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = '#ffffff'; }}
+              >
+                <ArrowLeft size={16} />
+                <span>← Back to All Bank Jobs</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* VIEW MODE 3: PAID PROCESS - 4 FIC TRAINING COMBO SETS GRID    */}
@@ -2070,7 +2646,7 @@ export default function OffersAndTargetsView({
                       {teamProgress.rewardTitle || `₹${Number(teamProgress.rewardAmount).toLocaleString('en-IN')} Team Cash Reward`}
                     </h3>
                     <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.35 }}>
-                      {teamProgress.description}
+                      {cleanTeamDescription}
                     </p>
                   </div>
                 </div>
@@ -2132,6 +2708,142 @@ export default function OffersAndTargetsView({
               </div>
             </div>
           </div>
+
+          {/* SECTION 1B: SPECIFIC PROCESS & JOB ROLE TARGETS (e.g. Gold Loan, Assistant Manager, CASA) */}
+          {bankProcesses && bankProcesses.length > 0 && (
+            <div style={{ marginBottom: '2rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Sparkles size={20} color="#ea580c" />
+                    <span>🎯 Available Process Targets in {currentBankName} ({bankProcesses.length} Roles)</span>
+                  </h2>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Targeted milestones for specific job roles and processes. Close candidates in these roles to unlock direct rewards!
+                  </p>
+                </div>
+                <span
+                  style={{
+                    background: '#fff7ed',
+                    color: '#c2410c',
+                    border: '1px solid #fed7aa',
+                    padding: '3px 10px',
+                    borderRadius: '14px',
+                    fontSize: '0.7rem',
+                    fontWeight: 900
+                  }}
+                >
+                  ⚡ PROCESS-SPECIFIC BONUSES
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '14px' }}>
+                {bankProcesses.map((proc, pIdx) => {
+                  const isGold = (proc.jobTitle || '').toLowerCase().includes('gold');
+                  return (
+                    <div
+                      key={proc.jobId || pIdx}
+                      style={{
+                        background: isGold
+                          ? 'linear-gradient(135deg, #fffbeb 0%, #ffffff 100%)'
+                          : '#ffffff',
+                        borderRadius: '16px',
+                        border: isGold ? '2px solid #f59e0b' : '1.5px solid #e2e8f0',
+                        boxShadow: isGold
+                          ? '0 6px 18px -4px rgba(245, 158, 11, 0.25)'
+                          : '0 4px 14px -3px rgba(0,0,0,0.04)',
+                        padding: '1.25rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                          <span
+                            style={{
+                              background: isGold ? '#fef3c7' : '#f1f5f9',
+                              color: isGold ? '#b45309' : '#475569',
+                              padding: '3px 8px',
+                              borderRadius: '8px',
+                              fontSize: '0.7rem',
+                              fontWeight: 900
+                            }}
+                          >
+                            {isGold ? '🪙 GOLD LOAN SPECIAL' : '💼 PROCESS TARGET'}
+                          </span>
+
+                          <span
+                            style={{
+                              background: proc.isAchieved ? '#ecfdf5' : '#f8fafc',
+                              color: proc.isAchieved ? '#047857' : '#64748b',
+                              border: proc.isAchieved ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                              padding: '2px 8px',
+                              borderRadius: '10px',
+                              fontSize: '0.68rem',
+                              fontWeight: 800
+                            }}
+                          >
+                            {proc.isAchieved ? '🎉 UNLOCKED' : `Target: ${proc.targetCount} Hires`}
+                          </span>
+                        </div>
+
+                        <h3 style={{ margin: '0 0 6px', fontSize: '1rem', fontWeight: 900, color: isGold ? '#92400e' : '#0f172a', lineHeight: 1.3 }}>
+                          {proc.jobTitle}
+                        </h3>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: isGold ? '#fff7ed' : '#f0f9ff', padding: '4px 10px', borderRadius: '10px', marginBottom: '12px' }}>
+                          <Gift size={15} color={isGold ? '#ea580c' : '#0284c7'} />
+                          <span style={{ fontSize: '0.85rem', fontWeight: 900, color: isGold ? '#c2410c' : '#0369a1' }}>
+                            {proc.rewardTitle}
+                          </span>
+                        </div>
+
+                        <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: '#64748b', lineHeight: 1.35 }}>
+                          {proc.description}
+                        </p>
+                      </div>
+
+                      <div>
+                        {/* Progress bar */}
+                        <div style={{ marginBottom: '8px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', fontWeight: 800, marginBottom: '4px' }}>
+                            <span style={{ color: '#475569' }}>
+                              Your Closures: <strong style={{ color: isGold ? '#b45309' : '#0284c7' }}>{proc.myClosedCount}</strong> / {proc.targetCount}
+                            </span>
+                            <span style={{ color: isGold ? '#b45309' : '#0284c7' }}>{proc.percentage}%</span>
+                          </div>
+
+                          <div style={{ width: '100%', height: '8px', borderRadius: '6px', background: '#e2e8f0', overflow: 'hidden' }}>
+                            <div
+                              style={{
+                                height: '100%',
+                                width: `${proc.percentage}%`,
+                                background: isGold
+                                  ? 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)'
+                                  : 'linear-gradient(90deg, #0284c7 0%, #2563eb 100%)',
+                                borderRadius: '6px',
+                                transition: 'width 0.4s ease'
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid #f1f5f9', fontSize: '0.74rem' }}>
+                          <span style={{ color: '#64748b' }}>
+                            👥 Team Total: <strong>{proc.teamClosedCount} Hires</strong>
+                          </span>
+                          <span style={{ fontWeight: 800, color: proc.isAchieved ? '#059669' : '#d97706' }}>
+                            {proc.isAchieved ? 'Bonus Achieved! 🏆' : `Need ${proc.remainingCount} more`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* SECTION 2: INDIVIDUAL MILESTONE LADDER */}
           <div style={{ marginBottom: '2rem' }}>

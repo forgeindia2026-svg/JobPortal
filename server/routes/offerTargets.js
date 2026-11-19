@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { OfferTargetModel, OfferProgramModel, ApplicationModel, UserModel } = require('../db');
+const { OfferTargetModel, OfferProgramModel, ApplicationModel, UserModel, JobModel, CompanyModel } = require('../db');
 
 const DEFAULT_TARGETS = [
   {
@@ -107,6 +107,27 @@ function matchAppToBank(app, bankName) {
   return cName.includes(simple) || jTitle.includes(simple) || progName.includes(simple);
 }
 
+function resolveBankForJob(job, allCompanies) {
+  const comp = (allCompanies || []).find(c => c.id === job.companyId);
+  const compName = String(job.companyName || comp?.name || '').trim();
+  const jTitle = String(job.title || '').trim();
+  const text = (compName + ' ' + jTitle).toLowerCase();
+
+  if (text.includes('axis')) return 'Axis Bank';
+  if (text.includes('kotak')) return 'Kotak Mahindra Bank';
+  if (text.includes('bandhan')) return 'Bandhan Bank';
+  if (text.includes('suryoday')) return 'Suryoday Small Finance Bank';
+  if (text.includes('idfc')) return 'IDFC First Bank';
+  if (text.includes('yes')) return 'YES Bank';
+  if (text.includes('hdfc')) return 'HDFC Bank';
+  if (text.includes('icici')) return 'ICICI Bank';
+  if (text.includes('aditya') || text.includes('birla')) return 'Aditya Birla Capital';
+  if (text.includes('mahindra') && !text.includes('kotak')) return 'Mahindra Finance';
+  if (text.includes('tata')) return 'Tata Capital';
+
+  return compName || 'Partner Bank';
+}
+
 // GET active unified program details with calculated progress
 router.get('/program', async (req, res) => {
   try {
@@ -168,8 +189,12 @@ router.get('/program', async (req, res) => {
     }
     const hrCode = (hrUser?.referralCode || '').toLowerCase().trim();
 
-    // Load all closed applications
-    const allApps = await ApplicationModel.find({}).lean();
+    // Load all closed applications, jobs, and companies
+    const [allApps, allJobs, allCompanies] = await Promise.all([
+      ApplicationModel.find({}).lean(),
+      JobModel.find({}).lean(),
+      CompanyModel.find({}).lean()
+    ]);
     const closedApps = allApps.filter(a => isSelectedApp(a.status));
 
     // Calculate days remaining & event active
@@ -211,6 +236,29 @@ router.get('/program', async (req, res) => {
     const bankConfigs = program.bankConfigs || {};
     const bankStats = {};
 
+    const getBankJobs = (bName) => {
+      const bLower = String(bName || '').toLowerCase().trim();
+      return (allJobs || []).filter(j => {
+        const comp = (allCompanies || []).find(c => c.id === j.companyId);
+        const compName = String(j.companyName || comp?.name || '').toLowerCase();
+        const jTitle = String(j.title || '').toLowerCase();
+
+        if (bLower.includes('axis')) return compName.includes('axis') || jTitle.includes('axis');
+        if (bLower.includes('kotak')) return compName.includes('kotak') || jTitle.includes('kotak');
+        if (bLower.includes('bandhan')) return compName.includes('bandhan') || jTitle.includes('bandhan');
+        if (bLower.includes('suryoday')) return compName.includes('suryoday') || jTitle.includes('suryoday');
+        if (bLower.includes('idfc')) return compName.includes('idfc') || jTitle.includes('idfc');
+        if (bLower.includes('yes')) return compName.includes('yes') || jTitle.includes('yes');
+        if (bLower.includes('hdfc')) return compName.includes('hdfc') || jTitle.includes('hdfc');
+        if (bLower.includes('icici')) return compName.includes('icici') || jTitle.includes('icici');
+        if (bLower.includes('aditya') || bLower.includes('birla')) return compName.includes('aditya') || compName.includes('birla') || jTitle.includes('birla');
+        if (bLower.includes('mahindra')) return (compName.includes('mahindra') && !compName.includes('kotak')) || jTitle.includes('mahindra');
+
+        const simple = bLower.replace('bank', '').trim();
+        return compName.includes(simple) || jTitle.includes(simple);
+      });
+    };
+
     bankList.forEach(bName => {
       const customConfig = bankConfigs[bName] || {};
 
@@ -250,6 +298,10 @@ router.get('/program', async (req, res) => {
       // Calculate Free team progress
       const bFreeTargetCount = Number(freeTeamConfig.targetCount) || 20;
       const bFreeCompleted = bankFreeTeamApps.length;
+      const cleanFreeDesc = (freeTeamConfig.description && !freeTeamConfig.description.includes('Bandhan Bank')) || bName.includes('Bandhan')
+        ? freeTeamConfig.description
+        : `Complete ${bFreeTargetCount} candidates in ${bName} to win ₹${Number(freeTeamConfig.rewardAmount || 30000).toLocaleString('en-IN')} Team Cash Bonus!`;
+
       const freeTeamProgress = {
         targetCount: bFreeTargetCount,
         completedCount: bFreeCompleted,
@@ -258,7 +310,7 @@ router.get('/program', async (req, res) => {
         isAchieved: bFreeCompleted >= bFreeTargetCount,
         rewardAmount: freeTeamConfig.rewardAmount || 30000,
         rewardTitle: freeTeamConfig.rewardTitle || '₹30,000 Team Cash Reward',
-        description: freeTeamConfig.description || `Complete ${bFreeTargetCount} candidates in ${bName} to win ₹${Number(freeTeamConfig.rewardAmount || 30000).toLocaleString('en-IN')} Team Cash Bonus!`
+        description: cleanFreeDesc
       };
 
       // Free Individual Slabs
@@ -301,6 +353,48 @@ router.get('/program', async (req, res) => {
         };
       });
 
+      // Specific Job / Process targets for this bank
+      const bankJobs = getBankJobs(bName);
+      const rawProcessTargets = customConfig.processTargets || {};
+      const processes = bankJobs.map(j => {
+        const pConfig = rawProcessTargets[j.title] || rawProcessTargets[j.id] || {};
+        const pTargetCount = Number(pConfig.targetCount) || 5;
+        const pRewardAmount = Number(pConfig.rewardAmount) || 10000;
+        const isGold = (j.title || '').toLowerCase().includes('gold');
+        const defaultTitle = isGold ? '🪙 Gold Loan Cash Reward' : `₹${pRewardAmount.toLocaleString('en-IN')} Cash Bonus`;
+        const pRewardTitle = pConfig.rewardTitle || defaultTitle;
+        const pDescription = pConfig.description || `Close ${pTargetCount} candidates in ${j.title} to unlock this reward!`;
+
+        const matchesThisJob = (app) => {
+          if (app.jobId && app.jobId === j.id) return true;
+          const appTitle = String(app.jobTitle || '').toLowerCase().trim();
+          const targetTitle = String(j.title || '').toLowerCase().trim();
+          if (appTitle === targetTitle) return true;
+          if (isGold && appTitle.includes('gold') && targetTitle.includes('gold')) return true;
+          return false;
+        };
+
+        const jobTeamApps = bankFreeTeamApps.filter(matchesThisJob);
+        const jobHrApps = bankFreeHrApps.filter(matchesThisJob);
+
+        const myCount = jobHrApps.length;
+        const teamCount = jobTeamApps.length;
+
+        return {
+          jobId: j.id,
+          jobTitle: j.title,
+          targetCount: pTargetCount,
+          rewardAmount: pRewardAmount,
+          rewardTitle: pRewardTitle,
+          description: pDescription,
+          myClosedCount: myCount,
+          teamClosedCount: teamCount,
+          remainingCount: Math.max(0, pTargetCount - myCount),
+          percentage: Math.min(100, Math.round((myCount / pTargetCount) * 100)),
+          isAchieved: myCount >= pTargetCount
+        };
+      });
+
       bankStats[bName] = {
         bankName: bName,
         teamClosedFree: bFreeCompleted,
@@ -310,7 +404,8 @@ router.get('/program', async (req, res) => {
         freeTeamProgress,
         freeIndividualSlabs,
         paidTeamProgress,
-        paidIndividualSlabs
+        paidIndividualSlabs,
+        processes
       };
     });
 
@@ -386,15 +481,93 @@ router.get('/program', async (req, res) => {
       };
     });
 
+    // Compute all dynamic Job Cards across ALL banks
+    const jobConfigs = program.jobConfigs || {};
+    const jobCards = [];
+
+    (allJobs || []).forEach(j => {
+      const bName = resolveBankForJob(j, allCompanies);
+      const isGold = (j.title || '').toLowerCase().includes('gold');
+      const jConfig = jobConfigs[j.id] || jobConfigs[j.title] || {};
+      const enabled = jConfig.enabled !== undefined ? jConfig.enabled : true;
+
+      const teamTarget = jConfig.teamTarget || {
+        targetCount: 20,
+        rewardAmount: 30000,
+        rewardTitle: isGold ? '🪙 Gold Loan ₹30,000 Team Cash Reward' : '₹30,000 Team Cash Reward',
+        description: `Complete 20 candidates in ${bName} (${j.title}) to win ₹30,000 Team Cash Bonus!`
+      };
+
+      const individualSlabs = jConfig.individualSlabs || [
+        { count: 5, rewardAmount: 5000, rewardTitle: 'Incentive + ₹5,000 Cash Bonus', description: `Close 5 candidates in ${j.title} to unlock ₹5,000 bonus!` },
+        { count: 10, rewardAmount: 10000, rewardTitle: 'Incentive + ₹10,000 Mega Bonus', description: `Close 10 candidates in ${j.title} to unlock ₹10,000 bonus!` },
+        { count: 15, rewardAmount: 15000, rewardTitle: 'Incentive + ₹15,000 Super Bonus', description: `Close 15 candidates in ${j.title} to unlock ₹15,000 bonus!` },
+        { count: 20, rewardAmount: 25000, rewardTitle: 'Incentive + ₹25,000 Bumper Bonus', description: `Close 20 candidates in ${j.title} to unlock ₹25,000 bonus!` }
+      ];
+
+      const matchesThisJob = (app) => {
+        if (app.jobId && app.jobId === j.id) return true;
+        const appTitle = String(app.jobTitle || '').toLowerCase().trim();
+        const targetTitle = String(j.title || '').toLowerCase().trim();
+        if (appTitle === targetTitle) return true;
+        if (isGold && appTitle.includes('gold') && targetTitle.includes('gold')) return true;
+        return false;
+      };
+
+      const matchingTeamApps = freeClosedApps.filter(matchesThisJob);
+      const matchingHrApps = hrFreeClosedApps.filter(matchesThisJob);
+
+      const teamClosedCount = matchingTeamApps.length;
+      const myClosedCount = matchingHrApps.length;
+      const targetCount = Number(teamTarget.targetCount) || 20;
+
+      const calculatedSlabs = individualSlabs.map(slab => {
+        const slabCount = Number(slab.count) || 5;
+        return {
+          ...slab,
+          myClosedCount,
+          remainingCount: Math.max(0, slabCount - myClosedCount),
+          percentage: Math.min(100, Math.round((myClosedCount / slabCount) * 100)),
+          isAchieved: myClosedCount >= slabCount
+        };
+      });
+
+      jobCards.push({
+        jobId: j.id,
+        jobTitle: j.title,
+        bankName: bName,
+        isGold,
+        enabled,
+        teamClosedCount,
+        myClosedCount,
+        teamTarget: {
+          ...teamTarget,
+          targetCount,
+          completedCount: teamClosedCount,
+          remainingCount: Math.max(0, targetCount - teamClosedCount),
+          percentage: Math.min(100, Math.round((teamClosedCount / targetCount) * 100)),
+          isAchieved: teamClosedCount >= targetCount
+        },
+        individualSlabs: calculatedSlabs
+      });
+    });
+
     res.json({
       program: {
         ...program,
         daysRemaining,
         isEventActive,
         bankConfigs,
-        paidComboSets
+        paidComboSets,
+        jobConfigs
       },
+      jobCards,
+      jobConfigs,
       bankStats,
+      bankJobsMap: bankList.reduce((acc, b) => {
+        acc[b] = getBankJobs(b).map(j => ({ id: j.id, title: j.title }));
+        return acc;
+      }, {}),
       paidComboSets,
       stats: {
         totalTeamClosed: closedApps.length,
@@ -423,7 +596,8 @@ router.put('/program', async (req, res) => {
       paidTeamTarget,
       paidIndividualSlabs,
       paidComboSets,
-      bankConfigs
+      bankConfigs,
+      jobConfigs
     } = req.body;
 
     let program = await OfferProgramModel.findOne({ id: 'active_program' });
@@ -450,6 +624,10 @@ router.put('/program', async (req, res) => {
       program.bankConfigs = bankConfigs;
       program.markModified('bankConfigs');
     }
+    if (jobConfigs !== undefined) {
+      program.jobConfigs = jobConfigs;
+      program.markModified('jobConfigs');
+    }
 
     program.updatedAt = new Date().toISOString();
     await program.save();
@@ -461,10 +639,43 @@ router.put('/program', async (req, res) => {
   }
 });
 
+// PUT update individual job targets (Admin controls which jobs are active & their specific targets)
+router.put('/job-target', async (req, res) => {
+  try {
+    const { jobId, enabled, teamTarget, individualSlabs, bankName, jobTitle } = req.body;
+    if (!jobId) return res.status(400).json({ error: 'jobId is required.' });
+
+    let program = await OfferProgramModel.findOne({ id: 'active_program' });
+    if (!program) {
+      program = new OfferProgramModel({ id: 'active_program' });
+    }
+
+    const currentJobConfigs = program.jobConfigs || {};
+    currentJobConfigs[jobId] = {
+      ...(currentJobConfigs[jobId] || {}),
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(teamTarget !== undefined ? { teamTarget } : {}),
+      ...(individualSlabs !== undefined ? { individualSlabs } : {}),
+      ...(bankName !== undefined ? { bankName } : {}),
+      ...(jobTitle !== undefined ? { jobTitle } : {})
+    };
+
+    program.jobConfigs = currentJobConfigs;
+    program.markModified('jobConfigs');
+    program.updatedAt = new Date().toISOString();
+    await program.save();
+
+    res.json({ message: `Target for job ${jobTitle || jobId} updated successfully`, jobConfig: currentJobConfigs[jobId] });
+  } catch (err) {
+    console.error('Error updating job target:', err);
+    res.status(500).json({ error: 'Failed to update job target.' });
+  }
+});
+
 // PUT update individual bank targets
 router.put('/bank-target', async (req, res) => {
   try {
-    const { bankName, freeTeamTarget, freeIndividualSlabs, paidTeamTarget, paidIndividualSlabs } = req.body;
+    const { bankName, freeTeamTarget, freeIndividualSlabs, paidTeamTarget, paidIndividualSlabs, processTargets } = req.body;
     if (!bankName) return res.status(400).json({ error: 'bankName is required.' });
 
     let program = await OfferProgramModel.findOne({ id: 'active_program' });
@@ -478,7 +689,8 @@ router.put('/bank-target', async (req, res) => {
       ...(freeTeamTarget !== undefined ? { freeTeamTarget } : {}),
       ...(freeIndividualSlabs !== undefined ? { freeIndividualSlabs } : {}),
       ...(paidTeamTarget !== undefined ? { paidTeamTarget } : {}),
-      ...(paidIndividualSlabs !== undefined ? { paidIndividualSlabs } : {})
+      ...(paidIndividualSlabs !== undefined ? { paidIndividualSlabs } : {}),
+      ...(processTargets !== undefined ? { processTargets } : {})
     };
 
     program.bankConfigs = currentConfigs;
