@@ -512,7 +512,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                       type="number"
                       required
                       min="1"
-                      step="100"
+                      step="any"
                       value={formData.amount}
                       onChange={e => setFormData({ ...formData, amount: e.target.value })}
                       placeholder="e.g. 5000 or 6000"
