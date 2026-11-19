@@ -51,6 +51,10 @@ export default function JobDetailModal({
 
   if (!job) return null;
 
+  const cleanRawLocation = (job.location || 'PAN INDIA (Nearby Branch)')
+    .replace(/^job location\s*:\s*/i, '')
+    .trim();
+
   const parseBranchLocations = (text, mainLoc) => {
     if (!text && !mainLoc) return [];
     const groups = [];
@@ -928,15 +932,32 @@ export default function JobDetailModal({
             </div>
 
             {/* ITEM 3: LOCATION (DYNAMIC FOR ALL JOB TYPES) */}
-            <div className="infographic-poster-item">
+            <div className="infographic-poster-item" style={{ minWidth: 0 }}>
               <div>
                 <MapPin size={32} color="#334155" strokeWidth={1.75} style={{ marginBottom: '8px' }} />
-                <p className="info-value" style={{ fontSize: job.location && job.location.length > 15 ? '1.15rem' : '1.4rem', textTransform: 'uppercase' }}>
-                  {job.location || 'PAN INDIA'}
+                <p
+                  className="info-value"
+                  style={{
+                    fontSize:
+                      cleanRawLocation.length > 50
+                        ? '0.8rem'
+                        : cleanRawLocation.length > 25
+                        ? '0.95rem'
+                        : cleanRawLocation.length > 15
+                        ? '1.15rem'
+                        : '1.4rem',
+                    lineHeight: cleanRawLocation.length > 25 ? '1.3' : '1.15',
+                    textTransform: 'uppercase',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere'
+                  }}
+                  title={cleanRawLocation}
+                >
+                  {cleanRawLocation || 'PAN INDIA'}
                 </p>
               </div>
               {(job.companyName?.includes('FIC IT') || (job.id && String(job.id).startsWith('it_proc'))) ? (
-                <div className="info-subtext">
+                <div className="info-subtext" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                   {itCategory === 'Course' ? (
                     <>Course Location<br />Online</>
                   ) : itCategory === 'Internship' ? (
@@ -946,7 +967,7 @@ export default function JobDetailModal({
                   )}
                 </div>
               ) : !(job.companyName === 'IDFC First Bank' && job.title && job.title.toLowerCase().includes('debt manager')) && (
-                <div className="info-subtext">
+                <div className="info-subtext" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                   {job.locationSubtext ? (
                     job.locationSubtext.split('|').map((line, idx) => (
                       <div key={idx} style={{ display: 'block', lineHeight: '1.5' }}>{line.trim()}</div>
@@ -1101,42 +1122,63 @@ export default function JobDetailModal({
         {/* QUICK JOB METADATA BOX */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: '12px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: '14px',
           background: '#f8fafc',
-          padding: '1rem 1.25rem',
+          padding: '1.15rem 1.25rem',
           borderRadius: '12px',
-          border: '1px solid var(--border-color)'
+          border: '1px solid var(--border-color)',
+          overflow: 'hidden'
         }}>
-          <div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>{itCategory === 'Course' ? 'Course Location' : itCategory === 'Internship' ? 'Internship Location' : 'Job Location'}</span>
-            <p style={{ fontWeight: 600, fontSize: '0.9rem', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px', margin: 0 }}>
-              <MapPin size={14} color="#3b82f6" /> {job.location || 'PAN INDIA (Nearby Branch)'}
-            </p>
-          </div>
-          {itCategory !== 'Course' && (
-            <div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Range</span>
-              <p style={{ fontWeight: 600, fontSize: '0.9rem', marginTop: '2px', color: '#047857', margin: 0 }}>
-                {job.salary}
-              </p>
+          <div style={{
+            gridColumn: cleanRawLocation.length > 35 ? '1 / -1' : undefined,
+            minWidth: 0,
+            overflowWrap: 'anywhere',
+            wordBreak: 'break-word'
+          }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+              {itCategory === 'Course' ? 'Course Location' : itCategory === 'Internship' ? 'Internship Location' : 'Job Location'}
+            </span>
+            <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1e293b', display: 'flex', alignItems: 'flex-start', gap: '6px', lineHeight: '1.45', minWidth: 0 }}>
+              <MapPin size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                {cleanRawLocation}
+              </span>
             </div>
-          )}
-          {itCategory !== 'Course' && (
-            <div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</span>
-              <p style={{ fontWeight: 600, fontSize: '0.9rem', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px', margin: 0 }}>
-                <Briefcase size={14} color="#6366f1" /> {job.experience}
-              </p>
-            </div>
-          )}
-          <div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</span>
-            <p style={{ fontWeight: 600, fontSize: '0.9rem', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px', margin: 0 }}>
-              <GraduationCap size={14} color="#f59e0b" /> {job.qualification || ((job.companyName?.includes('FIC IT') || (job.id && String(job.id).startsWith('it_proc'))) ? 'Any Degree' : '')}
-            </p>
           </div>
 
+          {itCategory !== 'Course' && (
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Salary Range</span>
+              <div style={{ fontWeight: 700, fontSize: '0.925rem', color: '#047857', display: 'flex', alignItems: 'flex-start', gap: '6px', lineHeight: '1.45', minWidth: 0 }}>
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                  {job.salary}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {itCategory !== 'Course' && (
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Experience</span>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1e293b', display: 'flex', alignItems: 'flex-start', gap: '6px', lineHeight: '1.45', minWidth: 0 }}>
+                <Briefcase size={16} color="#6366f1" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                  {job.experience}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Qualification</span>
+            <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1e293b', display: 'flex', alignItems: 'flex-start', gap: '6px', lineHeight: '1.45', minWidth: 0 }}>
+              <GraduationCap size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                {job.qualification || ((job.companyName?.includes('FIC IT') || (job.id && String(job.id).startsWith('it_proc'))) ? 'Any Degree' : '')}
+              </span>
+            </div>
+          </div>
         </div>
 
         {job.requirements && job.requirements.length > 0 && (
