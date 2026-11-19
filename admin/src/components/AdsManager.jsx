@@ -33,7 +33,9 @@ export default function AdsManager({
   jobs = []
 }) {
   const isAdmin = userRole === 'admin';
-  const managerBranch = currentUser.branch ? (currentUser.branch.toLowerCase().includes('bengaluru') ? 'Bengaluru' : 'Krishnagiri') : 'Krishnagiri';
+  const managerBranch = currentUser?.branch
+    ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
+    : 'Krishnagiri';
 
   const [campaigns, setCampaigns] = useState([]);
   const [suggestions, setSuggestions] = useState([]);

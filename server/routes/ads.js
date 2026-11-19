@@ -88,7 +88,8 @@ router.get('/', async (req, res) => {
     }
 
     if (branch && branch.toLowerCase() !== 'all') {
-      filter.branch = new RegExp(`^${branch}$`, 'i');
+      const isBlr = /(bengaluru|bangalore)/i.test(branch);
+      filter.branch = isBlr ? /(bengaluru|bangalore)/i : /krishnagiri/i;
     }
 
     if (bankId && bankId !== 'all') {
@@ -151,7 +152,8 @@ router.get('/summary', async (req, res) => {
     }
 
     if (branch && branch.toLowerCase() !== 'all') {
-      filter.branch = new RegExp(`^${branch}$`, 'i');
+      const isBlr = /(bengaluru|bangalore)/i.test(branch);
+      filter.branch = isBlr ? /(bengaluru|bangalore)/i : /krishnagiri/i;
     }
     if (bankId && bankId !== 'all') {
       filter.bankId = bankId;
@@ -350,10 +352,23 @@ router.get('/suggestions', async (req, res) => {
     const filter = {};
 
     if (branch && branch.toLowerCase() !== 'all') {
-      filter.$or = [
-        { targetBranch: 'All' },
-        { targetBranch: new RegExp(`^${branch}$`, 'i') }
+      const isBlr = /(bengaluru|bangalore)/i.test(branch);
+      const isKg = /krishnagiri/i.test(branch);
+
+      const orConditions = [
+        { targetBranch: { $regex: /^all/i } },
+        { targetBranch: null },
+        { targetBranch: '' }
       ];
+
+      if (isBlr) {
+        orConditions.push({ targetBranch: { $regex: /(bengaluru|bangalore)/i } });
+      }
+      if (isKg) {
+        orConditions.push({ targetBranch: { $regex: /krishnagiri/i } });
+      }
+
+      filter.$or = orConditions;
     }
 
     if (status && status !== 'all') {

@@ -27,11 +27,20 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [adSuggestions, setAdSuggestions] = useState([]);
+
+  const cleanManagerBranch = currentUser?.branch
+    ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
+    : 'Krishnagiri';
 
   useEffect(() => {
     fetch(`${API_URL}/api/companies`).then(r => r.json()).then(d => setCompanies(Array.isArray(d) ? d : [])).catch(() => {});
     fetch(`${API_URL}/api/jobs`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : [])).catch(() => {});
-  }, [API_URL]);
+    fetch(`${API_URL}/api/ads/suggestions?branch=${cleanManagerBranch}`)
+      .then(r => r.json())
+      .then(d => setAdSuggestions(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, [API_URL, cleanManagerBranch]);
 
   // TL Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -553,10 +562,28 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           style={{
             background: activeTab === 'ads' ? 'rgba(99, 102, 241, 0.15)' : undefined,
             color: activeTab === 'ads' ? '#4f46e5' : undefined,
-            fontWeight: activeTab === 'ads' ? 700 : undefined
+            fontWeight: activeTab === 'ads' ? 700 : undefined,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
           }}
         >
-          <Megaphone size={18} color={activeTab === 'ads' ? '#4f46e5' : undefined} /> Branch Ads 📢
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Megaphone size={18} color={activeTab === 'ads' ? '#4f46e5' : undefined} /> Branch Ads 📢
+          </div>
+          {adSuggestions.length > 0 && (
+            <span style={{
+              background: '#ef4444',
+              color: '#ffffff',
+              fontSize: '0.68rem',
+              fontWeight: 800,
+              padding: '2px 7px',
+              borderRadius: '999px',
+              marginLeft: '8px'
+            }}>
+              {adSuggestions.length} New
+            </span>
+          )}
         </button>
 
         {canAccessManipalPayout && (
@@ -665,6 +692,119 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         ) : activeTab === 'overview' ? (
           /* TAB 1: OVERVIEW SUMMARY */
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {/* Admin Ad Recommendations for this Branch */}
+            {adSuggestions.length > 0 && (
+              <div style={{
+                background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+                border: '1.5px solid #fde68a',
+                borderRadius: '16px',
+                padding: '16px 20px',
+                boxShadow: '0 4px 12px rgba(245, 158, 11, 0.08)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '1.3rem' }}>💡</span>
+                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#92400e', margin: 0 }}>
+                      Admin Recommendations: Run Ads for These Banking Roles
+                    </h3>
+                    <span style={{
+                      background: '#fef3c7',
+                      border: '1px solid #f59e0b',
+                      color: '#b45309',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '2px 8px',
+                      borderRadius: '8px'
+                    }}>
+                      {adSuggestions.length} Suggested
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 600 }}>
+                    Super Admin recommended target campaigns for {cleanManagerBranch}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  {adSuggestions.map((sug) => {
+                    const isUrgent = sug.priority === 'Urgent';
+                    return (
+                      <div
+                        key={sug.id}
+                        style={{
+                          background: '#ffffff',
+                          borderRadius: '12px',
+                          padding: '14px 16px',
+                          border: isUrgent ? '1.5px solid #f87171' : '1px solid #fed7aa',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                            <span style={{
+                              background: isUrgent ? '#fee2e2' : '#fef3c7',
+                              color: isUrgent ? '#dc2626' : '#b45309',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '6px'
+                            }}>
+                              {sug.priority ? sug.priority.toUpperCase() : 'RECOMMENDED'}
+                            </span>
+                            <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>
+                              🎯 Target: {sug.targetBranch || 'All'}
+                            </span>
+                          </div>
+
+                          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+                            {sug.bankName}
+                          </div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#2563eb', marginBottom: '8px' }}>
+                            {sug.jobTitle}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.78rem', color: '#475569', marginBottom: '10px' }}>
+                            <span>💰 Budget: <strong style={{ color: '#059669' }}>₹{sug.recommendedBudget}</strong></span>
+                            <span>🎯 Target: <strong>{sug.targetLeads} leads</strong></span>
+                          </div>
+
+                          {sug.reason && (
+                            <div style={{ fontSize: '0.75rem', color: '#64748b', fontStyle: 'italic', marginBottom: '10px', background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                              "{sug.reason}"
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          onClick={() => handleTabChange('ads')}
+                          style={{
+                            width: '100%',
+                            background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            fontWeight: 800,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)'
+                          }}
+                        >
+                          🚀 Open Branch Ads & Run Now
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* KPI Cards Row (2 Grid on Mobile, Auto-fit on Desktop) */}
             <div className="dashboard-kpi-grid">
               {/* 1. Applications Received (First) */}
