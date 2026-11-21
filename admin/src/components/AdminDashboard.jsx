@@ -4823,10 +4823,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               <table className="custom-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
                     <th>Date</th>
                     <th>Candidate</th>
                     <th>Job Applied</th>
-                      <th>HR Ref</th>
+                    <th>HR Ref</th>
                     <th>Amount</th>
                     <th>Payment ID</th>
                     <th>Status</th>
@@ -4834,8 +4835,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   </tr>
                 </thead>
                 <tbody>
-                  {applications.filter(app => getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).map(app => (
+                  {applications.filter(app => getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).map((app, index) => (
                     <tr key={app.id}>
+                      <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center', fontSize: '0.88rem', width: '50px' }}>
+                        {index + 1}
+                      </td>
                       <td>
                         <div style={{ fontWeight: 600, color: '#1e293b' }}>
                           {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-GB') : '-'}
@@ -4906,7 +4910,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   ))}
                   {applications.filter(app => getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).length === 0 && (
                     <tr>
-                      <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                      <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                         No {paymentSubTab} payment records found.
                       </td>
                     </tr>
