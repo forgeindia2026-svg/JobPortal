@@ -509,10 +509,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   }, [branchInterviewsList, applications]);
 
   const displayedInterviews = useMemo(() => {
-    if (interviewFilter === 'all') return branchInterviewsList;
-    if (interviewFilter === 'active') return activeInterviews;
-    if (interviewFilter === 'document') {
-      return branchInterviewsList.filter(int => {
+    let list = [];
+    if (interviewFilter === 'all') list = [...branchInterviewsList];
+    else if (interviewFilter === 'active') list = [...activeInterviews];
+    else if (interviewFilter === 'document') {
+      list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (intStatus.includes('document')) return true;
         const app = applications.find(a => 
@@ -521,9 +522,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         );
         return app && String(app.status || '').toLowerCase().trim().includes('document');
       });
-    }
-    if (interviewFilter === 'selected') {
-      return branchInterviewsList.filter(int => {
+    } else if (interviewFilter === 'selected') {
+      list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (['selected', 'hired', 'converted'].includes(intStatus)) return true;
         const app = applications.find(a => 
@@ -532,9 +532,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         );
         return app && ['selected', 'hired', 'converted'].includes(String(app.status || '').toLowerCase().trim());
       });
-    }
-    if (interviewFilter === 'rejected') {
-      return branchInterviewsList.filter(int => {
+    } else if (interviewFilter === 'rejected') {
+      list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return true;
         const app = applications.find(a => 
@@ -543,8 +542,80 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         );
         return app && ['rejected', 'not interested'].includes(String(app.status || '').toLowerCase().trim());
       });
+    } else {
+      list = [...activeInterviews];
     }
-    return activeInterviews;
+
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    const parseToTime = (val) => {
+      if (!val) return null;
+      if (typeof val === 'string' && val.includes('-')) {
+        const parts = val.split('T')[0].split('-');
+        if (parts.length === 3) {
+          const y = parseInt(parts[0], 10);
+          const m = parseInt(parts[1], 10) - 1;
+          const d = parseInt(parts[2], 10);
+          return new Date(y, m, d).getTime();
+        }
+      }
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return null;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    };
+
+    const parseTimeMinutes = (timeStr) => {
+      if (!timeStr) return 9999;
+      const s = String(timeStr).trim().toLowerCase();
+      const isPM = s.includes('pm');
+      const isAM = s.includes('am');
+      const cleaned = s.replace(/(am|pm)/g, '').trim();
+      const parts = cleaned.includes(':') ? cleaned.split(':') : cleaned.split(' ');
+      let h = parseInt(parts[0], 10) || 0;
+      const m = parseInt(parts[1], 10) || 0;
+      if (isPM && h < 12) h += 12;
+      if (isAM && h === 12) h = 0;
+      return h * 60 + m;
+    };
+
+    const getScore = (item) => {
+      const app = applications.find(a => 
+        (item.applicationId && String(a.id) === String(item.applicationId)) ||
+        (item.candidateId && String(a.candidateId) === String(item.candidateId))
+      );
+      const rawDate = item.date || item.interviewDate || app?.interviewDate;
+      const dTime = parseToTime(rawDate);
+      const timeMin = parseTimeMinutes(item.time);
+
+      // Priority 0: Interview scheduled for TODAY
+      if (dTime !== null && dTime === todayMidnight) {
+        return { priority: 0, sortDate: dTime, sortTime: timeMin };
+      }
+      // Priority 1: Future interviews (closest upcoming date first)
+      if (dTime !== null && dTime > todayMidnight) {
+        return { priority: 1, sortDate: dTime, sortTime: timeMin };
+      }
+      // Priority 2: Past interviews (most recent past date first)
+      if (dTime !== null && dTime < todayMidnight) {
+        return { priority: 2, sortDate: -dTime, sortTime: timeMin };
+      }
+      // Priority 3: No date (TBD)
+      const created = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+      return { priority: 3, sortDate: -created, sortTime: 9999 };
+    };
+
+    return list.sort((a, b) => {
+      const sA = getScore(a);
+      const sB = getScore(b);
+      if (sA.priority !== sB.priority) {
+        return sA.priority - sB.priority;
+      }
+      if (sA.sortDate !== sB.sortDate) {
+        return sA.sortDate - sB.sortDate;
+      }
+      return sA.sortTime - sB.sortTime;
+    });
   }, [branchInterviewsList, activeInterviews, interviewFilter, applications]);
 
   const branchInterviews = activeInterviews;
@@ -2490,6 +2561,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               <table className="custom-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '60px', textAlign: 'center' }}>S.No</th>
                     <th>Candidate</th>
                     <th>HR / Partner</th>
                     <th>Job Title</th>
@@ -2503,12 +2575,12 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 <tbody>
                   {displayedInterviews.length === 0 ? (
                     <tr>
-                      <td colSpan="8" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                      <td colSpan="9" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                         No interviews found for the selected view.
                       </td>
                     </tr>
                   ) : (
-                    displayedInterviews.map(int => {
+                    displayedInterviews.map((int, index) => {
                       const app = applications.find(a => 
                         (int.applicationId && String(a.id) === String(int.applicationId)) ||
                         (int.candidateId && String(a.candidateId) === String(int.candidateId))
@@ -2520,9 +2592,54 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                       const candidateName = int.candidateName || app?.candidateName || app?.candidateDetails?.name || 'Candidate';
                       const rawDate = int.date || int.interviewDate || app?.interviewDate;
 
+                      const isToday = (() => {
+                        if (!rawDate) return false;
+                        const now = new Date();
+                        if (typeof rawDate === 'string' && rawDate.includes('-')) {
+                          const parts = rawDate.split('T')[0].split('-');
+                          if (parts.length === 3) {
+                            return parseInt(parts[0], 10) === now.getFullYear() &&
+                                   parseInt(parts[1], 10) - 1 === now.getMonth() &&
+                                   parseInt(parts[2], 10) === now.getDate();
+                          }
+                        }
+                        const d = new Date(rawDate);
+                        return !isNaN(d.getTime()) &&
+                               d.getFullYear() === now.getFullYear() &&
+                               d.getMonth() === now.getMonth() &&
+                               d.getDate() === now.getDate();
+                      })();
+
                       return (
-                        <tr key={int.id || int._id}>
-                          <td style={{ fontWeight: 700 }}>{candidateName}</td>
+                        <tr 
+                          key={int.id || int._id}
+                          style={{
+                            background: isToday ? 'rgba(34, 197, 94, 0.05)' : undefined,
+                            borderLeft: isToday ? '4px solid #22c55e' : undefined
+                          }}
+                        >
+                          <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center', fontSize: '0.88rem' }}>
+                            {index + 1}
+                          </td>
+                          <td style={{ fontWeight: 700 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span>{candidateName}</span>
+                              {isToday && (
+                                <span style={{
+                                  background: '#dcfce7',
+                                  color: '#15803d',
+                                  border: '1px solid #86efac',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 800,
+                                  padding: '2px 6px',
+                                  borderRadius: '4px',
+                                  letterSpacing: '0.5px'
+                                }}>
+                                  TODAY
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td>
                             {hrName ? (
                               <div>
@@ -2536,8 +2653,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                           <td>{int.jobTitle || app?.jobTitle || 'N/A'}</td>
                           <td>{int.companyName || app?.companyName || 'N/A'}</td>
                           <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                            <div style={{ color: '#334155' }}>
-                              {rawDate ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Scheduled (Date TBD)'}
+                            <div style={{ color: isToday ? '#15803d' : '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span>{rawDate ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Scheduled (Date TBD)'}</span>
+                              {isToday && (
+                                <span style={{ background: '#22c55e', color: '#fff', fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
+                                  TODAY
+                                </span>
+                              )}
                             </div>
                             {int.time ? (
                               <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: '2px' }}>
