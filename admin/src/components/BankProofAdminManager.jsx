@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Building2, CheckCircle2, Clock, XCircle, Search,
   Eye, Copy, Check, RefreshCw, AlertCircle, FileText, Image as ImageIcon,
-  CheckCheck, X, Filter, Download
+  CheckCheck, X, Filter, Download, Trash2
 } from 'lucide-react';
 
 export default function BankProofAdminManager({ API_URL, currentUser }) {
@@ -16,6 +16,15 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Mobile detection
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Rejection Modal State
   const [rejectModalProof, setRejectModalProof] = useState(null);
@@ -91,6 +100,30 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
     }
   };
 
+  const handleDeleteProof = async (proof) => {
+    if (!proof) return;
+    const confirmDelete = window.confirm(`Are you sure you want to delete payment proof for ${proof.candidateName || 'this candidate'} (${proof.accountHolderName || ''})? This cannot be undone.`);
+    if (!confirmDelete) return;
+
+    try {
+      setActionLoadingId(proof.id);
+      const res = await fetch(`${API_URL}/api/bank-proofs/${proof.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setProofs(prev => prev.filter(p => p.id !== proof.id));
+        setSuccessMsg('✅ Payment proof deleted successfully.');
+        await loadData();
+        setTimeout(() => setSuccessMsg(''), 4000);
+      } else {
+        setErrorMsg('Failed to delete payment proof.');
+      }
+    } catch (e) {
+      console.error(e);
+      setErrorMsg('Error deleting payment proof.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const copyToClipboard = (text) => {
     navigator.clipboard.writeText(text);
     setCopiedUtr(text);
@@ -98,14 +131,14 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
   };
 
   return (
-    <div style={{ padding: '1.25rem', maxWidth: '1440px', margin: '0 auto' }}>
+    <div style={{ padding: isMobile ? '0.75rem' : '1.25rem', maxWidth: '1440px', margin: '0 auto' }}>
       {/* Hero Header */}
       <div style={{
         background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 50%, #0c4a6e 100%)',
-        borderRadius: '20px',
-        padding: '1.75rem',
+        borderRadius: isMobile ? '16px' : '20px',
+        padding: isMobile ? '1.2rem' : '1.75rem',
         color: '#ffffff',
-        marginBottom: '1.5rem',
+        marginBottom: '1.25rem',
         boxShadow: '0 10px 25px -5px rgba(2, 132, 199, 0.4)',
         display: 'flex',
         justifyContent: 'space-between',
@@ -113,16 +146,16 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
         flexWrap: 'wrap',
         gap: '1rem'
       }}>
-        <div>
+        <div style={{ flex: 1, minWidth: '260px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
             <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '8px', borderRadius: '12px' }}>
-              <Building2 size={26} color="#ffffff" />
+              <Building2 size={isMobile ? 22 : 26} color="#ffffff" />
             </div>
-            <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 900 }}>
+            <h2 style={{ margin: 0, fontSize: isMobile ? '1.25rem' : '1.5rem', fontWeight: 900 }}>
               FIC Bank Payment Proofs Central 💳
             </h2>
           </div>
-          <p style={{ margin: 0, fontSize: '0.9rem', color: '#e0f2fe', maxWidth: '800px', lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: isMobile ? '0.82rem' : '0.9rem', color: '#e0f2fe', maxWidth: '800px', lineHeight: 1.5 }}>
             Verify candidate fees (₹5,000, ₹6,000, etc.) transferred directly to company accounts. Enter UTR Number or Amount in the search bar below to instantly identify the HR, Candidate & Payer Account!
           </p>
         </div>
@@ -138,52 +171,57 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
             background: 'rgba(255,255,255,0.15)',
             color: '#ffffff',
             border: '1.5px solid rgba(255,255,255,0.3)',
-            padding: '10px 20px',
+            padding: isMobile ? '8px 14px' : '10px 20px',
             borderRadius: '12px',
-            fontSize: '0.9rem',
+            fontSize: isMobile ? '0.82rem' : '0.9rem',
             fontWeight: 800,
             cursor: 'pointer'
           }}
         >
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           <span>Refresh Data</span>
         </button>
       </div>
 
-      {/* KPI Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-        <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>Total Proofs Submitted</div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>{stats.total}</div>
+      {/* KPI Stats Cards (2x2 on Mobile, 4 columns on Desktop) */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(auto-fit, minmax(220px, 1fr))',
+        gap: isMobile ? '0.65rem' : '1rem',
+        marginBottom: '1.25rem'
+      }}>
+        <div style={{ background: '#ffffff', borderRadius: '14px', border: '1.5px solid #e2e8f0', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>Total Proofs</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#0f172a' }}>{stats.total}</div>
         </div>
 
-        <div style={{ background: '#fffbeb', borderRadius: '16px', border: '2px solid #f59e0b', padding: '1.25rem', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.15)' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#b45309', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Clock size={16} /> Pending Verification
+        <div style={{ background: '#fffbeb', borderRadius: '14px', border: '2px solid #f59e0b', padding: isMobile ? '0.85rem' : '1.25rem', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.12)' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800, color: '#b45309', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <Clock size={isMobile ? 14 : 16} /> Pending
           </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#d97706' }}>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#d97706' }}>
             {stats.pending}
           </div>
-          <div style={{ fontSize: '0.74rem', color: '#92400e', fontWeight: 700, marginTop: '2px' }}>
-            ₹{stats.pendingAmount?.toLocaleString('en-IN') || 0} Pending Confirmation
+          <div style={{ fontSize: isMobile ? '0.68rem' : '0.74rem', color: '#92400e', fontWeight: 700, marginTop: '2px' }}>
+            ₹{stats.pendingAmount?.toLocaleString('en-IN') || 0} Pending
           </div>
         </div>
 
-        <div style={{ background: '#f0fdf4', borderRadius: '16px', border: '1.5px solid #86efac', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <CheckCircle2 size={16} /> Total Verified / Confirmed
+        <div style={{ background: '#f0fdf4', borderRadius: '14px', border: '1.5px solid #86efac', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800, color: '#15803d', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <CheckCircle2 size={isMobile ? 14 : 16} /> Verified
           </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#16a34a' }}>{stats.approved}</div>
-          <div style={{ fontSize: '0.74rem', color: '#15803d', fontWeight: 700, marginTop: '2px' }}>
-            ₹{stats.approvedAmount?.toLocaleString('en-IN') || 0} Verified in Bank
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#16a34a' }}>{stats.approved}</div>
+          <div style={{ fontSize: isMobile ? '0.68rem' : '0.74rem', color: '#15803d', fontWeight: 700, marginTop: '2px' }}>
+            ₹{stats.approvedAmount?.toLocaleString('en-IN') || 0} in Bank
           </div>
         </div>
 
-        <div style={{ background: '#fef2f2', borderRadius: '16px', border: '1.5px solid #fca5a5', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <XCircle size={16} /> Rejected Proofs
+        <div style={{ background: '#fef2f2', borderRadius: '14px', border: '1.5px solid #fca5a5', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <XCircle size={isMobile ? 14 : 16} /> Rejected
           </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#dc2626' }}>{stats.rejected}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#dc2626' }}>{stats.rejected}</div>
         </div>
       </div>
 
@@ -200,10 +238,16 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
       )}
 
       {/* Filter and Live Search Controls */}
-      <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #cbd5e1', padding: '1.25rem', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #cbd5e1', padding: isMobile ? '1rem' : '1.25rem', marginBottom: '1.25rem' }}>
+        <div style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
+          justifyContent: 'space-between',
+          alignItems: isMobile ? 'stretch' : 'center',
+          gap: '12px'
+        }}>
           {/* Status Pills */}
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {[
               { id: 'all', label: `All (${stats.total})` },
               { id: 'pending', label: `⏳ Pending (${stats.pending})` },
@@ -215,12 +259,12 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
                 style={{
-                  padding: '7px 16px',
+                  padding: isMobile ? '6px 12px' : '7px 16px',
                   borderRadius: '20px',
                   border: statusFilter === tab.id ? '2px solid #0284c7' : '1px solid #cbd5e1',
                   background: statusFilter === tab.id ? '#0284c7' : '#ffffff',
                   color: statusFilter === tab.id ? '#ffffff' : '#334155',
-                  fontSize: '0.84rem',
+                  fontSize: isMobile ? '0.78rem' : '0.84rem',
                   fontWeight: 800,
                   cursor: 'pointer'
                 }}
@@ -231,7 +275,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
           </div>
 
           {/* Search Box */}
-          <div style={{ minWidth: '320px', flex: 1, maxWidth: '500px' }}>
+          <div style={{ width: isMobile ? '100%' : 'auto', minWidth: isMobile ? '100%' : '320px', flex: 1, maxWidth: isMobile ? '100%' : '500px' }}>
             <input
               type="text"
               value={searchQuery}
@@ -242,7 +286,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                 padding: '10px 14px',
                 borderRadius: '10px',
                 border: '1.5px solid #0284c7',
-                fontSize: '0.9rem',
+                fontSize: '0.88rem',
                 fontWeight: 700,
                 background: '#ffffff',
                 boxShadow: '0 2px 6px rgba(2, 132, 199, 0.08)'
@@ -252,7 +296,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
         </div>
       </div>
 
-      {/* Main Table */}
+      {/* Main Content: Responsive Cards on Mobile, Wide Table on Desktop */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
           <RefreshCw size={32} className="animate-spin" style={{ margin: '0 auto 10px' }} />
@@ -268,7 +312,274 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
             No payment records match the current status filter or search query.
           </p>
         </div>
+      ) : isMobile ? (
+        /* ================= MOBILE RESPONSIVE CARDS ================= */
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+          {proofs.map((p, idx) => {
+            const isActionLoading = actionLoadingId === p.id;
+            const isApproved = p.status === 'approved';
+            const isRejected = p.status === 'rejected';
+
+            return (
+              <div
+                key={p.id || idx}
+                style={{
+                  background: '#ffffff',
+                  borderRadius: '16px',
+                  border: isApproved ? '1.5px solid #86efac' : isRejected ? '1.5px solid #fca5a5' : '2px solid #f59e0b',
+                  padding: '1rem',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.04)'
+                }}
+              >
+                {/* Header Row: Candidate & Status Pill */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                  <div>
+                    <div style={{ fontSize: '1.08rem', fontWeight: 900, color: '#0f172a' }}>
+                      {p.candidateName}
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '2px' }}>
+                      📅 {p.paymentDate || p.createdAt?.split('T')[0]} {p.createdAt ? `• ${new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                    </div>
+                  </div>
+
+                  <div>
+                    {isApproved ? (
+                      <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <CheckCircle2 size={13} /> Verified
+                      </span>
+                    ) : isRejected ? (
+                      <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <XCircle size={13} /> Rejected
+                      </span>
+                    ) : (
+                      <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Clock size={13} /> Pending
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Candidate & HR Metadata Tags */}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <span style={{ fontSize: '0.74rem', background: '#e0f2fe', color: '#0369a1', padding: '3px 8px', borderRadius: '6px', fontWeight: 800 }}>
+                    HR: {p.hrName || 'HR'} {p.hrCode ? `(${p.hrCode})` : ''}
+                  </span>
+                  {p.candidatePhone && (
+                    <span style={{ fontSize: '0.74rem', background: '#f1f5f9', color: '#334155', padding: '3px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      📞 {p.candidatePhone}
+                    </span>
+                  )}
+                  {p.jobTitle && (
+                    <span style={{ fontSize: '0.74rem', background: '#f8fafc', color: '#0284c7', border: '1px solid #bae6fd', padding: '3px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      💼 {p.jobTitle}
+                    </span>
+                  )}
+                </div>
+
+                {/* Payer Account & Amount Box */}
+                <div style={{
+                  background: '#f8fafc',
+                  border: '1.5px solid #e2e8f0',
+                  borderRadius: '12px',
+                  padding: '10px 12px',
+                  marginBottom: '10px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>
+                      Payer (Account Holder)
+                    </div>
+                    <div style={{ fontSize: '0.98rem', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>
+                      {p.accountHolderName}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '1px' }}>
+                      Mode: {p.paymentMode || 'UPI'}
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.7rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase' }}>
+                      Amount
+                    </div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#047857' }}>
+                      ₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* UTR & Screenshot Row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: '#f1f5f9',
+                    border: '1px solid #cbd5e1',
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    fontFamily: 'monospace',
+                    fontWeight: 800,
+                    fontSize: '0.82rem'
+                  }}>
+                    <span>UTR: {p.utrNumber}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(p.utrNumber)}
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}
+                      title="Copy UTR"
+                    >
+                      {copiedUtr === p.utrNumber ? <Check size={14} color="#059669" /> : <Copy size={14} color="#64748b" />}
+                    </button>
+                  </div>
+
+                  {p.screenshotUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImage(p.screenshotUrl)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#eff6ff',
+                        border: '1.5px solid #bfdbfe',
+                        color: '#1d4ed8',
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Eye size={14} />
+                      <span>View Receipt</span>
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>No receipt</span>
+                  )}
+                </div>
+
+                {/* Action Buttons for Mobile */}
+                {p.status === 'pending' ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '8px', paddingTop: '4px', borderTop: '1px dashed #e2e8f0' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleVerify(p.id, 'approved')}
+                      disabled={isActionLoading}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: '#16a34a',
+                        color: '#ffffff',
+                        border: 'none',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        fontSize: '0.85rem',
+                        fontWeight: 900,
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 8px rgba(22, 163, 74, 0.3)'
+                      }}
+                    >
+                      <CheckCircle2 size={16} />
+                      <span>{isActionLoading ? 'Processing...' : 'Approve'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setRejectModalProof(p)}
+                      disabled={isActionLoading}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: '#fee2e2',
+                        color: '#b91c1c',
+                        border: '1.5px solid #fca5a5',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        fontSize: '0.85rem',
+                        fontWeight: 900,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <X size={16} />
+                      <span>Reject</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProof(p)}
+                      disabled={isActionLoading}
+                      title="Delete Payment Proof"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: '#fef2f2',
+                        color: '#dc2626',
+                        border: '1px solid #fca5a5',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #e2e8f0' }}>
+                    <div style={{ fontSize: '0.74rem', color: isApproved ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
+                      {isApproved
+                        ? `Verified in bank statement${p.verifiedAt ? ` on ${p.verifiedAt.split('T')[0]}` : ''}`
+                        : `Rejected: ${p.adminNote || 'UTR not verified'}`}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleVerify(p.id, 'pending')}
+                        disabled={isActionLoading}
+                        style={{
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#64748b',
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProof(p)}
+                        disabled={isActionLoading}
+                        title="Delete Payment Proof"
+                        style={{
+                          border: '1px solid #fca5a5',
+                          background: '#fef2f2',
+                          color: '#dc2626',
+                          padding: '5px 8px',
+                          borderRadius: '6px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       ) : (
+        /* ================= DESKTOP WIDE TABLE ================= */
         <div style={{ background: '#ffffff', borderRadius: '18px', border: '1.5px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.04)' }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
@@ -408,72 +719,93 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                       </td>
 
                       <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                        {p.status === 'pending' ? (
-                          <div style={{ display: 'inline-flex', gap: '6px' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleVerify(p.id, 'approved')}
-                              disabled={isActionLoading}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                background: '#16a34a',
-                                color: '#ffffff',
-                                border: 'none',
-                                padding: '6px 12px',
-                                borderRadius: '8px',
-                                fontSize: '0.78rem',
-                                fontWeight: 800,
-                                cursor: 'pointer',
-                                boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
-                              }}
-                            >
-                              <CheckCircle2 size={14} />
-                              <span>{isActionLoading ? '...' : 'Approve'}</span>
-                            </button>
+                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                          {p.status === 'pending' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleVerify(p.id, 'approved')}
+                                disabled={isActionLoading}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  background: '#16a34a',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  padding: '6px 12px',
+                                  borderRadius: '8px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
+                                }}
+                              >
+                                <CheckCircle2 size={14} />
+                                <span>{isActionLoading ? '...' : 'Approve'}</span>
+                              </button>
 
+                              <button
+                                type="button"
+                                onClick={() => setRejectModalProof(p)}
+                                disabled={isActionLoading}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  background: '#fee2e2',
+                                  color: '#b91c1c',
+                                  border: '1px solid #fca5a5',
+                                  padding: '6px 12px',
+                                  borderRadius: '8px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <X size={14} />
+                                <span>Reject</span>
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => setRejectModalProof(p)}
+                              onClick={() => handleVerify(p.id, 'pending')}
                               disabled={isActionLoading}
                               style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                background: '#fee2e2',
-                                color: '#b91c1c',
-                                border: '1px solid #fca5a5',
-                                padding: '6px 12px',
-                                borderRadius: '8px',
-                                fontSize: '0.78rem',
-                                fontWeight: 800,
+                                border: '1px solid #cbd5e1',
+                                background: '#ffffff',
+                                color: '#64748b',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
                                 cursor: 'pointer'
                               }}
                             >
-                              <X size={14} />
-                              <span>Reject</span>
+                              Reset to Pending
                             </button>
-                          </div>
-                        ) : (
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => handleVerify(p.id, 'pending')}
+                            onClick={() => handleDeleteProof(p)}
                             disabled={isActionLoading}
+                            title="Delete Payment Proof"
                             style={{
-                              border: '1px solid #cbd5e1',
-                              background: '#ffffff',
-                              color: '#64748b',
-                              padding: '4px 10px',
+                              border: '1px solid #fca5a5',
+                              background: '#fef2f2',
+                              color: '#dc2626',
+                              padding: '5px 8px',
                               borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                              cursor: 'pointer'
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center'
                             }}
                           >
-                            Reset to Pending
+                            <Trash2 size={13} />
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );

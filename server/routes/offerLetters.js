@@ -113,18 +113,23 @@ router.get('/', async (req, res) => {
         teamHrCodes.includes(String(a.referredBy || '').toLowerCase())
       );
     } else if (role === 'branch_manager') {
+      const isBlr = /(bengaluru|bangalore)/i.test(branch || '');
       const bmBranch = (branch || '').toLowerCase();
       const bmId = userId;
       // TLs under BM
       const branchTlIds = allUsers
-        .filter(u => u.role === 'team_leader' && String(u.branchManagerId) === String(bmId))
+        .filter(u => u.role === 'team_leader' && (String(u.branchManagerId) === String(bmId) || (isBlr && /(bengaluru|bangalore)/i.test(u.branch || ''))))
         .map(u => String(u.id));
       const branchHrCodes = allUsers
-        .filter(u => u.role === 'hr' && (String(u.branchManagerId) === String(bmId) || branchTlIds.includes(String(u.teamLeaderId))))
+        .filter(u => u.role === 'hr' && (
+          String(u.branchManagerId) === String(bmId) ||
+          branchTlIds.includes(String(u.teamLeaderId)) ||
+          (isBlr ? /(bengaluru|bangalore)/i.test(u.branch || '') : (branch && String(u.branch || '').toLowerCase() === bmBranch))
+        ))
         .map(u => String(u.referralCode || '').toLowerCase());
 
       filtered = populated.filter(a => 
-        (bmBranch && String(a.branch || '').toLowerCase() === bmBranch) ||
+        (branch && (isBlr ? /(bengaluru|bangalore)/i.test(a.branch || '') : String(a.branch || '').toLowerCase() === bmBranch)) ||
         String(a.branchManagerId) === String(bmId) ||
         branchHrCodes.includes(String(a.referredBy || '').toLowerCase())
       );
@@ -235,6 +240,231 @@ router.delete('/:id', async (req, res) => {
   } catch (err) {
     console.error('Error removing offer letter:', err);
     res.status(500).json({ error: 'Failed to remove offer letter' });
+  }
+});
+
+// GET /api/offer-letters/view or /api/offer-letters/view/:id
+// Renders high-definition multi-page document viewer with print/save as PDF and all pages scrollable
+router.get(['/view', '/view/:id'], async (req, res) => {
+  try {
+    const appId = req.params.id || req.query.id || req.query.applicationId;
+    let fileUrl = req.query.url || '';
+    let candidateName = req.query.name || 'Candidate Document';
+    let jobTitle = req.query.role || req.query.jobTitle || '';
+    let companyName = req.query.company || req.query.companyName || '';
+    const shouldDownload = req.query.download === '1';
+
+    if (appId) {
+      const query = {
+        $or: [
+          { id: appId },
+          ...(appId.length === 24 ? [{ _id: appId }] : [])
+        ]
+      };
+      const app = await ApplicationModel.findOne(query).lean();
+      if (app) {
+        if (!fileUrl) fileUrl = app.offerLetterUrl || '';
+        if (candidateName === 'Candidate Document') candidateName = app.candidateName || candidateName;
+        if (!jobTitle) jobTitle = app.jobTitle || '';
+        if (!companyName) companyName = app.companyName || '';
+      }
+    }
+
+    if (!fileUrl) {
+      return res.status(404).send(`
+        <!DOCTYPE html>
+        <html>
+        <head><title>Document Not Found</title><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+        <body style="font-family: system-ui, sans-serif; text-align: center; padding: 50px; background: #f8fafc; color: #334155;">
+          <h2>⚠️ Document Not Found</h2>
+          <p>No offer letter or document attachment found for this candidate.</p>
+        </body>
+        </html>
+      `);
+    }
+
+    // Resolve all pages
+    let pages = [];
+    if (fileUrl.includes('res.cloudinary.com') && fileUrl.includes('/image/upload/')) {
+      const cleanBase = fileUrl.replace(/\/pg_\d+\//, '/').replace('/raw/upload/', '/image/upload/');
+      // Probe pages
+      for (let p = 1; p <= 15; p++) {
+        const pageUrl = cleanBase.replace('/image/upload/', `/image/upload/pg_${p}/`);
+        try {
+          const resp = await fetch(pageUrl, { method: 'HEAD' });
+          if (resp.status === 200) {
+            pages.push({ page: p, url: pageUrl });
+          } else {
+            break;
+          }
+        } catch (e) {
+          break;
+        }
+      }
+    }
+
+    if (pages.length === 0) {
+      pages = [{ page: 1, url: fileUrl }];
+    }
+
+    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0">
+  <title>${candidateName} - Offer Letter & Document</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid #1e293b;
+      padding: 12px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .doc-info { display: flex; flex-direction: column; }
+    .doc-title { font-size: 1.15rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; }
+    .doc-sub { font-size: 0.82rem; color: #94a3b8; margin-top: 2px; }
+    .page-pill {
+      background: #0284c7;
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 12px;
+    }
+    .actions { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: #2563eb;
+      color: #ffffff;
+      border: 1px solid #3b82f6;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-success {
+      background: #16a34a;
+      color: #ffffff;
+      border: 1px solid #22c55e;
+    }
+    .btn-success:hover { background: #15803d; }
+    .pages-container {
+      flex: 1;
+      max-width: 900px;
+      width: 100%;
+      margin: 20px auto;
+      padding: 0 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .page-card {
+      background: #ffffff;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+      border: 1px solid #334155;
+    }
+    .page-card-header {
+      background: #f1f5f9;
+      color: #334155;
+      padding: 10px 16px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .page-card-header a {
+      color: #0284c7;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    .page-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    @media print {
+      body { background: #ffffff !important; color: #000000 !important; }
+      .topbar, .page-card-header { display: none !important; }
+      .pages-container { max-width: 100% !important; margin: 0 !important; padding: 0 !important; gap: 0 !important; }
+      .page-card { border: none !important; box-shadow: none !important; margin: 0 !important; page-break-after: always; }
+      .page-card img { width: 100% !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar no-print">
+    <div class="doc-info">
+      <div class="doc-title">
+        📄 ${candidateName}
+        <span class="page-pill">${pages.length} ${pages.length === 1 ? 'Page' : 'Pages'}</span>
+      </div>
+      <div class="doc-sub">${companyName ? companyName + (jobTitle ? ' • ' + jobTitle : '') : (jobTitle || 'Offer Document')}</div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" onclick="window.print()">
+        🖨️ / ⬇️ Save as PDF
+      </button>
+      <a class="btn btn-success" href="${pages[0].url}" target="_blank" download>
+        ⬇️ Download Page 1
+      </a>
+    </div>
+  </div>
+
+  <div class="pages-container">
+    ${pages.map(p => `
+      <div class="page-card">
+        <div class="page-card-header no-print">
+          <span>Page ${p.page} of ${pages.length}</span>
+          <a href="${p.url}" target="_blank" rel="noopener">HD Resolution ↗</a>
+        </div>
+        <img src="${p.url}" alt="Page ${p.page}" loading="lazy" />
+      </div>
+    `).join('')}
+  </div>
+
+  <script>
+    ${shouldDownload ? 'window.addEventListener("load", () => { setTimeout(() => window.print(), 500); });' : ''}
+  </script>
+</body>
+</html>
+    `;
+
+    res.setHeader('Content-Type', 'text/html');
+    res.send(html);
+  } catch (err) {
+    console.error('Error rendering document view:', err);
+    res.status(500).send('Error rendering document.');
   }
 });
 

@@ -4760,10 +4760,27 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       <td>{app.jobTitle}</td>
                       <td>
                         {app.referredBy ? (() => {
-                          const hr = hrs.find(h => h.referralCode === app.referredBy);
+                          const refCode = String(app.referredBy || '').trim().toLowerCase();
+                          const agentObj = (allAgents || []).find(a => String(a.referralCode || '').trim().toLowerCase() === refCode);
+                          const hrObj = hrs.find(h => String(h.referralCode || '').trim().toLowerCase() === refCode);
+                          const isAgent = Boolean(agentObj || app.isPartnerReferral || app.partnerName || refCode.startsWith('ag-'));
+                          const parentHr = agentObj ? (hrs.find(h => String(h.id || h._id) === String(agentObj.parentHrId)) || hrs.find(h => Array.isArray(h.agentCodes) && h.agentCodes.map(c => String(c).toLowerCase()).includes(refCode))) : null;
+                          const hrNameToShow = parentHr ? parentHr.name : (app.referringHrName && app.referringHrName !== app.referredBy && app.referringHrName !== 'Direct' ? app.referringHrName : null);
+                          const agentNameToShow = agentObj ? agentObj.name : (app.partnerName || (isAgent ? 'Unknown Agent' : 'Unknown HR'));
+
                           return (
                             <div>
-                              <div style={{ fontWeight: 600, color: '#2563eb', fontSize: '0.85rem' }}>{hr ? hr.name : 'Unknown HR'}</div>
+                              <div style={{ fontWeight: 600, color: '#2563eb', fontSize: '0.85rem' }}>
+                                <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '4px' }}>
+                                  {isAgent ? 'Partner:' : 'HR:'}
+                                </span>
+                                {isAgent ? agentNameToShow : (hrObj ? hrObj.name : (app.referringHrName || app.hrName || 'Unknown HR'))}
+                              </div>
+                              {isAgent && hrNameToShow && (
+                                <div style={{ fontSize: '0.74rem', color: '#4f46e5', fontWeight: 600, marginTop: '1px' }}>
+                                  HR: {hrNameToShow}
+                                </div>
+                              )}
                               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.referredBy}</div>
                             </div>
                           );
@@ -5863,17 +5880,29 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: '135px' }}>
                           <div>
                             {app.referredBy ? (() => {
-                              const refUser = hrs.find(h => h.referralCode === app.referredBy) || (allAgents || []).find(a => a.referralCode === app.referredBy);
-                              const nameToShow = refUser ? refUser.name : (app.partnerName || app.referringHrName || app.hrName || 'Unknown HR');
+                              const refCode = String(app.referredBy || '').trim().toLowerCase();
+                              const agentObj = (allAgents || []).find(a => String(a.referralCode || '').trim().toLowerCase() === refCode);
+                              const hrObj = hrs.find(h => String(h.referralCode || '').trim().toLowerCase() === refCode);
+                              const isAgent = Boolean(agentObj || app.isPartnerReferral || app.partnerName || refCode.startsWith('ag-'));
+                              const parentHr = agentObj ? (hrs.find(h => String(h.id || h._id) === String(agentObj.parentHrId)) || hrs.find(h => Array.isArray(h.agentCodes) && h.agentCodes.map(c => String(c).toLowerCase()).includes(refCode))) : null;
+                              const hrNameToShow = parentHr ? parentHr.name : (app.referringHrName && app.referringHrName !== app.referredBy && app.referringHrName !== 'Direct' ? app.referringHrName : null);
+                              const agentNameToShow = agentObj ? agentObj.name : (app.partnerName || (isAgent ? 'Unknown Agent' : 'Unknown HR'));
+
                               return (
                                 <div>
                                   <div style={{ fontWeight: 700, color: '#2563eb', fontSize: '0.85rem' }}>
                                     <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '4px' }}>
-                                      {(app.isPartnerReferral || app.partnerName || (allAgents || []).some(a => a.referralCode === app.referredBy)) ? 'Partner:' : 'HR:'}
+                                      {isAgent ? 'Partner:' : 'HR:'}
                                     </span>
-                                    {nameToShow}
+                                    {isAgent ? agentNameToShow : (hrObj ? hrObj.name : (app.referringHrName || app.hrName || 'Unknown HR'))}
                                   </div>
-                                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.referredBy}</div>
+                                  {isAgent && hrNameToShow && (
+                                    <div style={{ fontSize: '0.76rem', color: '#4f46e5', fontWeight: 700, marginTop: '2px' }}>
+                                      <span style={{ color: '#6b7280', fontWeight: 600 }}>HR: </span>
+                                      {hrNameToShow}
+                                    </div>
+                                  )}
+                                  <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '1px' }}>{app.referredBy}</div>
                                 </div>
                               );
                             })() : <span style={{ color: '#94a3b8', fontSize: '0.85rem', fontStyle: 'italic' }}>Direct</span>}

@@ -85,12 +85,45 @@ function isSelectedApp(status) {
   return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('converted') || s.includes('hired');
 }
 
+// Helper to check if an application was closed/selected within an active event window
+function isClosedInEvent(app, startDateStr, endDateStr) {
+  if (!isSelectedApp(app.status)) return false;
+  if (!startDateStr) return true; // No date filter configured
+
+  let closureDate = null;
+  if (app.selectedAt) {
+    closureDate = new Date(app.selectedAt);
+  } else if (app.closedAt) {
+    closureDate = new Date(app.closedAt);
+  } else if (app.mlmDistributedAt) {
+    closureDate = new Date(app.mlmDistributedAt);
+  } else if (app.statusUpdatedAt) {
+    closureDate = new Date(app.statusUpdatedAt);
+  } else if (app.appliedAt) {
+    closureDate = new Date(app.appliedAt);
+  } else if (app.createdAt) {
+    closureDate = new Date(app.createdAt);
+  }
+
+  if (!closureDate || isNaN(closureDate.getTime())) return false;
+
+  // Use IST (+05:30) bounds
+  const startD = new Date(`${startDateStr}T00:00:00.000+05:30`);
+  const endD = new Date(`${endDateStr || startDateStr}T23:59:59.999+05:30`);
+
+  const closureTime = closureDate.getTime();
+  return closureTime >= startD.getTime() && closureTime <= endD.getTime();
+}
+
 function matchAppToBank(app, bankName) {
   if (!bankName || bankName === 'all') return true;
-  const bLower = String(bankName).toLowerCase();
+  const bLower = String(bankName).toLowerCase().trim();
   const cName = String(app.companyName || '').toLowerCase();
   const jTitle = String(app.jobTitle || '').toLowerCase();
   const progName = String(app.programName || '').toLowerCase();
+  const bResolved = String(app.bankName || '').toLowerCase();
+
+  if (bResolved && (bResolved.includes(bLower) || bLower.includes(bResolved))) return true;
 
   if (bLower.includes('bandhan')) return cName.includes('bandhan') || jTitle.includes('bandhan');
   if (bLower.includes('axis')) return cName.includes('axis') || jTitle.includes('axis');
@@ -195,7 +228,27 @@ router.get('/program', async (req, res) => {
       JobModel.find({}).lean(),
       CompanyModel.find({}).lean()
     ]);
-    const closedApps = allApps.filter(a => isSelectedApp(a.status));
+
+    const jobMap = new Map((allJobs || []).map(j => [j.id, j]));
+    const compMap = new Map((allCompanies || []).map(c => [c.id, c]));
+
+    // Enrich all applications with job, company & bank metadata
+    const enrichedApps = (allApps || []).map(a => {
+      const job = a.jobId ? jobMap.get(a.jobId) : null;
+      const comp = (a.companyId ? compMap.get(a.companyId) : null) || (job?.companyId ? compMap.get(job.companyId) : null);
+      const companyName = a.companyName || comp?.name || job?.companyName || '';
+      const jobTitle = a.jobTitle || job?.title || '';
+      const bankName = resolveBankForJob(job || { companyName, title: jobTitle, companyId: comp?.id }, allCompanies);
+      return {
+        ...a,
+        companyName,
+        jobTitle,
+        bankName
+      };
+    });
+
+    // Only applications closed/selected DURING this active event drive count towards targets
+    const closedApps = enrichedApps.filter(a => isClosedInEvent(a, program.startDate, program.endDate));
 
     // Calculate days remaining & event active
     const now = new Date();
@@ -645,30 +698,38 @@ router.put('/job-target', async (req, res) => {
     const { jobId, enabled, teamTarget, individualSlabs, bankName, jobTitle } = req.body;
     if (!jobId) return res.status(400).json({ error: 'jobId is required.' });
 
-    const newConfig = {
-      ...(enabled !== undefined ? { enabled: Boolean(enabled) } : { enabled: true }),
-      ...(teamTarget !== undefined ? { teamTarget } : {}),
-      ...(individualSlabs !== undefined ? { individualSlabs } : {}),
-      ...(bankName !== undefined ? { bankName } : {}),
-      ...(jobTitle !== undefined ? { jobTitle } : {})
-    };
-
-    // Update using atomic MongoDB $set so it persists directly and never gets stripped
-    const updateFields = {
-      [`jobConfigs.${jobId}`]: newConfig,
-      updatedAt: new Date().toISOString()
-    };
-    if (jobTitle) {
-      updateFields[`jobConfigs.${jobTitle}`] = newConfig;
+    let program = await OfferProgramModel.findOne({ id: 'active_program' });
+    if (!program) {
+      program = new OfferProgramModel({ id: 'active_program' });
+    }
+    if (!program.jobConfigs) {
+      program.jobConfigs = {};
     }
 
-    const updated = await OfferProgramModel.findOneAndUpdate(
-      { id: 'active_program' },
-      { $set: updateFields },
-      { new: true, upsert: true }
-    ).lean();
+    const existing = program.jobConfigs[jobId] || (jobTitle ? program.jobConfigs[jobTitle] : null) || {};
 
-    res.json({ message: `Target for job ${jobTitle || jobId} updated successfully`, jobConfig: updated?.jobConfigs?.[jobId] || newConfig });
+    const updatedConfig = {
+      ...existing,
+      ...(bankName ? { bankName } : {}),
+      ...(jobTitle ? { jobTitle } : {}),
+      ...(teamTarget !== undefined ? { teamTarget } : {}),
+      ...(individualSlabs !== undefined ? { individualSlabs } : {}),
+      enabled: enabled !== undefined ? Boolean(enabled) : (existing.enabled !== undefined ? existing.enabled : true)
+    };
+
+    program.jobConfigs[jobId] = updatedConfig;
+    if (jobTitle) {
+      program.jobConfigs[jobTitle] = updatedConfig;
+    }
+
+    program.markModified('jobConfigs');
+    program.updatedAt = new Date().toISOString();
+    await program.save();
+
+    res.json({
+      message: `Target for job ${jobTitle || jobId} updated successfully`,
+      jobConfig: updatedConfig
+    });
   } catch (err) {
     console.error('Error updating job target:', err);
     res.status(500).json({ error: 'Failed to update job target.' });
@@ -755,9 +816,12 @@ router.get('/', async (req, res) => {
       hrUser = await UserModel.findOne({ id: hrId }).lean();
     }
 
-    // Load all closed applications for progress tracking
+    // Load active program window for event date filtering
+    const activeProg = await OfferProgramModel.findOne({ id: 'active_program' }).lean();
+
+    // Load all closed applications for progress tracking within event window
     const allApps = await ApplicationModel.find({}).lean();
-    const closedApps = allApps.filter(a => isSelectedApp(a.status));
+    const closedApps = allApps.filter(a => isClosedInEvent(a, activeProg?.startDate, activeProg?.endDate));
 
     const hrCode = (hrUser?.referralCode || '').toLowerCase().trim();
     const hrClosedApps = hrCode ? closedApps.filter(a => (a.referredBy || '').toLowerCase().trim() === hrCode) : [];

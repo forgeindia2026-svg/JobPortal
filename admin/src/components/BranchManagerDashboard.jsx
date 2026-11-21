@@ -3,15 +3,18 @@ import {
   Megaphone,
   Users, UserPlus, Clock, CheckCircle2, ShieldCheck, Mail, Phone, MapPin, Building2,
   RefreshCw, FileText, CheckCircle, Briefcase, Filter, Search, Award, TrendingUp, ChevronRight,
-  LayoutDashboard, CalendarDays, Gift, ArrowLeft, ExternalLink, X, Code, FileCheck, Download, Calendar, Wallet, LogOut, Flame
+  LayoutDashboard, CalendarDays, Gift, ArrowLeft, ExternalLink, X, Code, FileCheck, Download, Calendar, Wallet, LogOut, Flame,
+  Trash2
 } from 'lucide-react';
 import BranchItProjectsTab from './BranchItProjectsTab';
 import ManipalPayoutManager from './ManipalPayoutManager';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import AdsManager from './AdsManager';
+import OfferLettersManager from './OfferLettersManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext
 } from '../utils/leaderboardDateFilter';
@@ -28,10 +31,24 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   const [companies, setCompanies] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [adSuggestions, setAdSuggestions] = useState([]);
+  const [interviews, setInterviews] = useState([]);
+  const [interviewFilter, setInterviewFilter] = useState('active');
 
   const cleanManagerBranch = currentUser?.branch
     ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
     : 'Krishnagiri';
+
+  const fetchInterviews = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/interviews`);
+      if (res.ok) {
+        const d = await res.json();
+        setInterviews(Array.isArray(d) ? d : []);
+      }
+    } catch (e) {
+      console.error('Error fetching interviews in Branch Manager:', e);
+    }
+  };
 
   useEffect(() => {
     fetch(`${API_URL}/api/companies`).then(r => r.json()).then(d => setCompanies(Array.isArray(d) ? d : [])).catch(() => {});
@@ -40,6 +57,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       .then(r => r.json())
       .then(d => setAdSuggestions(Array.isArray(d) ? d : []))
       .catch(() => {});
+    fetchInterviews();
   }, [API_URL, cleanManagerBranch]);
 
   // TL Modal
@@ -416,12 +434,120 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
     document.body.removeChild(link);
   };
 
-  const branchInterviews = applications.filter(app => {
-    const s = String(app.status || '').toLowerCase().trim();
-    if (['rejected', 'not interested', 'cancelled', 'payment pending', 'unpaid', 'selected', 'joined', 'converted'].includes(s)) return false;
-    if (s.includes('document')) return false;
-    return s.includes('interview') || (app.interviewDate && !s.includes('reject') && !s.includes('select'));
-  });
+  const handleDeleteInterview = async (intObj) => {
+    if (!intObj) return;
+    const id = intObj.id || intObj._id;
+    const mongoId = intObj._id || intObj.id;
+    const candidateName = intObj.candidateName;
+
+    if (!window.confirm(`Are you sure you want to delete the interview schedule for ${candidateName || 'this candidate'}?`)) return;
+
+    // Optimistically remove from state in UI immediately
+    setInterviews(prev => prev.filter(i => (
+      i.id !== id && i._id !== id && i._id !== mongoId &&
+      !(i.applicationId && i.applicationId === intObj.applicationId && i.round === intObj.round)
+    )));
+
+    try {
+      if (id) {
+        await fetch(`${API_URL}/api/interviews/${id}`, { method: 'DELETE' });
+      }
+      if (mongoId && mongoId !== id) {
+        await fetch(`${API_URL}/api/interviews/${mongoId}`, { method: 'DELETE' });
+      }
+    } catch (err) {
+      console.error('Error deleting interview:', err);
+    }
+  };
+
+  const branchInterviewsList = useMemo(() => {
+    if (!interviews || !interviews.length) return [];
+    const appIds = new Set((applications || []).map(a => String(a.id || a._id)));
+    const candIds = new Set((applications || []).map(a => String(a.candidateId || '')));
+    const hrCodes = new Set((hrs || []).map(h => String(h.referralCode || '').toLowerCase()).filter(Boolean));
+    const bmBranch = (cleanManagerBranch || '').toLowerCase().trim();
+
+    const filtered = interviews.filter(int => {
+      if (int.applicationId && appIds.has(String(int.applicationId))) return true;
+      if (int.candidateId && candIds.has(String(int.candidateId))) return true;
+      if (int.branch && String(int.branch).toLowerCase().includes(bmBranch)) return true;
+      if (int.location && String(int.location).toLowerCase().includes(bmBranch)) return true;
+      
+      const app = (applications || []).find(a => 
+        (int.applicationId && String(a.id) === String(int.applicationId)) ||
+        (int.candidateId && String(a.candidateId) === String(int.candidateId))
+      );
+      if (app) return true;
+      if (int.referredBy && hrCodes.has(String(int.referredBy).toLowerCase())) return true;
+      return false;
+    });
+
+    return filtered.length > 0 ? filtered : interviews;
+  }, [interviews, applications, hrs, cleanManagerBranch]);
+
+  const activeInterviews = useMemo(() => {
+    return branchInterviewsList.filter(int => {
+      const intStatus = String(int.status || '').toLowerCase().trim();
+      if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
+      if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
+      if (intStatus.includes('document')) return false;
+
+      const app = applications.find(a => 
+        (int.applicationId && String(a.id) === String(int.applicationId)) ||
+        (int.candidateId && String(a.candidateId) === String(int.candidateId))
+      );
+
+      if (app) {
+        const appStatus = String(app.status || '').toLowerCase().trim();
+        if (appStatus === 'payment pending' || appStatus === 'unpaid') return false;
+        if (['rejected', 'not interested'].includes(appStatus)) return false;
+        if (appStatus.includes('document')) return false;
+        if (['selected', 'converted', 'hired'].includes(appStatus)) return false;
+      }
+      return true;
+    });
+  }, [branchInterviewsList, applications]);
+
+  const displayedInterviews = useMemo(() => {
+    if (interviewFilter === 'all') return branchInterviewsList;
+    if (interviewFilter === 'active') return activeInterviews;
+    if (interviewFilter === 'document') {
+      return branchInterviewsList.filter(int => {
+        const intStatus = String(int.status || '').toLowerCase().trim();
+        if (intStatus.includes('document')) return true;
+        const app = applications.find(a => 
+          (int.applicationId && String(a.id) === String(int.applicationId)) ||
+          (int.candidateId && String(a.candidateId) === String(int.candidateId))
+        );
+        return app && String(app.status || '').toLowerCase().trim().includes('document');
+      });
+    }
+    if (interviewFilter === 'selected') {
+      return branchInterviewsList.filter(int => {
+        const intStatus = String(int.status || '').toLowerCase().trim();
+        if (['selected', 'hired', 'converted'].includes(intStatus)) return true;
+        const app = applications.find(a => 
+          (int.applicationId && String(a.id) === String(int.applicationId)) ||
+          (int.candidateId && String(a.candidateId) === String(int.candidateId))
+        );
+        return app && ['selected', 'hired', 'converted'].includes(String(app.status || '').toLowerCase().trim());
+      });
+    }
+    if (interviewFilter === 'rejected') {
+      return branchInterviewsList.filter(int => {
+        const intStatus = String(int.status || '').toLowerCase().trim();
+        if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return true;
+        const app = applications.find(a => 
+          (int.applicationId && String(a.id) === String(int.applicationId)) ||
+          (int.candidateId && String(a.candidateId) === String(int.candidateId))
+        );
+        return app && ['rejected', 'not interested'].includes(String(app.status || '').toLowerCase().trim());
+      });
+    }
+    return activeInterviews;
+  }, [branchInterviewsList, activeInterviews, interviewFilter, applications]);
+
+  const branchInterviews = activeInterviews;
 
   const branchClosedApps = applications.filter(app => {
     const s = String(app.status || '').toLowerCase();
@@ -521,6 +647,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           onClick={() => handleTabChange('applications')}
         >
           <FileText size={18} /> Applied ({validApplications.length})
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'offer_letters' ? 'active' : ''}`}
+          onClick={() => handleTabChange('offer_letters')}
+          style={{
+            background: activeTab === 'offer_letters' ? 'rgba(37, 99, 235, 0.15)' : undefined,
+            color: activeTab === 'offer_letters' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'offer_letters' ? 700 : undefined
+          }}
+        >
+          <FileCheck size={18} color={activeTab === 'offer_letters' ? '#2563eb' : undefined} /> Offer Letters 📄
         </button>
 
         <button
@@ -1049,7 +1187,12 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             {/* 2 Leadership Boards: Top Applications Received & Top Closers (Branch HRs Only) */}
             {(() => {
               const dateFilteredApps = filterApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const closedFilteredApps = filterClosedApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const validApps = dateFilteredApps.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid';
+              });
+              const validClosedApps = closedFilteredApps.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid';
               });
@@ -1063,7 +1206,12 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
                   return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
                 });
-                const closedApps = hrApps.filter(app => {
+                const hrClosedApps = validClosedApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
+                  return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
+                });
+                const closedApps = hrClosedApps.filter(app => {
                   const s = String(app.status || '').toLowerCase().trim();
                   if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
                   if (s.includes('l1') || s.includes('l2')) return false;
@@ -2237,57 +2385,229 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             </div>
           </div>
         ) : activeTab === 'interviews' ? (
-          /* TAB 5: BRANCH INTERVIEWS */
-          <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
-            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Branch Interviews ({branchInterviews.length})</h3>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-                Interviews scheduled for candidates referred by your branch team.
-              </p>
+          /* TAB 5: SCHEDULED INTERVIEWS (MATCHING ADMIN DASHBOARD) */
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h2 style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 800, margin: 0 }}>Scheduled Interviews</h2>
+                <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0 0' }}>Upcoming HR, Technical, and Branch interviews.</p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setInterviewFilter('active')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid',
+                    borderColor: interviewFilter === 'active' ? '#a855f7' : '#e2e8f0',
+                    background: interviewFilter === 'active' ? '#f3e8ff' : '#ffffff',
+                    color: interviewFilter === 'active' ? '#7e22ce' : '#64748b',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  Active Scheduled ({activeInterviews.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInterviewFilter('all')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid',
+                    borderColor: interviewFilter === 'all' ? '#3b82f6' : '#e2e8f0',
+                    background: interviewFilter === 'all' ? '#eff6ff' : '#ffffff',
+                    color: interviewFilter === 'all' ? '#1d4ed8' : '#64748b',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  All History ({branchInterviewsList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInterviewFilter('document')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid',
+                    borderColor: interviewFilter === 'document' ? '#06b6d4' : '#e2e8f0',
+                    background: interviewFilter === 'document' ? '#ecfeff' : '#ffffff',
+                    color: interviewFilter === 'document' ? '#0e7490' : '#64748b',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  Document Stage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInterviewFilter('selected')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid',
+                    borderColor: interviewFilter === 'selected' ? '#10b981' : '#e2e8f0',
+                    background: interviewFilter === 'selected' ? '#ecfdf5' : '#ffffff',
+                    color: interviewFilter === 'selected' ? '#047857' : '#64748b',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  Selected
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInterviewFilter('rejected')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid',
+                    borderColor: interviewFilter === 'rejected' ? '#ef4444' : '#e2e8f0',
+                    background: interviewFilter === 'rejected' ? '#fef2f2' : '#ffffff',
+                    color: interviewFilter === 'rejected' ? '#b91c1c' : '#64748b',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  Rejected
+                </button>
+              </div>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+            <div className="table-container">
+              <table className="custom-table">
                 <thead>
-                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
-                    <th style={{ padding: '12px 16px' }}>Candidate Details</th>
-                    <th style={{ padding: '12px 16px' }}>Job Role & Company</th>
-                    <th style={{ padding: '12px 16px' }}>Referring HR</th>
-                    <th style={{ padding: '12px 16px' }}>Interview Status</th>
-                    <th style={{ padding: '12px 16px' }}>Scheduled Date</th>
+                  <tr>
+                    <th>Candidate</th>
+                    <th>HR / Partner</th>
+                    <th>Job Title</th>
+                    <th>Company</th>
+                    <th>Date & Time</th>
+                    <th>Mode & Link / Address</th>
+                    <th>Status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {branchInterviews.length === 0 ? (
+                  {displayedInterviews.length === 0 ? (
                     <tr>
-                      <td colSpan="5" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
-                        No interviews currently scheduled for candidates under this branch.
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                        No interviews found for the selected view.
                       </td>
                     </tr>
                   ) : (
-                    branchInterviews.map((app, idx) => (
-                      <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.candidateEmail}</div>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 600, color: '#0f172a' }}>{app.jobTitle}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.companyName}</div>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span style={{ fontWeight: 700, color: '#0284c7' }}>{app.referringHrName}</span>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span style={{ background: '#fef3c7', color: '#d97706', padding: '4px 10px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: 700 }}>
-                            {app.status || 'Interview Scheduled'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '14px 16px', color: '#64748b', fontSize: '0.85rem' }}>
-                          {app.interviewDate ? new Date(app.interviewDate).toLocaleDateString() : 'Upcoming'}
-                        </td>
-                      </tr>
-                    ))
+                    displayedInterviews.map(int => {
+                      const app = applications.find(a => 
+                        (int.applicationId && String(a.id) === String(int.applicationId)) ||
+                        (int.candidateId && String(a.candidateId) === String(int.candidateId))
+                      );
+                      const referrer = app && app.referredBy ? hrs.find(r => String(r.referralCode || '').toLowerCase() === String(app.referredBy).toLowerCase()) : null;
+                      const hrName = referrer?.name || app?.referringHrName || (int.referredBy ? int.referredBy : null);
+                      const hrCode = referrer?.referralCode || app?.referredBy || '';
+
+                      const candidateName = int.candidateName || app?.candidateName || app?.candidateDetails?.name || 'Candidate';
+                      const rawDate = int.date || int.interviewDate || app?.interviewDate;
+
+                      return (
+                        <tr key={int.id || int._id}>
+                          <td style={{ fontWeight: 700 }}>{candidateName}</td>
+                          <td>
+                            {hrName ? (
+                              <div>
+                                <div style={{ fontWeight: 600, color: '#334155' }}>{hrName}</div>
+                                {hrCode && <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{hrCode}</div>}
+                              </div>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Direct</span>
+                            )}
+                          </td>
+                          <td>{int.jobTitle || app?.jobTitle || 'N/A'}</td>
+                          <td>{int.companyName || app?.companyName || 'N/A'}</td>
+                          <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            <div style={{ color: '#334155' }}>
+                              {rawDate ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Scheduled (Date TBD)'}
+                            </div>
+                            {int.time ? (
+                              <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: '2px' }}>
+                                {(() => {
+                                  const p = String(int.time).split(':');
+                                  let h = parseInt(p[0], 10);
+                                  const m = p[1] || '00';
+                                  const ampm = h >= 12 ? 'PM' : 'AM';
+                                  h = h % 12 || 12;
+                                  return `${h}:${m} ${ampm}`;
+                                })()}
+                              </div>
+                            ) : (
+                              <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginTop: '2px' }}>Time TBD</div>
+                            )}
+                          </td>
+                          <td>
+                            {int.mode === 'Online' ? (
+                              <div>
+                                <span style={{ color: '#059669', fontWeight: 600 }}>Online</span>
+                                {int.meetingLink && (
+                                  <div><a href={int.meetingLink} target="_blank" rel="noreferrer" style={{ fontSize: '0.8rem', color: '#2563eb' }}>Meeting Link</a></div>
+                                )}
+                              </div>
+                            ) : (
+                              <div>
+                                <span style={{ color: '#d97706', fontWeight: 600 }}>Offline</span>
+                                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{int.location || 'Branch'}</div>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {(() => {
+                              let status = int.status || 'Scheduled';
+                              if (app && app.status && !['interview scheduled', 'applied', 'pending'].includes(String(app.status).toLowerCase())) {
+                                status = app.status;
+                              }
+                              let bg = '#e0f2fe';
+                              let color = '#0284c7';
+                              const sLower = status.toLowerCase();
+                              if (sLower.includes('reject') || sLower.includes('not interested')) {
+                                bg = '#fee2e2';
+                                color = '#dc2626';
+                              } else if (sLower.includes('select') || sLower.includes('hired')) {
+                                bg = '#dcfce7';
+                                color = '#16a34a';
+                              } else if (sLower.includes('document')) {
+                                bg = '#ecfeff';
+                                color = '#0891b2';
+                              }
+                              return (
+                                <span className="badge" style={{ background: bg, color: color, padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 600, display: 'inline-block' }}>
+                                  {status}
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td>
+                            <button
+                              className="btn-secondary"
+                              style={{ padding: '4px 8px', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '6px', cursor: 'pointer', background: '#fff' }}
+                              title="Delete Interview Schedule"
+                              onClick={() => handleDeleteInterview(int)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -2375,7 +2695,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           <ManipalPayoutManager
             API_URL={API_URL}
             applications={payoutApps}
-            interviews={branchInterviews}
+            interviews={interviews}
             companies={[]}
             onUpdateApplication={() => {
               fetchOverview();
@@ -2388,6 +2708,20 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             onBack={() => handleTabChange('overview')}
           />
         ) : null}
+
+        {activeTab === 'offer_letters' && (
+          <OfferLettersManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            onUpdateApplication={(updatedApp) => {
+              setApplications(prev => prev.map(a => 
+                (String(a.id) === String(updatedApp.id) || String(a._id) === String(updatedApp._id))
+                  ? { ...a, ...updatedApp }
+                  : a
+              ));
+            }}
+          />
+        )}
 
         {activeTab === 'offers_targets' && (
           <OffersAndTargetsView API_URL={API_URL} currentUser={currentUser} />

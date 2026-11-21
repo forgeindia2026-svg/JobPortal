@@ -31,11 +31,18 @@ export function isApplicationClosed(app) {
 /**
  * Compute Branch Leaderboard Stats (Sourced & Closed) grouped by Branch
  */
-export function computeBranchLeaderboardStats(hrs = [], applications = [], branchManagers = []) {
+export function computeBranchLeaderboardStats(hrs = [], applications = [], branchManagers = [], closedApplications = null) {
   const validApps = (applications || []).filter(a => {
     const s = String(a.status || '').toLowerCase().trim();
     return s !== 'payment pending' && s !== 'unpaid';
   });
+
+  const validClosedApps = closedApplications
+    ? (closedApplications || []).filter(a => {
+        const s = String(a.status || '').toLowerCase().trim();
+        return s !== 'payment pending' && s !== 'unpaid';
+      })
+    : validApps;
 
   const normalizeToRealBranch = (str) => {
     const s = String(str || '').toLowerCase().trim();
@@ -93,7 +100,22 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
     const branchName = normalizeToRealBranch(b);
     branchMap[branchName].totalSourced += 1;
     branchMap[branchName].applications.push(app);
+  });
+
+  validClosedApps.forEach(app => {
     if (isApplicationClosed(app)) {
+      const ref = String(app.referredBy || '').toLowerCase().trim();
+      const candidateLoc = String(app.candidateLocation || app.candidateDetails?.location || '').trim();
+      let b = hrBranchMap[ref];
+
+      if (!b && candidateLoc) {
+        const loc = candidateLoc.toLowerCase();
+        if (loc.includes('bengaluru') || loc.includes('bangalore')) {
+          b = 'Bengaluru';
+        }
+      }
+
+      const branchName = normalizeToRealBranch(b);
       branchMap[branchName].totalClosed += 1;
     }
   });
@@ -112,11 +134,22 @@ export const LEADERBOARD_DATE_FILTERS = [
 ];
 
 /**
- * Extract a valid JavaScript Date from an application object
+ * Extract a valid JavaScript Date from an application object (for sourcing/received)
  */
 export function getApplicationDate(app) {
   if (!app) return null;
   const raw = app.appliedAt || app.createdAt || app.date || app.updatedAt;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Extract a valid JavaScript Date representing when an application was closed / selected
+ */
+export function getApplicationClosedDate(app) {
+  if (!app) return null;
+  const raw = app.selectedAt || app.closedAt || app.joinedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
   if (!raw) return null;
   const d = new Date(raw);
   return isNaN(d.getTime()) ? null : d;
@@ -155,6 +188,62 @@ export function filterApplicationsByDate(applications = [], filterId = 'overall'
 
   return applications.filter(app => {
     const appDate = getApplicationDate(app);
+    if (!appDate) return filterId === 'overall';
+
+    switch (filterId) {
+      case 'today':
+        return appDate >= startOfToday && appDate <= endOfToday;
+
+      case 'yesterday':
+        return appDate >= startOfYesterday && appDate <= endOfYesterday;
+
+      case 'last_7_days':
+        return appDate >= startOf7Days && appDate <= endOfToday;
+
+      case 'this_month':
+        return appDate >= startOfThisMonth && appDate <= endOfThisMonth;
+
+      case 'last_month':
+        return appDate >= startOfLastMonth && appDate <= endOfLastMonth;
+
+      case 'month_wise': {
+        if (!selectedMonthYear) return true;
+        const [targetYear, targetMonth] = selectedMonthYear.split('-').map(Number);
+        if (!targetYear || !targetMonth) return true;
+        return appDate.getFullYear() === targetYear && (appDate.getMonth() + 1) === targetMonth;
+      }
+
+      default:
+        return true;
+    }
+  });
+}
+
+/**
+ * Filter an array of applications specifically for Top Closers based on when status was updated to Selected/Closed
+ */
+export function filterClosedApplicationsByDate(applications = [], filterId = 'overall', selectedMonthYear = '') {
+  if (!Array.isArray(applications) || applications.length === 0) return [];
+  if (!filterId || filterId === 'overall') return applications;
+
+  const now = new Date();
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+  const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+  const endOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+
+  const startOf7Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+
+  const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const endOfThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+
+  const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+  const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+
+  return applications.filter(app => {
+    const appDate = getApplicationClosedDate(app);
     if (!appDate) return filterId === 'overall';
 
     switch (filterId) {

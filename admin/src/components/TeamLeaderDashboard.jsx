@@ -8,6 +8,7 @@ import OffersAndTargetsView from './OffersAndTargetsView';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext
 } from '../utils/leaderboardDateFilter';
@@ -469,7 +470,12 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
             {/* 2 Leadership Boards: Top Applications Received & Top Closers (Team HRs Only) */}
             {(() => {
               const dateFilteredApps = filterApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const closedFilteredApps = filterClosedApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const validApps = dateFilteredApps.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid';
+              });
+              const validClosedApps = closedFilteredApps.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid';
               });
@@ -483,7 +489,12 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
                   return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
                 });
-                const closedApps = hrApps.filter(app => {
+                const hrClosedApps = validClosedApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
+                  return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
+                });
+                const closedApps = hrClosedApps.filter(app => {
                   const s = String(app.status || '').toLowerCase().trim();
                   if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
                   if (s.includes('l1') || s.includes('l2')) return false;

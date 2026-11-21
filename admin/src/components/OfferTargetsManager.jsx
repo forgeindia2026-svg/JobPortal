@@ -115,6 +115,7 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
   const [bankProcessTargets, setBankProcessTargets] = useState({});
   const [allJobCards, setAllJobCards] = useState([]);
   const [savingJobId, setSavingJobId] = useState(null);
+  const [togglingJobId, setTogglingJobId] = useState(null);
 
   // Load Data from API
   const loadData = async () => {
@@ -152,6 +153,49 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
     }
   };
 
+  // Immediate 1-Click Auto-Save Visibility Toggle directly to Database
+  const handleToggleJobVisibility = async (card) => {
+    const isCurrentlyLive = card.enabled !== false;
+    const newEnabled = !isCurrentlyLive;
+
+    try {
+      setTogglingJobId(card.jobId);
+      setErrorMsg('');
+      setSuccessMsg('');
+
+      // 1. Optimistic instant UI update
+      setAllJobCards(prev => prev.map(c => c.jobId === card.jobId ? { ...c, enabled: newEnabled } : c));
+
+      // 2. Immediate persistent save to MongoDB
+      const res = await fetch(`${API_URL}/api/offer-targets/job-target`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jobId: card.jobId,
+          jobTitle: card.jobTitle,
+          bankName: card.bankName,
+          enabled: newEnabled
+        })
+      });
+
+      if (res.ok) {
+        const statusLabel = newEnabled ? 'VISIBLE on HR Portal ✅' : 'HIDDEN from HR Portal ❌';
+        setSuccessMsg(`Saved to Database! ${card.bankName} (${card.jobTitle}) is now ${statusLabel}.`);
+        setTimeout(() => setSuccessMsg(''), 4000);
+      } else {
+        // Revert on failure
+        setAllJobCards(prev => prev.map(c => c.jobId === card.jobId ? { ...c, enabled: isCurrentlyLive } : c));
+        setErrorMsg(`Failed to update visibility for ${card.jobTitle}.`);
+      }
+    } catch (err) {
+      console.error('Error toggling job visibility:', err);
+      setAllJobCards(prev => prev.map(c => c.jobId === card.jobId ? { ...c, enabled: isCurrentlyLive } : c));
+      setErrorMsg('Network error while saving visibility status.');
+    } finally {
+      setTogglingJobId(null);
+    }
+  };
+
   const handleUpdateJobField = (jobId, field, val) => {
     setAllJobCards(prev => prev.map(c => {
       if (c.jobId !== jobId) return c;
@@ -160,10 +204,16 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       }
       if (field.startsWith('teamTarget.')) {
         const sub = field.replace('teamTarget.', '');
+        const currentTeam = c.teamTarget || {
+          targetCount: 20,
+          rewardAmount: 30000,
+          rewardTitle: '₹30,000 Team Cash Reward',
+          description: `Complete 20 candidates in ${c.bankName} to win ₹30,000 Team Cash Bonus!`
+        };
         return {
           ...c,
           teamTarget: {
-            ...c.teamTarget,
+            ...currentTeam,
             [sub]: val
           }
         };
@@ -172,7 +222,15 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
         const parts = field.split('.');
         const sIdx = Number(parts[1]);
         const sField = parts[2];
-        const newSlabs = [...(c.individualSlabs || [])];
+        const defaultSlabs = [
+          { count: 5, rewardAmount: 5000, rewardTitle: 'Milestone 1', description: '' },
+          { count: 10, rewardAmount: 10000, rewardTitle: 'Milestone 2', description: '' },
+          { count: 15, rewardAmount: 15000, rewardTitle: 'Milestone 3', description: '' },
+          { count: 20, rewardAmount: 25000, rewardTitle: 'Milestone 4', description: '' }
+        ];
+        const newSlabs = (c.individualSlabs && c.individualSlabs.length === 4)
+          ? [...c.individualSlabs]
+          : defaultSlabs.map((s, idx) => ({ ...s, ...(c.individualSlabs?.[idx] || {}) }));
         if (newSlabs[sIdx]) {
           newSlabs[sIdx] = { ...newSlabs[sIdx], [sField]: val };
         }
@@ -188,19 +246,37 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
       setErrorMsg('');
       setSuccessMsg('');
 
-      const cleanTeamTarget = {
-        targetCount: Number(card.teamTarget?.targetCount) || 20,
-        rewardAmount: Number(card.teamTarget?.rewardAmount) || 30000,
-        rewardTitle: card.teamTarget?.rewardTitle || '₹30,000 Team Cash Reward',
-        description: card.teamTarget?.description || ''
+      const team = card.teamTarget || {
+        targetCount: 20,
+        rewardAmount: 30000,
+        rewardTitle: '₹30,000 Team Cash Reward',
+        description: `Complete 20 candidates in ${card.bankName} to win ₹30,000 Team Cash Bonus!`
       };
 
-      const cleanSlabs = (card.individualSlabs || []).map((s, idx) => ({
+      const cleanTeamTarget = {
+        targetCount: Number(team.targetCount) || 20,
+        rewardAmount: Number(team.rewardAmount) || 30000,
+        rewardTitle: team.rewardTitle || '₹30,000 Team Cash Reward',
+        description: team.description || ''
+      };
+
+      const slabs = (card.individualSlabs && card.individualSlabs.length === 4)
+        ? card.individualSlabs
+        : [
+            { count: 5, rewardAmount: 5000, rewardTitle: 'Milestone 1', description: '' },
+            { count: 10, rewardAmount: 10000, rewardTitle: 'Milestone 2', description: '' },
+            { count: 15, rewardAmount: 15000, rewardTitle: 'Milestone 3', description: '' },
+            { count: 20, rewardAmount: 25000, rewardTitle: 'Milestone 4', description: '' }
+          ];
+
+      const cleanSlabs = slabs.map((s, idx) => ({
         count: Number(s.count) || ((idx + 1) * 5),
         rewardAmount: Number(s.rewardAmount) || ((idx + 1) * 5000),
         rewardTitle: s.rewardTitle || `Milestone ${idx + 1}`,
         description: s.description || ''
       }));
+
+      const isEnabled = card.enabled === false ? false : true;
 
       const res = await fetch(`${API_URL}/api/offer-targets/job-target`, {
         method: 'PUT',
@@ -209,14 +285,14 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
           jobId: card.jobId,
           jobTitle: card.jobTitle,
           bankName: card.bankName,
-          enabled: card.enabled !== false,
+          enabled: isEnabled,
           teamTarget: cleanTeamTarget,
           individualSlabs: cleanSlabs
         })
       });
 
       if (res.ok) {
-        setSuccessMsg(`✅ Target for ${card.bankName} (${card.jobTitle}) saved successfully! Live portal updated.`);
+        setSuccessMsg(`✅ Target for ${card.bankName} (${card.jobTitle}) saved in database successfully! Live portal & HR updated.`);
         await loadData();
         setTimeout(() => setSuccessMsg(''), 5000);
       } else {
@@ -956,11 +1032,13 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
                             </h3>
                           </div>
 
-                          {/* Visibility Toggle Button */}
+                          {/* Visibility Toggle Button (Auto-saves immediately to MongoDB on click) */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                             <button
                               type="button"
-                              onClick={() => handleUpdateJobField(card.jobId, 'enabled', !isLive)}
+                              onClick={() => handleToggleJobVisibility(card)}
+                              disabled={togglingJobId === card.jobId}
+                              title="Click to toggle and instantly save visibility to database"
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -972,10 +1050,14 @@ export default function OfferTargetsManager({ API_URL, currentUser }) {
                                 color: isLive ? '#15803d' : '#b91c1c',
                                 fontWeight: 800,
                                 fontSize: '0.82rem',
-                                cursor: 'pointer'
+                                cursor: 'pointer',
+                                boxShadow: isLive ? '0 2px 6px rgba(21, 128, 61, 0.15)' : '0 2px 6px rgba(185, 28, 28, 0.15)',
+                                opacity: togglingJobId === card.jobId ? 0.6 : 1
                               }}
                             >
-                              {isLive ? (
+                              {togglingJobId === card.jobId ? (
+                                <span>Saving...</span>
+                              ) : isLive ? (
                                 <>
                                   <CheckCircle2 size={16} />
                                   <span>Visible on HR Portal</span>

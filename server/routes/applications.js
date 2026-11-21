@@ -15,7 +15,7 @@ async function getCachedMeta() {
     return metaCache.data;
   }
   const [users, jobs, companies, itProcesses] = await Promise.all([
-    UserModel.find({}, 'id name referralCode role').lean(),
+    UserModel.find({}, 'id name referralCode role parentHrId').lean(),
     JobModel.find({}).lean(),
     CompanyModel.find({}).lean(),
     ItTrainingProcessModel.find({}).lean().catch(() => []),
@@ -85,10 +85,16 @@ router.get('/', async (req, res) => {
       }
     }
 
-    const { hrUsersMap, jobsMap, companiesMap, itProcessesMap } = meta;
+    const { users, hrUsersMap, jobsMap, companiesMap, itProcessesMap } = meta;
+    const usersById = new Map((users || []).map(u => [String(u.id || u._id), u]));
 
     const populated = apps.map(app => {
       const refUser = hrUsersMap[String(app.referredBy || '').toLowerCase()];
+      const isAgent = Boolean(refUser && refUser.role === 'agent');
+      const parentHr = isAgent && refUser.parentHrId ? usersById.get(String(refUser.parentHrId)) : null;
+      const refHrName = isAgent
+        ? (parentHr ? parentHr.name : (app.referringHrName || 'Unknown HR'))
+        : (refUser ? refUser.name : (app.referredBy || 'Direct'));
       const candidate = candidatesMap.get(app.candidateId) || app.candidateDetails || {};
       let job = jobsMap.get(app.jobId);
       if (!job) {
@@ -156,10 +162,10 @@ router.get('/', async (req, res) => {
         companyId: company?.id || job?.companyId || app.companyId || null,
         categoryId: job?.categoryId || company?.categoryId || null,
         paymentAmount: Number(computedPaymentAmount),
-        hrName: refUser ? refUser.name : (app.referredBy || 'Direct'),
-        referringHrName: refUser ? refUser.name : (app.referredBy || 'Direct'),
-        partnerName: (refUser && refUser.role === 'agent') ? refUser.name : null,
-        isPartnerReferral: Boolean(refUser && refUser.role === 'agent')
+        hrName: refHrName,
+        referringHrName: refHrName,
+        partnerName: isAgent ? refUser.name : null,
+        isPartnerReferral: isAgent
       };
     });
 
@@ -363,6 +369,8 @@ router.post('/', async (req, res) => {
       categoryId: job.categoryId,
       candidateDetails: cDet,
       status: status || 'Applied',
+      statusUpdatedAt: new Date().toISOString(),
+      ...(status && (String(status).toLowerCase().includes('select') || String(status).toLowerCase().includes('closed') || String(status).toLowerCase().includes('join') || String(status).toLowerCase().includes('hired') || String(status).toLowerCase().includes('convert')) ? { selectedAt: new Date().toISOString(), closedAt: new Date().toISOString() } : {}),
       appliedAt: appliedAt || new Date().toISOString(),
       adminNotes: adminNotes || (coverNotes ? `Candidate Notes: ${coverNotes}` : (isAdminManual ? 'Manually added by Admin' : '')),
       referredBy: referredBy || null,
@@ -399,7 +407,15 @@ router.put('/:id/status', async (req, res) => {
     };
 
     const updateObj = { updatedAt: new Date().toISOString() };
-    if (status) updateObj.status = status;
+    if (status) {
+      updateObj.status = status;
+      updateObj.statusUpdatedAt = new Date().toISOString();
+      const sLower = String(status).toLowerCase().trim();
+      if (sLower.includes('select') || sLower.includes('closed') || sLower.includes('join') || sLower.includes('hired') || sLower.includes('convert') || sLower.includes('enroll')) {
+        updateObj.selectedAt = new Date().toISOString();
+        updateObj.closedAt = new Date().toISOString();
+      }
+    }
     if (adminNotes !== undefined) updateObj.adminNotes = adminNotes;
     if (referredBy !== undefined) updateObj.referredBy = referredBy || null;
     if (paymentId) {

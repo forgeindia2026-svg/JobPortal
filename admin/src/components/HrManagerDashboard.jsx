@@ -9,6 +9,7 @@ import OffersAndTargetsView from './OffersAndTargetsView';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats
@@ -1060,7 +1061,12 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                 {/* 3 Leadership Boards: Top Applications Received, Top Closers, and Branch Top Applications Received */}
                 {(() => {
                   const filteredByDate = filterApplicationsByDate(applications || [], leaderboardDateFilter, leaderboardCustomMonth);
+                  const closedFilteredByDate = filterClosedApplicationsByDate(applications || [], leaderboardDateFilter, leaderboardCustomMonth);
                   const validApps = filteredByDate.filter(app => {
+                    const s = String(app.status || '').toLowerCase().trim();
+                    return s !== 'payment pending' && s !== 'unpaid';
+                  });
+                  const validClosedApps = closedFilteredByDate.filter(app => {
                     const s = String(app.status || '').toLowerCase().trim();
                     return s !== 'payment pending' && s !== 'unpaid';
                   });
@@ -1074,7 +1080,12 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                       const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
                       return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
                     });
-                    const closedApps = hrApps.filter(app => {
+                    const hrClosedApps = validClosedApps.filter(app => {
+                      const ref = String(app.referredBy || '').toLowerCase().trim();
+                      const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
+                      return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
+                    });
+                    const closedApps = hrClosedApps.filter(app => {
                       const s = String(app.status || '').toLowerCase().trim();
                       if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
                       if (s.includes('l1') || s.includes('l2')) return false;
@@ -1089,7 +1100,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                   });
                   const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
                   const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
-                  const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, branches);
+                  const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, branches, closedFilteredByDate);
                   const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
                   const monthOptions = getRecentMonthOptions(12);
 

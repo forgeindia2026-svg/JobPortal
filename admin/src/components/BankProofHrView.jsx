@@ -17,6 +17,15 @@ export default function BankProofHrView({ API_URL, currentUser }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
+  // Mobile detection
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   // Form State
   const [formData, setFormData] = useState({
     candidateName: '',
@@ -151,14 +160,14 @@ export default function BankProofHrView({ API_URL, currentUser }) {
   });
 
   return (
-    <div style={{ padding: '1rem', maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ padding: isMobile ? '0.75rem' : '1rem', maxWidth: '1400px', margin: '0 auto' }}>
       {/* Top Header Card */}
       <div style={{
         background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        borderRadius: '20px',
-        padding: '1.75rem',
+        borderRadius: isMobile ? '16px' : '20px',
+        padding: isMobile ? '1.2rem' : '1.75rem',
         color: '#ffffff',
-        marginBottom: '1.5rem',
+        marginBottom: '1.25rem',
         boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.3)',
         display: 'flex',
         justifyContent: 'space-between',
@@ -166,16 +175,16 @@ export default function BankProofHrView({ API_URL, currentUser }) {
         flexWrap: 'wrap',
         gap: '1rem'
       }}>
-        <div>
+        <div style={{ flex: 1, minWidth: '260px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
             <div style={{ background: 'rgba(2, 132, 199, 0.25)', padding: '8px', borderRadius: '12px', border: '1px solid rgba(2, 132, 199, 0.4)' }}>
-              <CreditCard size={26} color="#38bdf8" />
+              <CreditCard size={isMobile ? 22 : 26} color="#38bdf8" />
             </div>
-            <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 900, color: '#f8fafc' }}>
+            <h2 style={{ margin: 0, fontSize: isMobile ? '1.25rem' : '1.5rem', fontWeight: 900, color: '#f8fafc' }}>
               Candidate Bank Payment Proofs
             </h2>
           </div>
-          <p style={{ margin: 0, fontSize: '0.9rem', color: '#94a3b8', maxWidth: '750px', lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: isMobile ? '0.82rem' : '0.9rem', color: '#94a3b8', maxWidth: '750px', lineHeight: 1.5 }}>
             Did your candidate transfer fees (₹5,000, ₹6,000, etc.) directly to the company bank account? Submit their UTR Number, Payer Account Name & Screenshot here so Admin can verify and credit your placement!
           </p>
         </div>
@@ -186,16 +195,18 @@ export default function BankProofHrView({ API_URL, currentUser }) {
           style={{
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
             gap: '8px',
             background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
             color: '#ffffff',
             border: 'none',
-            padding: '12px 24px',
+            padding: isMobile ? '10px 18px' : '12px 24px',
             borderRadius: '12px',
-            fontSize: '0.95rem',
+            fontSize: isMobile ? '0.88rem' : '0.95rem',
             fontWeight: 800,
             cursor: 'pointer',
-            boxShadow: '0 6px 20px rgba(2, 132, 199, 0.4)'
+            boxShadow: '0 6px 20px rgba(2, 132, 199, 0.4)',
+            width: isMobile ? '100%' : 'auto'
           }}
         >
           <Plus size={18} />
@@ -203,27 +214,32 @@ export default function BankProofHrView({ API_URL, currentUser }) {
         </button>
       </div>
 
-      {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-        <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>Total Submitted</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#0f172a' }}>{stats.total}</div>
+      {/* KPI Cards (2x2 on Mobile, 4 columns on Desktop) */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(auto-fit, minmax(220px, 1fr))',
+        gap: isMobile ? '0.65rem' : '1rem',
+        marginBottom: '1.25rem'
+      }}>
+        <div style={{ background: '#ffffff', borderRadius: '14px', border: '1.5px solid #e2e8f0', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.82rem', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>Total Submitted</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.8rem', fontWeight: 900, color: '#0f172a' }}>{stats.total}</div>
         </div>
-        <div style={{ background: '#fffbeb', borderRadius: '16px', border: '1.5px solid #fde68a', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#d97706', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Clock size={16} /> Pending Verification
+        <div style={{ background: '#fffbeb', borderRadius: '14px', border: '1.5px solid #fde68a', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.82rem', fontWeight: 800, color: '#d97706', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <Clock size={isMobile ? 14 : 16} /> Pending
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#b45309' }}>{stats.pending}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.8rem', fontWeight: 900, color: '#b45309' }}>{stats.pending}</div>
         </div>
-        <div style={{ background: '#f0fdf4', borderRadius: '16px', border: '1.5px solid #bbf7d0', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#16a34a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <CheckCircle2 size={16} /> Approved / Verified
+        <div style={{ background: '#f0fdf4', borderRadius: '14px', border: '1.5px solid #bbf7d0', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.82rem', fontWeight: 800, color: '#16a34a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <CheckCircle2 size={isMobile ? 14 : 16} /> Verified
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#15803d' }}>{stats.approved}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.8rem', fontWeight: 900, color: '#15803d' }}>{stats.approved}</div>
         </div>
-        <div style={{ background: '#eff6ff', borderRadius: '16px', border: '1.5px solid #bfdbfe', padding: '1.25rem' }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#2563eb', marginBottom: '4px' }}>Total Approved Amount</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#1d4ed8' }}>₹{stats.approvedAmount.toLocaleString('en-IN')}</div>
+        <div style={{ background: '#eff6ff', borderRadius: '14px', border: '1.5px solid #bfdbfe', padding: isMobile ? '0.85rem' : '1.25rem' }}>
+          <div style={{ fontSize: isMobile ? '0.72rem' : '0.82rem', fontWeight: 800, color: '#2563eb', marginBottom: '4px' }}>Approved (₹)</div>
+          <div style={{ fontSize: isMobile ? '1.35rem' : '1.8rem', fontWeight: 900, color: '#1d4ed8' }}>₹{stats.approvedAmount.toLocaleString('en-IN')}</div>
         </div>
       </div>
 
@@ -234,20 +250,31 @@ export default function BankProofHrView({ API_URL, currentUser }) {
       )}
 
       {/* Filter & Search Bar */}
-      <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '1rem', marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div style={{
+        background: '#ffffff',
+        borderRadius: '16px',
+        border: '1.5px solid #e2e8f0',
+        padding: isMobile ? '0.85rem' : '1rem',
+        marginBottom: '1.25rem',
+        display: 'flex',
+        flexDirection: isMobile ? 'column' : 'row',
+        justifyContent: 'space-between',
+        alignItems: isMobile ? 'stretch' : 'center',
+        gap: '10px'
+      }}>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {['all', 'pending', 'approved', 'rejected'].map(st => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '5px 12px' : '6px 14px',
                 borderRadius: '20px',
                 border: statusFilter === st ? '2px solid #0284c7' : '1px solid #cbd5e1',
                 background: statusFilter === st ? '#0284c7' : '#ffffff',
                 color: statusFilter === st ? '#ffffff' : '#475569',
-                fontSize: '0.82rem',
+                fontSize: isMobile ? '0.78rem' : '0.82rem',
                 fontWeight: 800,
                 cursor: 'pointer',
                 textTransform: 'capitalize'
@@ -258,7 +285,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
           ))}
         </div>
 
-        <div style={{ minWidth: '280px', flex: 1, maxWidth: '400px' }}>
+        <div style={{ width: isMobile ? '100%' : 'auto', minWidth: isMobile ? '100%' : '280px', flex: 1, maxWidth: isMobile ? '100%' : '400px' }}>
           <input
             type="text"
             value={searchQuery}
@@ -276,7 +303,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
         </div>
       </div>
 
-      {/* Proofs Table */}
+      {/* Proofs List: Responsive Cards on Mobile, Table on Desktop */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
           <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 10px' }} />
@@ -288,7 +315,170 @@ export default function BankProofHrView({ API_URL, currentUser }) {
           <p style={{ fontWeight: 800, fontSize: '1rem', margin: '0 0 6px' }}>No payment proofs found</p>
           <p style={{ fontSize: '0.85rem', margin: 0 }}>Click <strong>"+ Submit New Bank Proof"</strong> above to register a candidate payment!</p>
         </div>
+      ) : isMobile ? (
+        /* ================= HR MOBILE RESPONSIVE CARDS ================= */
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+          {filteredProofs.map((p, idx) => {
+            const isApproved = p.status === 'approved';
+            const isRejected = p.status === 'rejected';
+
+            return (
+              <div
+                key={p.id || idx}
+                style={{
+                  background: '#ffffff',
+                  borderRadius: '14px',
+                  border: isApproved ? '1.5px solid #86efac' : isRejected ? '1.5px solid #fca5a5' : '1.5px solid #fde68a',
+                  padding: '1rem',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+                }}
+              >
+                {/* Header: Candidate & Status Pill */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                  <div>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>
+                      {p.candidateName}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                      📅 {p.paymentDate || p.createdAt?.split('T')[0]}
+                    </div>
+                  </div>
+
+                  <div>
+                    {isApproved ? (
+                      <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <CheckCircle2 size={13} /> Verified
+                      </span>
+                    ) : isRejected ? (
+                      <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <XCircle size={13} /> Rejected
+                      </span>
+                    ) : (
+                      <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Clock size={13} /> Pending
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Candidate Phone and Job */}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  {p.candidatePhone && (
+                    <span style={{ fontSize: '0.74rem', background: '#f1f5f9', color: '#334155', padding: '3px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      📞 {p.candidatePhone}
+                    </span>
+                  )}
+                  {p.jobTitle && (
+                    <span style={{ fontSize: '0.74rem', background: '#f0f9ff', color: '#0284c7', border: '1px solid #bae6fd', padding: '3px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      💼 {p.jobTitle}
+                    </span>
+                  )}
+                </div>
+
+                {/* Payer Account & Amount Box */}
+                <div style={{
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  marginBottom: '10px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
+                      Payer (Account Holder)
+                    </div>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0369a1', marginTop: '2px' }}>
+                      {p.accountHolderName}
+                    </div>
+                    <div style={{ fontSize: '0.68rem', color: '#64748b', marginTop: '1px' }}>
+                      Mode: {p.paymentMode || 'UPI'}
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.68rem', color: '#047857', fontWeight: 700, textTransform: 'uppercase' }}>
+                      Amount
+                    </div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#047857' }}>
+                      ₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* UTR & Screenshot Row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: p.adminNote ? '8px' : '0', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: '#f1f5f9',
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    fontFamily: 'monospace',
+                    fontWeight: 700,
+                    fontSize: '0.8rem'
+                  }}>
+                    <span>UTR: {p.utrNumber}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(p.utrNumber)}
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}
+                      title="Copy UTR"
+                    >
+                      {copiedUtr === p.utrNumber ? <Check size={14} color="#059669" /> : <Copy size={14} color="#64748b" />}
+                    </button>
+                  </div>
+
+                  {p.screenshotUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImage(p.screenshotUrl)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        color: '#1d4ed8',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Eye size={13} />
+                      <span>View Receipt</span>
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>No receipt</span>
+                  )}
+                </div>
+
+                {/* Admin Note if any */}
+                {p.adminNote && (
+                  <div style={{
+                    marginTop: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    background: isRejected ? '#fef2f2' : '#f0fdf4',
+                    border: `1px solid ${isRejected ? '#fca5a5' : '#86efac'}`,
+                    fontSize: '0.76rem',
+                    color: isRejected ? '#b91c1c' : '#15803d',
+                    fontWeight: 700
+                  }}>
+                    Admin Note: {p.adminNote}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       ) : (
+        /* ================= DESKTOP TABLE ================= */
         <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.03)' }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
@@ -407,12 +597,12 @@ export default function BankProofHrView({ API_URL, currentUser }) {
         }}>
           <div style={{
             background: '#ffffff',
-            borderRadius: '20px',
+            borderRadius: isMobile ? '16px' : '20px',
             maxWidth: '650px',
             width: '100%',
             maxHeight: '90vh',
             overflowY: 'auto',
-            padding: '2rem',
+            padding: isMobile ? '1.25rem' : '2rem',
             boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
             position: 'relative'
           }}>
@@ -421,8 +611,8 @@ export default function BankProofHrView({ API_URL, currentUser }) {
               onClick={() => setShowModal(false)}
               style={{
                 position: 'absolute',
-                top: '18px',
-                right: '18px',
+                top: '16px',
+                right: '16px',
                 background: '#f1f5f9',
                 border: 'none',
                 borderRadius: '50%',
@@ -438,15 +628,15 @@ export default function BankProofHrView({ API_URL, currentUser }) {
               <X size={18} />
             </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '0.85rem' }}>
               <div style={{ background: '#e0f2fe', padding: '8px', borderRadius: '10px' }}>
                 <CreditCard size={22} color="#0284c7" />
               </div>
-              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900, color: '#0f172a' }}>
+              <h3 style={{ margin: 0, fontSize: isMobile ? '1.1rem' : '1.25rem', fontWeight: 900, color: '#0f172a' }}>
                 Submit Candidate Bank Payment Proof
               </h3>
             </div>
-            <p style={{ margin: '0 0 1.25rem', fontSize: '0.84rem', color: '#64748b' }}>
+            <p style={{ margin: '0 0 1.25rem', fontSize: '0.82rem', color: '#64748b' }}>
               Please enter the exact details of the transaction so Admin can verify against the bank statement.
             </p>
 
@@ -457,7 +647,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
             )}
 
             <form onSubmit={handleSubmit}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>
                     Candidate Name *
@@ -485,8 +675,8 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                 </div>
               </div>
 
-              <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '12px', border: '1.5px solid #bae6fd', marginBottom: '1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ background: '#f0f9ff', padding: '0.85rem', borderRadius: '12px', border: '1.5px solid #bae6fd', marginBottom: '0.85rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.85rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0369a1', marginBottom: '4px' }}>
                       Account Holder Name (Payer Name) *
@@ -522,7 +712,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>
                     UTR / Transaction Reference Number *
@@ -557,7 +747,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>
                     Payment Date
