@@ -2232,6 +2232,77 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     link.click();
   };
 
+  const exportPaymentsToCSV = () => {
+    const list = applications.filter(app => 
+      getAppPaymentAmount(app) > 0 && 
+      (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')
+    );
+
+    if (!list.length) {
+      alert(`No ${paymentSubTab === 'pending' ? 'pending' : 'completed'} payment transactions to export.`);
+      return;
+    }
+
+    const headers = [
+      'S.No',
+      'Date',
+      'Time',
+      'Candidate Name',
+      'Mobile',
+      'Email',
+      'Job Applied',
+      'Company',
+      'Referral Type',
+      'Partner / HR Name',
+      'Managing HR',
+      'Referral Code',
+      'Amount (INR)',
+      'Payment ID',
+      'Status',
+      'Application No'
+    ];
+
+    const rows = list.map((app, index) => {
+      const refCode = String(app.referredBy || '').trim().toLowerCase();
+      const agentObj = (allAgents || []).find(a => String(a.referralCode || '').trim().toLowerCase() === refCode);
+      const hrObj = hrs.find(h => String(h.referralCode || '').trim().toLowerCase() === refCode);
+      const isAgent = Boolean(agentObj || app.isPartnerReferral || app.partnerName || refCode.startsWith('ag-'));
+      const parentHr = agentObj ? (hrs.find(h => String(h.id || h._id) === String(agentObj.parentHrId)) || hrs.find(h => Array.isArray(h.agentCodes) && h.agentCodes.map(c => String(c).toLowerCase()).includes(refCode))) : null;
+      const managingHr = parentHr ? parentHr.name : (app.referringHrName && app.referringHrName !== app.referredBy && app.referringHrName !== 'Direct' ? app.referringHrName : '');
+      const refName = isAgent ? (agentObj?.name || app.partnerName || 'Agent') : (hrObj?.name || app.referringHrName || 'HR');
+
+      const dateStr = app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-GB') : '-';
+      const timeStr = app.appliedAt ? new Date(app.appliedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : '-';
+
+      return [
+        index + 1,
+        dateStr,
+        timeStr,
+        app.candidateName || 'N/A',
+        app.candidateMobile || 'N/A',
+        app.candidateEmail || 'N/A',
+        app.jobTitle || 'N/A',
+        app.companyName || 'N/A',
+        app.referredBy ? (isAgent ? 'Partner' : 'HR') : 'Direct',
+        app.referredBy ? refName : 'Direct',
+        managingHr || '-',
+        app.referredBy || '-',
+        getAppPaymentAmount(app),
+        app.paymentId || 'N/A',
+        app.status === 'Payment Pending' ? 'Pending' : 'Success',
+        app.applicationNumber || app.id || ''
+      ];
+    });
+
+    const csvContent = '\uFEFF' + [headers, ...rows].map(e => e.map(item => `"${String(item).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    const dateSuffix = new Date().toISOString().split('T')[0];
+    link.download = `Payment_Transactions_${paymentSubTab}_${dateSuffix}.csv`;
+    link.click();
+  };
+
   const handleExportDashboardBankCSV = () => {
     if (!filteredDashboardBankCandidates || !filteredDashboardBankCandidates.length) {
       alert(`No candidates available to export for ${selectedBankForDashboard || 'selected bank'}.`);
@@ -4675,6 +4746,29 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               <div>
                 <h2 style={{ fontSize: '1.5rem', color: '#0f172a' }}>Payment Transactions</h2>
                 <p style={{ color: '#64748b', fontSize: '0.9rem' }}>Track candidate application fees and manual approvals.</p>
+              </div>
+              <div>
+                <button
+                  onClick={exportPaymentsToCSV}
+                  style={{
+                    background: '#10b981',
+                    color: 'white',
+                    border: 'none',
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    fontSize: '0.875rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.25)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Download payment transactions as an Excel sheet (CSV)"
+                >
+                  <Download size={16} /> Download Excel Sheet
+                </button>
               </div>
             </div>
             
