@@ -16,7 +16,9 @@ import {
   filterApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
-  getActiveDateRangeSubtext
+  getActiveDateRangeSubtext,
+  getEarliestApplicationTime,
+  getEarliestClosedTime
 } from '../utils/leaderboardDateFilter';
 
 export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onBack, onLogout }) {
@@ -1292,11 +1294,23 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   ...hr,
                   name: hr.name || hr.hrName || 'HR Executive',
                   totalSourced: hrApps.length,
-                  totalClosed: closedApps.length
+                  totalClosed: closedApps.length,
+                  earliestSourcedTime: getEarliestApplicationTime(hrApps),
+                  earliestClosedTime: getEarliestClosedTime(closedApps)
                 };
               });
-              const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
-              const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
+              const topSourcers = [...hrStats].sort((a, b) => {
+                if (b.totalSourced !== a.totalSourced) {
+                  return b.totalSourced - a.totalSourced;
+                }
+                return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+              });
+              const topClosers = [...hrStats].sort((a, b) => {
+                if (b.totalClosed !== a.totalClosed) {
+                  return b.totalClosed - a.totalClosed;
+                }
+                return (a.earliestClosedTime || Infinity) - (b.earliestClosedTime || Infinity);
+              });
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
 
               return (

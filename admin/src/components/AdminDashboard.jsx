@@ -32,7 +32,9 @@ import {
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
-  computeBranchLeaderboardStats
+  computeBranchLeaderboardStats,
+  getEarliestApplicationTime,
+  getEarliestClosedTime
 } from '../utils/leaderboardDateFilter';
 
 // Bank themes & styling helpers for Admin Dashboard
@@ -4080,12 +4082,24 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 return {
                   ...hr,
                   totalSourced: hrApps.length,
-                  totalClosed: closedApps.length
+                  totalClosed: closedApps.length,
+                  earliestSourcedTime: getEarliestApplicationTime(hrApps),
+                  earliestClosedTime: getEarliestClosedTime(closedApps)
                 };
               });
 
-              const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
-              const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
+              const topClosers = [...hrStats].sort((a,b) => {
+                if (b.totalClosed !== a.totalClosed) {
+                  return b.totalClosed - a.totalClosed;
+                }
+                return (a.earliestClosedTime || Infinity) - (b.earliestClosedTime || Infinity);
+              });
+              const topSourcers = [...hrStats].sort((a,b) => {
+                if (b.totalSourced !== a.totalSourced) {
+                  return b.totalSourced - a.totalSourced;
+                }
+                return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+              });
               const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers, filteredClosedApps);
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               

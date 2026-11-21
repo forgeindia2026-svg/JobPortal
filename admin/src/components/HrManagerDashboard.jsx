@@ -12,7 +12,9 @@ import {
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
-  computeBranchLeaderboardStats
+  computeBranchLeaderboardStats,
+  getEarliestApplicationTime,
+  getEarliestClosedTime
 } from '../utils/leaderboardDateFilter';
 
 const CLOSED_STATUSES = ['selected', 'joined', 'joined manipal', 'converted', 'hired'];
@@ -1095,11 +1097,23 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                       ...hr,
                       name: hr.name || hr.hrName || 'Executive HR',
                       totalSourced: hrApps.length,
-                      totalClosed: closedApps.length
+                      totalClosed: closedApps.length,
+                      earliestSourcedTime: getEarliestApplicationTime(hrApps),
+                      earliestClosedTime: getEarliestClosedTime(closedApps)
                     };
                   });
-                  const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
-                  const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
+                  const topSourcers = [...hrStats].sort((a, b) => {
+                    if (b.totalSourced !== a.totalSourced) {
+                      return b.totalSourced - a.totalSourced;
+                    }
+                    return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+                  });
+                  const topClosers = [...hrStats].sort((a, b) => {
+                    if (b.totalClosed !== a.totalClosed) {
+                      return b.totalClosed - a.totalClosed;
+                    }
+                    return (a.earliestClosedTime || Infinity) - (b.earliestClosedTime || Infinity);
+                  });
                   const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, branches, closedFilteredByDate);
                   const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
                   const monthOptions = getRecentMonthOptions(12);

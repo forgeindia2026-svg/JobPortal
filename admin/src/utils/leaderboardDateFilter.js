@@ -66,6 +66,8 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
       totalClosed: 0,
       hrCount: 0,
       applications: [],
+      earliestAppTime: Infinity,
+      earliestClosedTime: Infinity,
     },
     Bengaluru: {
       branch: 'Bengaluru',
@@ -73,6 +75,8 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
       totalClosed: 0,
       hrCount: 0,
       applications: [],
+      earliestAppTime: Infinity,
+      earliestClosedTime: Infinity,
     },
   };
 
@@ -100,6 +104,14 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
     const branchName = normalizeToRealBranch(b);
     branchMap[branchName].totalSourced += 1;
     branchMap[branchName].applications.push(app);
+
+    const appDate = getApplicationDate(app);
+    if (appDate) {
+      const t = appDate.getTime();
+      if (t < branchMap[branchName].earliestAppTime) {
+        branchMap[branchName].earliestAppTime = t;
+      }
+    }
   });
 
   validClosedApps.forEach(app => {
@@ -117,10 +129,52 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
 
       const branchName = normalizeToRealBranch(b);
       branchMap[branchName].totalClosed += 1;
+
+      const closedDate = getApplicationClosedDate(app);
+      if (closedDate) {
+        const t = closedDate.getTime();
+        if (t < branchMap[branchName].earliestClosedTime) {
+          branchMap[branchName].earliestClosedTime = t;
+        }
+      }
     }
   });
 
-  return [branchMap.Krishnagiri, branchMap.Bengaluru].sort((a, b) => b.totalSourced - a.totalSourced);
+  return [branchMap.Krishnagiri, branchMap.Bengaluru].sort((a, b) => {
+    if (b.totalSourced !== a.totalSourced) {
+      return b.totalSourced - a.totalSourced;
+    }
+    // Tie breaker: Who submitted first (earliest application time)?
+    return (a.earliestAppTime || Infinity) - (b.earliestAppTime || Infinity);
+  });
+}
+
+/**
+ * Extract earliest application timestamp from a list of applications
+ */
+export function getEarliestApplicationTime(apps = []) {
+  let earliest = Infinity;
+  (apps || []).forEach(a => {
+    const d = getApplicationDate(a);
+    if (d && d.getTime() < earliest) {
+      earliest = d.getTime();
+    }
+  });
+  return earliest;
+}
+
+/**
+ * Extract earliest closed application timestamp from a list of closed applications
+ */
+export function getEarliestClosedTime(apps = []) {
+  let earliest = Infinity;
+  (apps || []).forEach(a => {
+    const d = getApplicationClosedDate(a);
+    if (d && d.getTime() < earliest) {
+      earliest = d.getTime();
+    }
+  });
+  return earliest;
 }
 
 export const LEADERBOARD_DATE_FILTERS = [
