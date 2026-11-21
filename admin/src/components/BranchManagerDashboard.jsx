@@ -2558,18 +2558,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             </div>
 
             <div className="table-container">
-              <table className="custom-table">
+              <table className="custom-table" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead>
                   <tr>
-                    <th style={{ width: '60px', textAlign: 'center' }}>S.No</th>
-                    <th>Candidate</th>
-                    <th>HR / Partner</th>
-                    <th>Job Title</th>
-                    <th>Company</th>
-                    <th>Date & Time</th>
-                    <th>Mode & Link / Address</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
+                    <th style={{ minWidth: '150px' }}>Candidate</th>
+                    <th style={{ minWidth: '120px' }}>HR / Partner</th>
+                    <th style={{ maxWidth: '220px', minWidth: '150px' }}>Job Title</th>
+                    <th style={{ maxWidth: '140px', minWidth: '110px' }}>Company</th>
+                    <th style={{ minWidth: '125px', whiteSpace: 'nowrap' }}>Date & Time</th>
+                    <th style={{ maxWidth: '160px', minWidth: '120px' }}>Mode & Details</th>
+                    <th style={{ textAlign: 'center' }}>Status</th>
+                    <th style={{ width: '60px', textAlign: 'center' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2618,11 +2618,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                             borderLeft: isToday ? '4px solid #22c55e' : undefined
                           }}
                         >
-                          <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center', fontSize: '0.88rem' }}>
+                          <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center', fontSize: '0.88rem', width: '50px' }}>
                             {index + 1}
                           </td>
-                          <td style={{ fontWeight: 700 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <td style={{ fontWeight: 700, minWidth: '150px', whiteSpace: 'normal' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <span>{candidateName}</span>
                               {isToday && (
                                 <span style={{
@@ -2640,7 +2640,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                               )}
                             </div>
                           </td>
-                          <td>
+                          <td style={{ minWidth: '120px', whiteSpace: 'normal' }}>
                             {hrName ? (
                               <div>
                                 <div style={{ fontWeight: 600, color: '#334155' }}>{hrName}</div>
@@ -2650,9 +2650,17 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                               <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Direct</span>
                             )}
                           </td>
-                          <td>{int.jobTitle || app?.jobTitle || 'N/A'}</td>
-                          <td>{int.companyName || app?.companyName || 'N/A'}</td>
-                          <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          <td style={{ maxWidth: '220px', minWidth: '150px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                            <div style={{ fontWeight: 600, color: '#1e293b', fontSize: '0.85rem', lineHeight: 1.35 }}>
+                              {int.jobTitle || app?.jobTitle || 'N/A'}
+                            </div>
+                          </td>
+                          <td style={{ maxWidth: '140px', minWidth: '110px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                            <div style={{ fontWeight: 600, color: '#334155', fontSize: '0.85rem' }}>
+                              {int.companyName || app?.companyName || 'N/A'}
+                            </div>
+                          </td>
+                          <td style={{ fontWeight: 600, whiteSpace: 'nowrap', minWidth: '125px' }}>
                             <div style={{ color: isToday ? '#15803d' : '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
                               <span>{rawDate ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Scheduled (Date TBD)'}</span>
                               {isToday && (
@@ -2676,7 +2684,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                               <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginTop: '2px' }}>Time TBD</div>
                             )}
                           </td>
-                          <td>
+                          <td style={{ maxWidth: '160px', minWidth: '120px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
                             {int.mode === 'Online' ? (
                               <div>
                                 <span style={{ color: '#059669', fontWeight: 600 }}>Online</span>
@@ -2691,7 +2699,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                               </div>
                             )}
                           </td>
-                          <td>
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                             {(() => {
                               let status = int.status || 'Scheduled';
                               if (app && app.status && !['interview scheduled', 'applied', 'pending'].includes(String(app.status).toLowerCase())) {
@@ -2717,7 +2725,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                               );
                             })()}
                           </td>
-                          <td>
+                          <td style={{ textAlign: 'center', width: '60px' }}>
                             <button
                               className="btn-secondary"
                               style={{ padding: '4px 8px', color: '#ef4444', border: '1px solid #fee2e2', borderRadius: '6px', cursor: 'pointer', background: '#fff' }}
