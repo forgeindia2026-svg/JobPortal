@@ -427,72 +427,34 @@ export default function TeamLeaderBenefitView({ onBack }) {
             </div>
 
             <div style={{
-              padding: '20px',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: '20px',
-              alignItems: 'center'
+              padding: '28px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}>
-              {/* Formula Left Side */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '16px', flexWrap: 'wrap', textAlign: 'center' }}>
-                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#dc2626', textTransform: 'uppercase', lineHeight: 1.2 }}>
-                  Every HR must<br /><span style={{ color: '#0f172a', fontSize: '1.3rem' }}>submit</span>
+              {/* Formula Centered */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', textAlign: 'center' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#dc2626', textTransform: 'uppercase', lineHeight: 1.2 }}>
+                  Every HR must<br /><span style={{ color: '#0f172a', fontSize: '1.4rem' }}>submit</span>
                 </div>
 
-                <div style={{ width: '2px', height: '60px', background: '#cbd5e1', display: 'block' }} />
+                <div style={{ width: '2px', height: '64px', background: '#cbd5e1', display: 'block' }} />
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '2.4rem', fontWeight: 900, color: '#dc2626', lineHeight: 1 }}>2</div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                    <div style={{ fontSize: '2.8rem', fontWeight: 900, color: '#dc2626', lineHeight: 1 }}>2</div>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
                       Applications<br />per Day
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '2rem', fontWeight: 900, color: '#0f172a' }}>+</div>
+                  <div style={{ fontSize: '2.4rem', fontWeight: 900, color: '#0f172a' }}>+</div>
 
                   <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '2.4rem', fontWeight: 900, color: '#dc2626', lineHeight: 1 }}>1</div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                    <div style={{ fontSize: '2.8rem', fontWeight: 900, color: '#dc2626', lineHeight: 1 }}>1</div>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
                       Compulsory<br />Closure
                     </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 7 Working Hours Plan Right Side */}
-              <div style={{
-                background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-                padding: '16px',
-                borderRadius: '16px',
-                border: '1.5px solid #fde68a',
-                boxShadow: '0 2px 8px rgba(245, 158, 11, 0.1)'
-              }}>
-                <div style={{
-                  background: 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)',
-                  color: '#0f172a',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  padding: '4px 12px',
-                  borderRadius: '12px',
-                  display: 'inline-block',
-                  marginBottom: '10px'
-                }}>
-                  7 Working Hours Plan
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.85rem', color: '#1e293b', fontWeight: 600 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Clock size={15} color="#d97706" />
-                    <span><strong>1 – 3.5 Hours</strong> ➔ 1 Application</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Clock size={15} color="#d97706" />
-                    <span><strong>3.5 – 7 Hours</strong> ➔ 1 Application</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px', color: '#15803d', fontWeight: 800 }}>
-                    <CheckCircle2 size={16} color="#16a34a" />
-                    <span>1 Closure must be done daily</span>
                   </div>
                 </div>
               </div>
