@@ -356,7 +356,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
               </div>
             </div>
 
-            {/* Card 2: ₹5,000 Bonus */}
+            {/* Card 2: ₹4,000 Bonus */}
             <div style={{
               background: '#ffffff',
               borderRadius: '20px',
@@ -376,7 +376,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
                 letterSpacing: '0.5px',
                 borderBottom: '2px solid #fbbf24'
               }}>
-                ₹5,000 Bonus
+                ₹4,000 Bonus
               </div>
               <div style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', flex: 1 }}>
                 <div style={{
@@ -394,7 +394,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
                   🏆
                 </div>
                 <div style={{ fontSize: '0.92rem', color: '#1e293b', lineHeight: 1.45, fontWeight: 600 }}>
-                  If you continue in TL position for <strong style={{ color: '#0f172a', fontWeight: 800 }}>4 Weeks</strong>, you will get <strong style={{ color: '#dc2626', fontSize: '1.15rem', fontWeight: 900 }}>₹5,000 Bonus</strong>.
+                  If you continue in TL position for <strong style={{ color: '#0f172a', fontWeight: 800 }}>4 Weeks</strong>, you will get <strong style={{ color: '#dc2626', fontSize: '1.15rem', fontWeight: 900 }}>₹4,000 Bonus</strong>.
                 </div>
               </div>
             </div>
