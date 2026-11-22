@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
   Users, UserCheck, Briefcase, Mail, Phone, MapPin, Building2, RefreshCw, FileText,
   CheckCircle2, LayoutDashboard, CalendarDays, Gift, ArrowLeft, ExternalLink, Search, LogOut,
-  UserPlus, X, Trash2, AlertCircle, Flame
+  UserPlus, X, Trash2, AlertCircle, Flame, Crown
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import TeamLeaderBenefitView from './TeamLeaderBenefitView';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -329,6 +330,18 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
           onClick={() => handleTabChange('offers_targets')}
         >
           <Flame size={18} color="#f97316" /> Offers & Targets 🔥
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'tl_benefit' ? 'active' : ''}`}
+          onClick={() => handleTabChange('tl_benefit')}
+          style={{
+            background: activeTab === 'tl_benefit' ? 'linear-gradient(135deg, rgba(217, 119, 6, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%)' : undefined,
+            color: activeTab === 'tl_benefit' ? '#d97706' : undefined,
+            fontWeight: activeTab === 'tl_benefit' ? 700 : undefined
+          }}
+        >
+          <Crown size={18} color={activeTab === 'tl_benefit' ? '#d97706' : '#f59e0b'} /> Team Leader Benefit 👑
         </button>
 
         {onLogout && (
@@ -1437,6 +1450,10 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
 
         {activeTab === 'offers_targets' && (
           <OffersAndTargetsView API_URL={API_URL} currentUser={currentUser} />
+        )}
+
+        {activeTab === 'tl_benefit' && (
+          <TeamLeaderBenefitView onBack={() => handleTabChange('overview')} />
         )}
       </div>
 

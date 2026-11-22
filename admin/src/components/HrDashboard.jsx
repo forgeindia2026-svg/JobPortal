@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet } from 'lucide-react';
+  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet, Crown } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
 import AgentsManager from './AgentsManager';
@@ -11,6 +11,7 @@ import OffersAndTargetsView from './OffersAndTargetsView';
 import BankProofHrView from './BankProofHrView';
 import OfferLettersManager, { extractOffer } from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
+import TeamLeaderBenefitView from './TeamLeaderBenefitView';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -63,7 +64,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   };
   const [activeTab, setActiveTab] = useState(() => {
     const hash = window.location.hash.replace('#', '');
-    return (hash === 'job_openings' || hash === 'it_programs' || hash === 'jobs' || hash === 'applied' || hash === 'interviews' || hash === 'agents' || hash === 'incentives' || hash === 'settings' || hash === 'offers_targets') ? hash : 'overview';
+    return (hash === 'job_openings' || hash === 'it_programs' || hash === 'jobs' || hash === 'applied' || hash === 'interviews' || hash === 'agents' || hash === 'incentives' || hash === 'settings' || hash === 'offers_targets' || hash === 'tl_benefit' || hash === 'team_leader_benefit') ? (hash === 'team_leader_benefit' ? 'tl_benefit' : hash) : 'overview';
   });
 
   const [directJobs, setDirectJobs] = useState([]);
@@ -926,6 +927,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <span>Bank Proof 💳</span>
           </button>
 
+          <button
+            className={`nav-item ${activeTab === 'tl_benefit' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('tl_benefit'); setSidebarOpen && setSidebarOpen(false); }}
+            style={{
+              whiteSpace: 'nowrap',
+              background: activeTab === 'tl_benefit' ? 'linear-gradient(135deg, rgba(217, 119, 6, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%)' : 'transparent',
+              color: activeTab === 'tl_benefit' ? '#d97706' : undefined,
+              fontWeight: activeTab === 'tl_benefit' ? 700 : undefined
+            }}
+          >
+            <Crown size={18} color={activeTab === 'tl_benefit' ? '#d97706' : '#f59e0b'} />
+            <span>Team Leader Benefit 👑</span>
+          </button>
+
           <button className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => { setActiveTab('settings'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <Settings size={18} /><span>Settings</span>
           </button>
@@ -1091,6 +1106,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             API_URL={API_URL}
             currentUser={currentUser}
           />
+        )}
+
+        {activeTab === 'tl_benefit' && (
+          <TeamLeaderBenefitView onBack={() => setActiveTab('overview')} />
         )}
 
         {activeTab === 'overview' && (
