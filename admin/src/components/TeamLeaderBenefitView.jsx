@@ -604,7 +604,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
               <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', flex: 1, textAlign: 'center' }}>
                 <div style={{ fontSize: '2rem' }}>⭐👥</div>
                 <div style={{ fontSize: '0.88rem', color: '#1e293b', fontWeight: 600, lineHeight: 1.4 }}>
-                  If all team members complete <strong style={{ color: '#0f172a' }}>12 Applications & 6 Closures</strong> per week, the TL will get:
+                  If all team members complete <strong style={{ color: '#0f172a' }}>12 Applications & 6 Closures</strong> per week (Weekly Target), the TL will get:
                 </div>
 
                 <div style={{
@@ -618,7 +618,20 @@ export default function TeamLeaderBenefitView({ onBack }) {
                   border: '2px solid #fde047',
                   letterSpacing: '0.5px'
                 }}>
-                  ₹4,000 Bonus
+                  ₹1,500 Bonus
+                </div>
+
+                <div style={{
+                  fontSize: '0.78rem',
+                  color: '#64748b',
+                  fontWeight: 700,
+                  background: '#f8fafc',
+                  padding: '4px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #e2e8f0',
+                  marginTop: '4px'
+                }}>
+                  For that week upon team target completion
                 </div>
               </div>
             </div>
