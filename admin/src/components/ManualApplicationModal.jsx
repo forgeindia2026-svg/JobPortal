@@ -40,7 +40,7 @@ export default function ManualApplicationModal({
       location: j.location || 'Tamil Nadu',
       salary: j.salary || 'Best in Industry',
       type: 'Job Opening',
-      isCasa: (j.title || '').toLowerCase().includes('casa'),
+      isCasa: !(j.companyName || '').toLowerCase().includes('suryoday') && (j.title || '').toLowerCase().includes('casa'),
       isFree: (j.title || '').toLowerCase().includes('free') || (j.title || '').toLowerCase().includes('internship') || (j.companyName || '').toLowerCase().includes('free'),
       isFic: !!j.isFicFlow
     })),

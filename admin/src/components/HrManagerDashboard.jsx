@@ -60,6 +60,7 @@ const getAppPaymentAmount = (app) => {
   }
   const title = (app.jobTitle || app.title || '').toLowerCase();
   const company = (app.companyName || '').toLowerCase();
+  if (company.includes('suryoday')) return 49;
   if (title.includes('casa')) return 149;
   if (title.includes('free') || title.includes('internship') || company.includes('free') || company.includes('internship')) return 0;
   if (app.isFicFlow || company.includes('fic') || company.includes('it training')) return 1499;

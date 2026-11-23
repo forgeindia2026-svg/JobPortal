@@ -121,7 +121,9 @@ router.get('/', async (req, res) => {
       if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
         const title = (job && job.title) ? String(job.title).toLowerCase() : '';
         const companyName = (job && job.companyName) ? String(job.companyName).toLowerCase() : '';
-        if (title.includes('casa')) {
+        if (companyName.includes('suryoday')) {
+          computedPaymentAmount = 49;
+        } else if (title.includes('casa')) {
           computedPaymentAmount = 149;
         } else if ((job && job.isFicFlow) || companyName.includes('fic') || companyName.includes('it training')) {
           computedPaymentAmount = 1499;
@@ -266,7 +268,9 @@ router.post('/', async (req, res) => {
     if (isItPaidProgram) {
       finalPaymentAmount = 1499;
     } else if (finalPaymentAmount === undefined || finalPaymentAmount === null) {
-      if (jobTitleLower.includes('casa')) {
+      if (jobCompLower.includes('suryoday')) {
+        finalPaymentAmount = 49;
+      } else if (jobTitleLower.includes('casa')) {
         finalPaymentAmount = 149;
       } else {
         finalPaymentAmount = 49;

@@ -1898,6 +1898,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 if (app.paymentAmount && Number(app.paymentAmount) > 0) return Number(app.paymentAmount);
                 const t = (app.jobTitle || '').toLowerCase();
                 const c = (app.companyName || '').toLowerCase();
+                if (c.includes('suryoday')) return 49;
                 if (t.includes('casa')) return 149;
                 if (t.includes('free') || t.includes('internship') || c.includes('free') || c.includes('internship')) return 0;
                 if (c.includes('fic') || c.includes('it training')) return 1499;
