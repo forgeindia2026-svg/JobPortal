@@ -11,6 +11,7 @@ import ManipalPayoutManager from './ManipalPayoutManager';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import AdsManager from './AdsManager';
 import OfferLettersManager from './OfferLettersManager';
+import BankProofAdminManager from './BankProofAdminManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -732,6 +733,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           }}
         >
           <FileCheck size={18} color={activeTab === 'offer_letters' ? '#2563eb' : undefined} /> Offer Letters 📄
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'bank_proofs' ? 'active' : ''}`}
+          onClick={() => handleTabChange('bank_proofs')}
+          style={{
+            background: activeTab === 'bank_proofs' ? 'rgba(2, 132, 199, 0.15)' : undefined,
+            color: activeTab === 'bank_proofs' ? '#0284c7' : undefined,
+            fontWeight: activeTab === 'bank_proofs' ? 700 : undefined
+          }}
+        >
+          <Building2 size={18} color={activeTab === 'bank_proofs' ? '#0284c7' : undefined} /> FIC Bank Proofs 💳
         </button>
 
         <button
@@ -2864,6 +2877,14 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   : a
               ));
             }}
+          />
+        )}
+
+        {activeTab === 'bank_proofs' && (
+          <BankProofAdminManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            branch={cleanManagerBranch}
           />
         )}
 

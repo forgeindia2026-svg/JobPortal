@@ -5,9 +5,11 @@ import {
   CheckCheck, X, Filter, Download, Trash2
 } from 'lucide-react';
 
-export default function BankProofAdminManager({ API_URL, currentUser }) {
+export default function BankProofAdminManager({ API_URL, currentUser, branch }) {
   const [proofs, setProofs] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0, approvedAmount: 0, pendingAmount: 0 });
+  const [todayBranchStats, setTodayBranchStats] = useState(null);
+  const [selectedBranch, setSelectedBranch] = useState('all'); // 'all' | 'Krishnagiri' | 'Bengaluru'
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -16,6 +18,9 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const effectiveBranch = branch || (selectedBranch !== 'all' ? selectedBranch : undefined);
+  const isBranchManager = currentUser?.role === 'branch_manager' || !!branch;
 
   // Mobile detection
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
@@ -37,12 +42,14 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (searchQuery.trim()) params.append('q', searchQuery.trim());
+      if (effectiveBranch) params.append('branch', effectiveBranch);
 
       const res = await fetch(`${API_URL}/api/bank-proofs/admin/all?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setProofs(data.proofs || []);
         setStats(data.stats || { total: 0, pending: 0, approved: 0, rejected: 0, approvedAmount: 0, pendingAmount: 0 });
+        setTodayBranchStats(data.todayBranchStats || null);
       } else {
         setErrorMsg('Failed to load bank payment proofs.');
       }
@@ -56,7 +63,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
 
   useEffect(() => {
     loadData();
-  }, [API_URL, statusFilter]);
+  }, [API_URL, statusFilter, effectiveBranch]);
 
   // Debounced search
   useEffect(() => {
@@ -72,14 +79,22 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
       setErrorMsg('');
       setSuccessMsg('');
 
+      const resolvedBranch = effectiveBranch || (currentUser?.branch ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri') : '');
+      const bmTitle = resolvedBranch ? `${resolvedBranch} Branch Manager` : 'Branch Manager';
+      const verifiedByName = currentUser?.name
+        ? `${currentUser.name} (${isBranchManager ? bmTitle : 'Super Admin'})`
+        : (isBranchManager ? bmTitle : 'Super Admin Management');
+      const verifiedByRole = isBranchManager ? 'branch_manager' : 'admin';
+
       const res = await fetch(`${API_URL}/api/bank-proofs/verify/${proofId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status,
           adminNote,
-          verifiedBy: currentUser?.id || currentUser?._id || 'Admin',
-          verifiedByName: currentUser?.name || 'Admin Management'
+          verifiedBy: currentUser?.id || currentUser?._id || (isBranchManager ? 'branch_manager' : 'Admin'),
+          verifiedByName,
+          verifiedByRole
         })
       });
 
@@ -152,11 +167,13 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
               <Building2 size={isMobile ? 22 : 26} color="#ffffff" />
             </div>
             <h2 style={{ margin: 0, fontSize: isMobile ? '1.25rem' : '1.5rem', fontWeight: 900 }}>
-              FIC Bank Payment Proofs Central 💳
+              {effectiveBranch ? `FIC Bank Payment Proofs - ${effectiveBranch} Branch 💳` : 'FIC Bank Payment Proofs Central 💳'}
             </h2>
           </div>
           <p style={{ margin: 0, fontSize: isMobile ? '0.82rem' : '0.9rem', color: '#e0f2fe', maxWidth: '800px', lineHeight: 1.5 }}>
-            Verify candidate fees (₹5,000, ₹6,000, etc.) transferred directly to company accounts. Enter UTR Number or Amount in the search bar below to instantly identify the HR, Candidate & Payer Account!
+            {effectiveBranch
+              ? `Verify candidate direct fee payments (₹5,000, ₹6,000, etc.) submitted by ${effectiveBranch} branch HRs transferred to company accounts.`
+              : 'Verify candidate fees (₹5,000, ₹6,000, etc.) transferred directly to company accounts. Enter UTR Number or Amount to instantly identify HR & Candidate! Track Krishnagiri & Bengaluru Branch approvals live.'}
           </p>
         </div>
 
@@ -182,6 +199,173 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
           <span>Refresh Data</span>
         </button>
       </div>
+
+      {/* Today's Branch Manager Approvals Widget (Super Admin View) */}
+      {!branch && todayBranchStats && (
+        <div style={{
+          background: '#ffffff',
+          borderRadius: '16px',
+          border: '1.5px solid #cbd5e1',
+          padding: isMobile ? '1rem' : '1.25rem',
+          marginBottom: '1.25rem',
+          boxShadow: '0 4px 14px rgba(0,0,0,0.03)'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: isMobile ? '1rem' : '1.12rem', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>🏢 Today's Branch Manager Approvals</span>
+                <span style={{ fontSize: '0.74rem', background: '#e0f2fe', color: '#0369a1', padding: '3px 9px', borderRadius: '12px', fontWeight: 800 }}>
+                  Live IST ({todayBranchStats.todayDate || 'Today'})
+                </span>
+              </h3>
+              <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                Direct branch-wise tracking for today's candidate payment approvals by Branch Managers.
+              </p>
+            </div>
+            <div style={{
+              background: '#f0fdf4',
+              border: '1px solid #86efac',
+              borderRadius: '10px',
+              padding: '6px 12px',
+              fontSize: '0.82rem',
+              fontWeight: 800,
+              color: '#15803d'
+            }}>
+              Today Total Approved: {todayBranchStats.todayTotalApprovedCount || 0} proofs (₹{(todayBranchStats.todayTotalApprovedAmount || 0).toLocaleString('en-IN')})
+            </div>
+          </div>
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, 1fr)',
+            gap: '12px'
+          }}>
+            {/* Krishnagiri Card */}
+            <div style={{
+              background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',
+              border: '2px solid #5eead4',
+              borderRadius: '14px',
+              padding: isMobile ? '1rem' : '1.15rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1rem', fontWeight: 900, color: '#0f766e' }}>📍 Krishnagiri Branch</span>
+                    <span style={{ fontSize: '0.72rem', background: '#0f766e', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 800 }}>
+                      Manager: Agila
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBranch(selectedBranch === 'Krishnagiri' ? 'all' : 'Krishnagiri')}
+                  style={{
+                    background: selectedBranch === 'Krishnagiri' ? '#0f766e' : '#ffffff',
+                    color: selectedBranch === 'Krishnagiri' ? '#ffffff' : '#0f766e',
+                    border: '1px solid #0f766e',
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {selectedBranch === 'Krishnagiri' ? '✓ Filtering' : 'Filter This'}
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginTop: '10px' }}>
+                <div style={{ background: '#ffffff', borderRadius: '10px', padding: '8px 10px', border: '1px solid #99f6e4' }}>
+                  <div style={{ fontSize: '0.7rem', color: '#0f766e', fontWeight: 800 }}>TODAY APPROVED</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0f766e', marginTop: '2px' }}>
+                    {todayBranchStats.krishnagiri?.todayApprovedCount || 0} proofs
+                  </div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#047857' }}>
+                    ₹{(todayBranchStats.krishnagiri?.todayApprovedAmount || 0).toLocaleString('en-IN')}
+                  </div>
+                </div>
+
+                <div style={{ background: '#ffffff', borderRadius: '10px', padding: '8px 10px', border: '1px solid #fde68a' }}>
+                  <div style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 800 }}>PENDING IN QUEUE</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#d97706', marginTop: '2px' }}>
+                    {todayBranchStats.krishnagiri?.pendingCount || 0} proofs
+                  </div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#b45309' }}>
+                    ₹{(todayBranchStats.krishnagiri?.pendingAmount || 0).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: '8px', fontSize: '0.74rem', color: '#134e4a', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                <span>Total All-Time Approved in Bank:</span>
+                <span style={{ fontWeight: 900 }}>₹{(todayBranchStats.krishnagiri?.totalApprovedAmount || 0).toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+
+            {/* Bengaluru Card */}
+            <div style={{
+              background: 'linear-gradient(135deg, #fdf4ff 0%, #fae8ff 100%)',
+              border: '2px solid #f0abfc',
+              borderRadius: '14px',
+              padding: isMobile ? '1rem' : '1.15rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1rem', fontWeight: 900, color: '#86198f' }}>📍 Bengaluru Branch</span>
+                    <span style={{ fontSize: '0.72rem', background: '#86198f', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 800 }}>
+                      Manager: Dhanush
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBranch(selectedBranch === 'Bengaluru' ? 'all' : 'Bengaluru')}
+                  style={{
+                    background: selectedBranch === 'Bengaluru' ? '#86198f' : '#ffffff',
+                    color: selectedBranch === 'Bengaluru' ? '#ffffff' : '#86198f',
+                    border: '1px solid #86198f',
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {selectedBranch === 'Bengaluru' ? '✓ Filtering' : 'Filter This'}
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginTop: '10px' }}>
+                <div style={{ background: '#ffffff', borderRadius: '10px', padding: '8px 10px', border: '1px solid #f5d0fe' }}>
+                  <div style={{ fontSize: '0.7rem', color: '#86198f', fontWeight: 800 }}>TODAY APPROVED</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#86198f', marginTop: '2px' }}>
+                    {todayBranchStats.bengaluru?.todayApprovedCount || 0} proofs
+                  </div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#047857' }}>
+                    ₹{(todayBranchStats.bengaluru?.todayApprovedAmount || 0).toLocaleString('en-IN')}
+                  </div>
+                </div>
+
+                <div style={{ background: '#ffffff', borderRadius: '10px', padding: '8px 10px', border: '1px solid #fde68a' }}>
+                  <div style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 800 }}>PENDING IN QUEUE</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#d97706', marginTop: '2px' }}>
+                    {todayBranchStats.bengaluru?.pendingCount || 0} proofs
+                  </div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#b45309' }}>
+                    ₹{(todayBranchStats.bengaluru?.pendingAmount || 0).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: '8px', fontSize: '0.74rem', color: '#701a75', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                <span>Total All-Time Approved in Bank:</span>
+                <span style={{ fontWeight: 900 }}>₹{(todayBranchStats.bengaluru?.totalApprovedAmount || 0).toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* KPI Stats Cards (2x2 on Mobile, 4 columns on Desktop) */}
       <div style={{
@@ -239,6 +423,35 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
 
       {/* Filter and Live Search Controls */}
       <div style={{ background: '#ffffff', borderRadius: '16px', border: '1.5px solid #cbd5e1', padding: isMobile ? '1rem' : '1.25rem', marginBottom: '1.25rem' }}>
+        {!branch && (
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', paddingBottom: '10px', borderBottom: '1px solid #f1f5f9' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>📍 Select Branch:</span>
+            {[
+              { id: 'all', label: 'All Branches' },
+              { id: 'Krishnagiri', label: '📍 Krishnagiri' },
+              { id: 'Bengaluru', label: '📍 Bengaluru' }
+            ].map(b => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setSelectedBranch(b.id)}
+                style={{
+                  padding: isMobile ? '5px 12px' : '6px 14px',
+                  borderRadius: '16px',
+                  border: selectedBranch === b.id ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                  background: selectedBranch === b.id ? '#e0f2fe' : '#ffffff',
+                  color: selectedBranch === b.id ? '#0369a1' : '#475569',
+                  fontSize: isMobile ? '0.78rem' : '0.84rem',
+                  fontWeight: selectedBranch === b.id ? 900 : 700,
+                  cursor: 'pointer'
+                }}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div style={{
           display: 'flex',
           flexDirection: isMobile ? 'column' : 'row',
@@ -361,6 +574,17 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
 
                 {/* Candidate & HR Metadata Tags */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <span style={{
+                    fontSize: '0.74rem',
+                    background: p.branch === 'Bengaluru' ? '#fdf4ff' : '#f0fdfa',
+                    color: p.branch === 'Bengaluru' ? '#86198f' : '#0f766e',
+                    border: p.branch === 'Bengaluru' ? '1px solid #f0abfc' : '1px solid #99f6e4',
+                    padding: '3px 8px',
+                    borderRadius: '6px',
+                    fontWeight: 800
+                  }}>
+                    📍 {p.branch || 'Krishnagiri'}
+                  </span>
                   <span style={{ fontSize: '0.74rem', background: '#e0f2fe', color: '#0369a1', padding: '3px 8px', borderRadius: '6px', fontWeight: 800 }}>
                     HR: {p.hrName || 'HR'} {p.hrCode ? `(${p.hrCode})` : ''}
                   </span>
@@ -531,11 +755,27 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                     </button>
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #e2e8f0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #e2e8f0', flexWrap: 'wrap', gap: '6px' }}>
                     <div style={{ fontSize: '0.74rem', color: isApproved ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
-                      {isApproved
-                        ? `Verified in bank statement${p.verifiedAt ? ` on ${p.verifiedAt.split('T')[0]}` : ''}`
-                        : `Rejected: ${p.adminNote || 'UTR not verified'}`}
+                      {isApproved ? (
+                        <div>
+                          <div>✓ Verified in bank statement{p.verifiedAt ? ` on ${p.verifiedAt.split('T')[0]}` : ''}</div>
+                          {p.verifiedByName && (
+                            <div style={{ fontSize: '0.7rem', color: '#047857', marginTop: '2px', fontWeight: 800 }}>
+                              Approved by: {p.verifiedByName}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <div>Rejected: {p.adminNote || 'UTR not verified'}</div>
+                          {p.verifiedByName && (
+                            <div style={{ fontSize: '0.7rem', color: '#b91c1c', marginTop: '2px', fontWeight: 800 }}>
+                              By: {p.verifiedByName}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                       <button
@@ -586,6 +826,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#334155', fontWeight: 800 }}>
                   <th style={{ padding: '14px 16px' }}>Date</th>
+                  <th style={{ padding: '14px 16px' }}>Branch</th>
                   <th style={{ padding: '14px 16px' }}>HR Referrer</th>
                   <th style={{ padding: '14px 16px' }}>Candidate Details</th>
                   <th style={{ padding: '14px 16px' }}>Payer (Account Holder)</th>
@@ -604,6 +845,20 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                       <td style={{ padding: '14px 16px', color: '#64748b', whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: 700, color: '#0f172a' }}>{p.paymentDate || p.createdAt?.split('T')[0]}</div>
                         <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{p.createdAt ? new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+                      </td>
+
+                      <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                        <span style={{
+                          fontSize: '0.76rem',
+                          background: p.branch === 'Bengaluru' ? '#fdf4ff' : '#f0fdfa',
+                          color: p.branch === 'Bengaluru' ? '#86198f' : '#0f766e',
+                          border: p.branch === 'Bengaluru' ? '1px solid #f0abfc' : '1px solid #99f6e4',
+                          padding: '3px 9px',
+                          borderRadius: '6px',
+                          fontWeight: 800
+                        }}>
+                          📍 {p.branch || 'Krishnagiri'}
+                        </span>
                       </td>
 
                       <td style={{ padding: '14px 16px' }}>
@@ -702,7 +957,13 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                             <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '12px', fontSize: '0.76rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                               <CheckCircle2 size={13} /> Verified
                             </span>
-                            {p.verifiedAt && <div style={{ fontSize: '0.7rem', color: '#15803d', marginTop: '3px' }}>on {p.verifiedAt.split('T')[0]}</div>}
+                            {p.verifiedByName ? (
+                              <div style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700, marginTop: '3px' }}>
+                                Approved by {p.verifiedByName}
+                              </div>
+                            ) : p.verifiedAt ? (
+                              <div style={{ fontSize: '0.7rem', color: '#15803d', marginTop: '3px' }}>on {p.verifiedAt.split('T')[0]}</div>
+                            ) : null}
                           </div>
                         ) : p.status === 'rejected' ? (
                           <div>
@@ -710,6 +971,7 @@ export default function BankProofAdminManager({ API_URL, currentUser }) {
                               <XCircle size={13} /> Rejected
                             </span>
                             {p.adminNote && <div style={{ fontSize: '0.72rem', color: '#b91c1c', marginTop: '2px', maxWidth: '140px' }}>{p.adminNote}</div>}
+                            {p.verifiedByName && <div style={{ fontSize: '0.7rem', color: '#b91c1c', marginTop: '2px' }}>By: {p.verifiedByName}</div>}
                           </div>
                         ) : (
                           <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '12px', fontSize: '0.76rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>

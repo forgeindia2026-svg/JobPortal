@@ -600,8 +600,12 @@ const bankProofSchema = new mongoose.Schema({
     index: true
   },
   adminNote: { type: String, default: '' },
+  branch: { type: String, default: '', index: true }, // 'Krishnagiri' | 'Bengaluru'
+  branchManagerId: { type: String, default: '' },
+  branchManagerName: { type: String, default: '' },
   verifiedBy: { type: String, default: '' },
   verifiedByName: { type: String, default: '' },
+  verifiedByRole: { type: String, default: '' }, // 'branch_manager' | 'admin'
   verifiedAt: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() },
   updatedAt: { type: String, default: () => new Date().toISOString() }

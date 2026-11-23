@@ -64,15 +64,30 @@ router.post('/submit', async (req, res) => {
     if (!amount || Number(amount) <= 0) return res.status(400).json({ error: 'Valid payment amount is required.' });
     if (!utrNumber || !utrNumber.trim()) return res.status(400).json({ error: 'UTR / Transaction Reference Number is required.' });
 
-    // Look up HR user if name/code not provided
+    // Look up HR user to resolve HR details and Branch
     let finalHrName = hrName;
     let finalHrCode = hrCode;
-    if (!finalHrName || !finalHrCode) {
-      const hrUser = await UserModel.findOne({ id: hrId }).lean();
-      if (hrUser) {
-        finalHrName = finalHrName || hrUser.name;
-        finalHrCode = finalHrCode || hrUser.referralCode || hrUser.employeeId || hrUser.id;
+    let finalBranch = req.body.branch || '';
+    let finalBmId = req.body.branchManagerId || '';
+    let finalBmName = req.body.branchManagerName || '';
+
+    const hrUser = await UserModel.findOne({ id: hrId }).lean();
+    if (hrUser) {
+      finalHrName = finalHrName || hrUser.name;
+      finalHrCode = finalHrCode || hrUser.referralCode || hrUser.employeeId || hrUser.id;
+      if (!finalBranch && hrUser.branch) finalBranch = hrUser.branch;
+      if (!finalBranch && hrUser.teamLeaderId) {
+        const tl = await UserModel.findOne({ id: hrUser.teamLeaderId }).lean();
+        if (tl && tl.branch) finalBranch = tl.branch;
+        if (tl && tl.branchManagerId) finalBmId = finalBmId || tl.branchManagerId;
       }
+      if (hrUser.branchManagerId) finalBmId = finalBmId || hrUser.branchManagerId;
+    }
+
+    finalBranch = finalBranch && /(bengaluru|bangalore)/i.test(finalBranch) ? 'Bengaluru' : 'Krishnagiri';
+    if (finalBmId && !finalBmName) {
+      const bm = await UserModel.findOne({ id: finalBmId }).lean();
+      if (bm) finalBmName = bm.name;
     }
 
     // Process screenshot
@@ -88,6 +103,9 @@ router.post('/submit', async (req, res) => {
       hrId,
       hrName: finalHrName || 'HR Team Member',
       hrCode: finalHrCode || '',
+      branch: finalBranch,
+      branchManagerId: finalBmId,
+      branchManagerName: finalBmName,
       candidateId: candidateId || '',
       candidateName: candidateName.trim(),
       candidatePhone: (candidatePhone || '').trim(),
@@ -141,15 +159,20 @@ router.get('/hr/:hrId', async (req, res) => {
 });
 
 // ==============================================================
-// 3. GET /admin/all - Admin retrieves all payment proofs with search
+// 3. GET /admin/all - Admin & Branch Manager retrieve payment proofs
 // ==============================================================
 router.get('/admin/all', async (req, res) => {
   try {
-    const { q, status } = req.query;
+    const { q, status, branch } = req.query;
     const filter = {};
 
     if (status && status !== 'all') {
       filter.status = status;
+    }
+
+    if (branch && branch !== 'all') {
+      const cleanBranch = /(bengaluru|bangalore)/i.test(branch) ? 'Bengaluru' : 'Krishnagiri';
+      filter.branch = cleanBranch;
     }
 
     if (q && q.trim()) {
@@ -163,7 +186,9 @@ router.get('/admin/all', async (req, res) => {
         { hrName: searchRegex },
         { hrCode: searchRegex },
         { bankName: searchRegex },
-        { jobTitle: searchRegex }
+        { jobTitle: searchRegex },
+        { branch: searchRegex },
+        { verifiedByName: searchRegex }
       ];
       if (!isNaN(numQuery)) {
         orConditions.push({ amount: numQuery });
@@ -176,16 +201,70 @@ router.get('/admin/all', async (req, res) => {
       BankProofModel.find({}).lean()
     ]);
 
-    const stats = {
-      total: allProofs.length,
-      pending: allProofs.filter(p => p.status === 'pending').length,
-      approved: allProofs.filter(p => p.status === 'approved').length,
-      rejected: allProofs.filter(p => p.status === 'rejected').length,
-      approvedAmount: allProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
-      pendingAmount: allProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    // Calculate Today's Date in IST (Asia/Kolkata)
+    const now = new Date();
+    const istDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+
+    const isToday = (dateVal) => {
+      if (!dateVal) return false;
+      try {
+        const dStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(dateVal));
+        return dStr === istDateStr;
+      } catch (e) {
+        return String(dateVal).startsWith(istDateStr);
+      }
     };
 
-    res.json({ proofs, stats });
+    // Filter proofs for stats
+    const branchProofs = branch && branch !== 'all' 
+      ? allProofs.filter(p => p.branch === (/(bengaluru|bangalore)/i.test(branch) ? 'Bengaluru' : 'Krishnagiri'))
+      : allProofs;
+
+    const stats = {
+      total: branchProofs.length,
+      pending: branchProofs.filter(p => p.status === 'pending').length,
+      approved: branchProofs.filter(p => p.status === 'approved').length,
+      rejected: branchProofs.filter(p => p.status === 'rejected').length,
+      approvedAmount: branchProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      pendingAmount: branchProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    };
+
+    // Today's Branch Approvals Breakdown for Admin
+    const kgTodayApproved = allProofs.filter(p => 
+      p.branch === 'Krishnagiri' && 
+      p.status === 'approved' && 
+      isToday(p.verifiedAt || p.updatedAt)
+    );
+    const blrTodayApproved = allProofs.filter(p => 
+      p.branch === 'Bengaluru' && 
+      p.status === 'approved' && 
+      isToday(p.verifiedAt || p.updatedAt)
+    );
+
+    const kgPending = allProofs.filter(p => p.branch === 'Krishnagiri' && p.status === 'pending');
+    const blrPending = allProofs.filter(p => p.branch === 'Bengaluru' && p.status === 'pending');
+
+    const todayBranchStats = {
+      todayDate: istDateStr,
+      krishnagiri: {
+        todayApprovedCount: kgTodayApproved.length,
+        todayApprovedAmount: kgTodayApproved.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+        pendingCount: kgPending.length,
+        pendingAmount: kgPending.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+        totalApprovedAmount: allProofs.filter(p => p.branch === 'Krishnagiri' && p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+      },
+      bengaluru: {
+        todayApprovedCount: blrTodayApproved.length,
+        todayApprovedAmount: blrTodayApproved.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+        pendingCount: blrPending.length,
+        pendingAmount: blrPending.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+        totalApprovedAmount: allProofs.filter(p => p.branch === 'Bengaluru' && p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+      },
+      todayTotalApprovedCount: kgTodayApproved.length + blrTodayApproved.length,
+      todayTotalApprovedAmount: kgTodayApproved.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) + blrTodayApproved.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    };
+
+    res.json({ proofs, stats, todayBranchStats });
   } catch (err) {
     console.error('Error fetching admin bank proofs:', err);
     res.status(500).json({ error: 'Failed to fetch bank proofs.' });
@@ -193,12 +272,12 @@ router.get('/admin/all', async (req, res) => {
 });
 
 // ==============================================================
-// 4. PUT /verify/:id - Admin Approves or Rejects Payment Proof
+// 4. PUT /verify/:id - Admin or Branch Manager Approves or Rejects Payment Proof
 // ==============================================================
 router.put('/verify/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNote, verifiedBy, verifiedByName } = req.body;
+    const { status, adminNote, verifiedBy, verifiedByName, verifiedByRole } = req.body;
 
     if (!['approved', 'rejected', 'pending'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status. Must be approved, rejected, or pending.' });
@@ -212,6 +291,7 @@ router.put('/verify/:id', async (req, res) => {
           adminNote: adminNote !== undefined ? adminNote : '',
           verifiedBy: verifiedBy || 'Admin',
           verifiedByName: verifiedByName || 'Admin Management',
+          verifiedByRole: verifiedByRole || 'admin',
           verifiedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         }
