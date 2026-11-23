@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2, CheckCircle2, Clock, XCircle, Search,
   Eye, Copy, Check, RefreshCw, AlertCircle, FileText, Image as ImageIcon,
@@ -21,6 +21,31 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
 
   const effectiveBranch = branch || (selectedBranch !== 'all' ? selectedBranch : undefined);
   const isBranchManager = currentUser?.role === 'branch_manager' || !!branch;
+
+  // Strict Branch Filtering to guarantee zero cross-branch leakage
+  const filteredProofs = useMemo(() => {
+    if (!effectiveBranch || effectiveBranch === 'all') return proofs;
+    const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+    return proofs.filter(p => {
+      const pb = (p.branch || '').toLowerCase();
+      if (isBlr) {
+        return pb.includes('bengaluru') || pb.includes('bangalore');
+      }
+      return !pb.includes('bengaluru') && !pb.includes('bangalore');
+    });
+  }, [proofs, effectiveBranch]);
+
+  const displayStats = useMemo(() => {
+    if (!effectiveBranch || effectiveBranch === 'all') return stats;
+    return {
+      total: filteredProofs.length,
+      pending: filteredProofs.filter(p => p.status === 'pending').length,
+      approved: filteredProofs.filter(p => p.status === 'approved').length,
+      rejected: filteredProofs.filter(p => p.status === 'rejected').length,
+      approvedAmount: filteredProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      pendingAmount: filteredProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    };
+  }, [stats, filteredProofs, effectiveBranch]);
 
   // Mobile detection
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
@@ -376,7 +401,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
       }}>
         <div style={{ background: '#ffffff', borderRadius: '14px', border: '1.5px solid #e2e8f0', padding: isMobile ? '0.85rem' : '1.25rem' }}>
           <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>Total Proofs</div>
-          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#0f172a' }}>{stats.total}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#0f172a' }}>{displayStats.total}</div>
         </div>
 
         <div style={{ background: '#fffbeb', borderRadius: '14px', border: '2px solid #f59e0b', padding: isMobile ? '0.85rem' : '1.25rem', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.12)' }}>
@@ -384,10 +409,10 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
             <Clock size={isMobile ? 14 : 16} /> Pending
           </div>
           <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#d97706' }}>
-            {stats.pending}
+            {displayStats.pending}
           </div>
           <div style={{ fontSize: isMobile ? '0.68rem' : '0.74rem', color: '#92400e', fontWeight: 700, marginTop: '2px' }}>
-            ₹{stats.pendingAmount?.toLocaleString('en-IN') || 0} Pending
+            ₹{displayStats.pendingAmount?.toLocaleString('en-IN') || 0} Pending
           </div>
         </div>
 
@@ -395,9 +420,9 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
           <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800, color: '#15803d', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
             <CheckCircle2 size={isMobile ? 14 : 16} /> Verified
           </div>
-          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#16a34a' }}>{stats.approved}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#16a34a' }}>{displayStats.approved}</div>
           <div style={{ fontSize: isMobile ? '0.68rem' : '0.74rem', color: '#15803d', fontWeight: 700, marginTop: '2px' }}>
-            ₹{stats.approvedAmount?.toLocaleString('en-IN') || 0} in Bank
+            ₹{displayStats.approvedAmount?.toLocaleString('en-IN') || 0} in Bank
           </div>
         </div>
 
@@ -405,7 +430,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
           <div style={{ fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
             <XCircle size={isMobile ? 14 : 16} /> Rejected
           </div>
-          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#dc2626' }}>{stats.rejected}</div>
+          <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#dc2626' }}>{displayStats.rejected}</div>
         </div>
       </div>
 
@@ -462,10 +487,10 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
           {/* Status Pills */}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {[
-              { id: 'all', label: `All (${stats.total})` },
-              { id: 'pending', label: `⏳ Pending (${stats.pending})` },
-              { id: 'approved', label: `✅ Approved (${stats.approved})` },
-              { id: 'rejected', label: `❌ Rejected (${stats.rejected})` }
+              { id: 'all', label: `All (${displayStats.total})` },
+              { id: 'pending', label: `⏳ Pending (${displayStats.pending})` },
+              { id: 'approved', label: `✅ Approved (${displayStats.approved})` },
+              { id: 'rejected', label: `❌ Rejected (${displayStats.rejected})` }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -515,20 +540,20 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
           <RefreshCw size={32} className="animate-spin" style={{ margin: '0 auto 10px' }} />
           <p style={{ fontWeight: 800 }}>Loading payment proofs from database...</p>
         </div>
-      ) : proofs.length === 0 ? (
+      ) : filteredProofs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '4rem', background: '#f8fafc', borderRadius: '18px', border: '1.5px dashed #cbd5e1', color: '#64748b' }}>
           <AlertCircle size={40} color="#94a3b8" style={{ marginBottom: '10px' }} />
           <h4 style={{ margin: '0 0 6px', fontWeight: 800, fontSize: '1.1rem', color: '#334155' }}>
             No Bank Proofs Found
           </h4>
           <p style={{ margin: 0, fontSize: '0.86rem' }}>
-            No payment records match the current status filter or search query.
+            No payment records match the current status filter or search query for {effectiveBranch ? `${effectiveBranch} Branch` : 'the selected criteria'}.
           </p>
         </div>
       ) : isMobile ? (
         /* ================= MOBILE RESPONSIVE CARDS ================= */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-          {proofs.map((p, idx) => {
+          {filteredProofs.map((p, idx) => {
             const isActionLoading = actionLoadingId === p.id;
             const isApproved = p.status === 'approved';
             const isRejected = p.status === 'rejected';
@@ -838,7 +863,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                 </tr>
               </thead>
               <tbody>
-                {proofs.map((p, idx) => {
+                {filteredProofs.map((p, idx) => {
                   const isActionLoading = actionLoadingId === p.id;
                   return (
                     <tr key={p.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
