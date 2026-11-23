@@ -4052,7 +4052,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </div>
             </div>
 
-                        <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'center' }}>
+                        <div style={{ marginTop: '2.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
               <button 
                 className="btn-primary" 
                 onClick={() => setActiveTab('applications')}
@@ -4060,6 +4060,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               >
                 View Recent Applications ➔
               </button>
+              <a
+                href="https://fic-placement-crm.vercel.app/dashboard"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  padding: '12px 28px',
+                  fontSize: '1.05rem',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  borderRadius: '8px',
+                  background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                  color: '#ffffff',
+                  textDecoration: 'none',
+                  boxShadow: '0 4px 12px rgba(124, 58, 237, 0.25)',
+                  transition: 'all 0.2s ease',
+                  cursor: 'pointer'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-1px)'}
+                onMouseOut={(e) => e.currentTarget.style.transform = 'none'}
+              >
+                🎓 Candidate Portal ↗
+              </a>
             </div>
 
             {(() => {
