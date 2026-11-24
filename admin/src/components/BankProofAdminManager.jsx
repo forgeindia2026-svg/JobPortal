@@ -5,6 +5,27 @@ import {
   CheckCheck, X, Filter, Download, Trash2
 } from 'lucide-react';
 
+export const isKgBmApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+  if (!isBm) return false;
+  const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+  return !vb.includes('bengaluru') && !vb.includes('bangalore');
+};
+
+export const isBlrBmApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+  if (!isBm) return false;
+  const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+  return vb.includes('bengaluru') || vb.includes('bangalore');
+};
+
+export const isAdminApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  return !isKgBmApproved(p) && !isBlrBmApproved(p);
+};
+
 export default function BankProofAdminManager({ API_URL, currentUser, branch }) {
   const [proofs, setProofs] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0, approvedAmount: 0, pendingAmount: 0 });
@@ -13,6 +34,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [approvalFilter, setApprovalFilter] = useState('all'); // 'all' | 'kg_bm' | 'blr_bm' | 'admin'
   const [selectedImage, setSelectedImage] = useState(null);
   const [copiedUtr, setCopiedUtr] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
@@ -22,30 +44,64 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
   const effectiveBranch = branch || (selectedBranch !== 'all' ? selectedBranch : undefined);
   const isBranchManager = currentUser?.role === 'branch_manager' || !!branch;
 
-  // Strict Branch Filtering to guarantee zero cross-branch leakage
+  // Strict Branch & Approval Filtering
   const filteredProofs = useMemo(() => {
-    if (!effectiveBranch || effectiveBranch === 'all') return proofs;
-    const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
-    return proofs.filter(p => {
-      const pb = (p.branch || '').toLowerCase();
-      if (isBlr) {
-        return pb.includes('bengaluru') || pb.includes('bangalore');
-      }
-      return !pb.includes('bengaluru') && !pb.includes('bangalore');
-    });
-  }, [proofs, effectiveBranch]);
+    let list = proofs;
+    if (effectiveBranch && effectiveBranch !== 'all') {
+      const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+      list = list.filter(p => {
+        const pb = (p.branch || '').toLowerCase();
+        if (isBlr) {
+          return pb.includes('bengaluru') || pb.includes('bangalore');
+        }
+        return !pb.includes('bengaluru') && !pb.includes('bangalore');
+      });
+    }
+
+    if (approvalFilter === 'kg_bm') {
+      list = list.filter(isKgBmApproved);
+    } else if (approvalFilter === 'blr_bm') {
+      list = list.filter(isBlrBmApproved);
+    } else if (approvalFilter === 'admin') {
+      list = list.filter(isAdminApproved);
+    }
+
+    return list;
+  }, [proofs, effectiveBranch, approvalFilter]);
 
   const displayStats = useMemo(() => {
-    if (!effectiveBranch || effectiveBranch === 'all') return stats;
+    let baseList = proofs;
+    if (effectiveBranch && effectiveBranch !== 'all') {
+      const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+      baseList = baseList.filter(p => {
+        const pb = (p.branch || '').toLowerCase();
+        if (isBlr) {
+          return pb.includes('bengaluru') || pb.includes('bangalore');
+        }
+        return !pb.includes('bengaluru') && !pb.includes('bangalore');
+      });
+    }
+
+    const approvedList = baseList.filter(p => p.status === 'approved');
+    const kgBmApprovedList = approvedList.filter(isKgBmApproved);
+    const blrBmApprovedList = approvedList.filter(isBlrBmApproved);
+    const adminApprovedList = approvedList.filter(isAdminApproved);
+
     return {
-      total: filteredProofs.length,
-      pending: filteredProofs.filter(p => p.status === 'pending').length,
-      approved: filteredProofs.filter(p => p.status === 'approved').length,
-      rejected: filteredProofs.filter(p => p.status === 'rejected').length,
-      approvedAmount: filteredProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
-      pendingAmount: filteredProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+      total: baseList.length,
+      pending: baseList.filter(p => p.status === 'pending').length,
+      approved: approvedList.length,
+      rejected: baseList.filter(p => p.status === 'rejected').length,
+      approvedAmount: approvedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      pendingAmount: baseList.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      krishnagiriBmApproved: kgBmApprovedList.length,
+      krishnagiriBmApprovedAmount: kgBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      bengaluruBmApproved: blrBmApprovedList.length,
+      bengaluruBmApprovedAmount: blrBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      adminApproved: adminApprovedList.length,
+      adminApprovedAmount: adminApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
     };
-  }, [stats, filteredProofs, effectiveBranch]);
+  }, [proofs, effectiveBranch]);
 
   // Mobile detection
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
@@ -110,6 +166,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
         ? `${currentUser.name} (${isBranchManager ? bmTitle : 'Super Admin'})`
         : (isBranchManager ? bmTitle : 'Super Admin Management');
       const verifiedByRole = isBranchManager ? 'branch_manager' : 'admin';
+      const verifiedBranch = isBranchManager ? (resolvedBranch || 'Krishnagiri') : '';
 
       const res = await fetch(`${API_URL}/api/bank-proofs/verify/${proofId}`, {
         method: 'PUT',
@@ -119,7 +176,8 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
           adminNote,
           verifiedBy: currentUser?.id || currentUser?._id || (isBranchManager ? 'branch_manager' : 'Admin'),
           verifiedByName,
-          verifiedByRole
+          verifiedByRole,
+          verifiedBranch
         })
       });
 
@@ -431,6 +489,117 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
             <XCircle size={isMobile ? 14 : 16} /> Rejected
           </div>
           <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#dc2626' }}>{displayStats.rejected}</div>
+        </div>
+      </div>
+
+      {/* Approval Authorities Breakdown KPI Cards */}
+      <div style={{ marginBottom: '1.25rem' }}>
+        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#475569', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span>🏢 Approval Authority Breakdown</span>
+          </div>
+          {approvalFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setApprovalFilter('all')}
+              style={{ fontSize: '0.72rem', background: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '6px', padding: '3px 9px', cursor: 'pointer', fontWeight: 800 }}
+            >
+              Clear Filter ✕
+            </button>
+          )}
+        </div>
+
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
+          gap: isMobile ? '0.65rem' : '1rem'
+        }}>
+          {/* Krishnagiri BM Approval Card */}
+          <div
+            onClick={() => setApprovalFilter(approvalFilter === 'kg_bm' ? 'all' : 'kg_bm')}
+            style={{
+              background: '#f0fdfa',
+              borderRadius: '14px',
+              border: approvalFilter === 'kg_bm' ? '2.5px solid #0d9488' : '1.5px solid #99f6e4',
+              padding: isMobile ? '0.85rem' : '1.15rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              boxShadow: approvalFilter === 'kg_bm' ? '0 4px 14px rgba(13, 148, 136, 0.2)' : 'none'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <span style={{ fontSize: isMobile ? '0.74rem' : '0.8rem', fontWeight: 800, color: '#0f766e' }}>
+                📍 Krishnagiri BM Approval
+              </span>
+              {approvalFilter === 'kg_bm' && (
+                <span style={{ fontSize: '0.65rem', background: '#0d9488', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>ACTIVE</span>
+              )}
+            </div>
+            <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#0f766e' }}>
+              {displayStats.krishnagiriBmApproved}
+            </div>
+            <div style={{ fontSize: isMobile ? '0.7rem' : '0.75rem', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
+              ₹{(displayStats.krishnagiriBmApprovedAmount || 0).toLocaleString('en-IN')} approved
+            </div>
+          </div>
+
+          {/* Bengaluru BM Approval Card */}
+          <div
+            onClick={() => setApprovalFilter(approvalFilter === 'blr_bm' ? 'all' : 'blr_bm')}
+            style={{
+              background: '#fdf4ff',
+              borderRadius: '14px',
+              border: approvalFilter === 'blr_bm' ? '2.5px solid #c026d3' : '1.5px solid #f0abfc',
+              padding: isMobile ? '0.85rem' : '1.15rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              boxShadow: approvalFilter === 'blr_bm' ? '0 4px 14px rgba(192, 38, 211, 0.2)' : 'none'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <span style={{ fontSize: isMobile ? '0.74rem' : '0.8rem', fontWeight: 800, color: '#86198f' }}>
+                📍 Bengaluru BM Approval
+              </span>
+              {approvalFilter === 'blr_bm' && (
+                <span style={{ fontSize: '0.65rem', background: '#c026d3', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>ACTIVE</span>
+              )}
+            </div>
+            <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#86198f' }}>
+              {displayStats.bengaluruBmApproved}
+            </div>
+            <div style={{ fontSize: isMobile ? '0.7rem' : '0.75rem', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
+              ₹{(displayStats.bengaluruBmApprovedAmount || 0).toLocaleString('en-IN')} approved
+            </div>
+          </div>
+
+          {/* Admin Approval Card */}
+          <div
+            onClick={() => setApprovalFilter(approvalFilter === 'admin' ? 'all' : 'admin')}
+            style={{
+              background: '#eff6ff',
+              borderRadius: '14px',
+              border: approvalFilter === 'admin' ? '2.5px solid #2563eb' : '1.5px solid #93c5fd',
+              padding: isMobile ? '0.85rem' : '1.15rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              boxShadow: approvalFilter === 'admin' ? '0 4px 14px rgba(37, 99, 235, 0.2)' : 'none'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <span style={{ fontSize: isMobile ? '0.74rem' : '0.8rem', fontWeight: 800, color: '#1e40af' }}>
+                👑 Admin Approval
+              </span>
+              {approvalFilter === 'admin' && (
+                <span style={{ fontSize: '0.65rem', background: '#2563eb', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>ACTIVE</span>
+              )}
+            </div>
+            <div style={{ fontSize: isMobile ? '1.5rem' : '1.85rem', fontWeight: 900, color: '#1d4ed8' }}>
+              {displayStats.adminApproved}
+            </div>
+            <div style={{ fontSize: isMobile ? '0.7rem' : '0.75rem', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
+              ₹{(displayStats.adminApprovedAmount || 0).toLocaleString('en-IN')} approved
+            </div>
+          </div>
         </div>
       </div>
 
@@ -784,6 +953,23 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                     <div style={{ fontSize: '0.74rem', color: isApproved ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
                       {isApproved ? (
                         <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                            {isKgBmApproved(p) && (
+                              <span style={{ fontSize: '0.68rem', background: '#0f766e', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                📍 Krishnagiri BM Approved
+                              </span>
+                            )}
+                            {isBlrBmApproved(p) && (
+                              <span style={{ fontSize: '0.68rem', background: '#86198f', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                📍 Bengaluru BM Approved
+                              </span>
+                            )}
+                            {isAdminApproved(p) && (
+                              <span style={{ fontSize: '0.68rem', background: '#1d4ed8', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                👑 Admin Approved
+                              </span>
+                            )}
+                          </div>
                           <div>✓ Verified in bank statement{p.verifiedAt ? ` on ${p.verifiedAt.split('T')[0]}` : ''}</div>
                           {p.verifiedByName && (
                             <div style={{ fontSize: '0.7rem', color: '#047857', marginTop: '2px', fontWeight: 800 }}>
@@ -979,9 +1165,26 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                       <td style={{ padding: '14px 16px' }}>
                         {p.status === 'approved' ? (
                           <div>
-                            <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '12px', fontSize: '0.76rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <CheckCircle2 size={13} /> Verified
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                              <span style={{ background: '#dcfce7', color: '#15803d', padding: '3px 8px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <CheckCircle2 size={13} /> Verified
+                              </span>
+                              {isKgBmApproved(p) && (
+                                <span style={{ fontSize: '0.68rem', background: '#0f766e', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                  📍 Krishnagiri BM
+                                </span>
+                              )}
+                              {isBlrBmApproved(p) && (
+                                <span style={{ fontSize: '0.68rem', background: '#86198f', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                  📍 Bengaluru BM
+                                </span>
+                              )}
+                              {isAdminApproved(p) && (
+                                <span style={{ fontSize: '0.68rem', background: '#1d4ed8', color: '#ffffff', padding: '2px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                  👑 Admin
+                                </span>
+                              )}
+                            </div>
                             {p.verifiedByName ? (
                               <div style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700, marginTop: '3px' }}>
                                 Approved by {p.verifiedByName}

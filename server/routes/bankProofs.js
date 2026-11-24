@@ -220,13 +220,44 @@ router.get('/admin/all', async (req, res) => {
       ? allProofs.filter(p => p.branch === (/(bengaluru|bangalore)/i.test(branch) ? 'Bengaluru' : 'Krishnagiri'))
       : allProofs;
 
+    const isKgBmApproved = (p) => {
+      if (p.status !== 'approved') return false;
+      const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+      if (!isBm) return false;
+      const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+      return !vb.includes('bengaluru') && !vb.includes('bangalore');
+    };
+
+    const isBlrBmApproved = (p) => {
+      if (p.status !== 'approved') return false;
+      const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+      if (!isBm) return false;
+      const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+      return vb.includes('bengaluru') || vb.includes('bangalore');
+    };
+
+    const isAdminApproved = (p) => {
+      if (p.status !== 'approved') return false;
+      return !isKgBmApproved(p) && !isBlrBmApproved(p);
+    };
+
+    const kgBmApprovedList = branchProofs.filter(isKgBmApproved);
+    const blrBmApprovedList = branchProofs.filter(isBlrBmApproved);
+    const adminApprovedList = branchProofs.filter(isAdminApproved);
+
     const stats = {
       total: branchProofs.length,
       pending: branchProofs.filter(p => p.status === 'pending').length,
       approved: branchProofs.filter(p => p.status === 'approved').length,
       rejected: branchProofs.filter(p => p.status === 'rejected').length,
       approvedAmount: branchProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
-      pendingAmount: branchProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+      pendingAmount: branchProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      krishnagiriBmApproved: kgBmApprovedList.length,
+      krishnagiriBmApprovedAmount: kgBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      bengaluruBmApproved: blrBmApprovedList.length,
+      bengaluruBmApprovedAmount: blrBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      adminApproved: adminApprovedList.length,
+      adminApprovedAmount: adminApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
     };
 
     // Today's Branch Approvals Breakdown for Admin
@@ -277,10 +308,24 @@ router.get('/admin/all', async (req, res) => {
 router.put('/verify/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNote, verifiedBy, verifiedByName, verifiedByRole } = req.body;
+    const { status, adminNote, verifiedBy, verifiedByName, verifiedByRole, verifiedBranch } = req.body;
 
     if (!['approved', 'rejected', 'pending'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status. Must be approved, rejected, or pending.' });
+    }
+
+    const proof = await BankProofModel.findOne({ id }).lean();
+    if (!proof) {
+      return res.status(404).json({ error: 'Payment proof not found.' });
+    }
+
+    let finalVerifiedBranch = verifiedBranch || '';
+    if (!finalVerifiedBranch && verifiedByName) {
+      if (/bengaluru|bangalore/i.test(verifiedByName)) finalVerifiedBranch = 'Bengaluru';
+      else if (/krishnagiri/i.test(verifiedByName)) finalVerifiedBranch = 'Krishnagiri';
+    }
+    if (!finalVerifiedBranch && verifiedByRole === 'branch_manager') {
+      finalVerifiedBranch = proof.branch || '';
     }
 
     const updated = await BankProofModel.findOneAndUpdate(
@@ -292,6 +337,7 @@ router.put('/verify/:id', async (req, res) => {
           verifiedBy: verifiedBy || 'Admin',
           verifiedByName: verifiedByName || 'Admin Management',
           verifiedByRole: verifiedByRole || 'admin',
+          verifiedBranch: finalVerifiedBranch,
           verifiedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         }
