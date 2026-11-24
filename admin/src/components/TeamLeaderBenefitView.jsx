@@ -565,22 +565,40 @@ export default function TeamLeaderBenefitView({ onBack }) {
 
               <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', flex: 1, textAlign: 'center' }}>
                 <div style={{ fontSize: '2rem' }}>⭐👥</div>
-                <div style={{ fontSize: '0.88rem', color: '#1e293b', fontWeight: 600, lineHeight: 1.4 }}>
-                  For each team member who completes <strong style={{ color: '#0f172a' }}>12 Applications & 6 Closures</strong> per week (Weekly Target), the TL will get:
+                <div style={{ fontSize: '0.92rem', color: '#0f172a', fontWeight: 800 }}>
+                  For Every Team HR who completes:
+                </div>
+
+                {/* Target Formula Pill */}
+                <div style={{
+                  background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+                  border: '2px solid #f59e0b',
+                  color: '#b91c1c',
+                  fontWeight: 900,
+                  fontSize: '0.98rem',
+                  padding: '8px 20px',
+                  borderRadius: '12px',
+                  boxShadow: '0 2px 8px rgba(245, 158, 11, 0.2)'
+                }}>
+                  12 Applications + 6 Closures / Wk
+                </div>
+
+                <div style={{ fontSize: '0.86rem', color: '#334155', fontWeight: 700 }}>
+                  The TL will get (Per HR):
                 </div>
 
                 <div style={{
                   background: 'linear-gradient(135deg, #b91c1c 0%, #dc2626 50%, #991b1b 100%)',
                   color: '#ffffff',
                   fontWeight: 900,
-                  fontSize: '1.4rem',
-                  padding: '8px 24px',
+                  fontSize: '1.45rem',
+                  padding: '8px 28px',
                   borderRadius: '14px',
                   boxShadow: '0 4px 14px rgba(220, 38, 38, 0.4)',
                   border: '2px solid #fde047',
                   letterSpacing: '0.5px'
                 }}>
-                  ₹1,500 Bonus / HR
+                  ₹1,500 Bonus
                 </div>
 
                 <div style={{
@@ -593,7 +611,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
                   border: '1.5px solid #99f6e4',
                   marginTop: '4px'
                 }}>
-                  Oru HR mudichaalum pothum • Ovvoru HR-kum ₹1,500 TL-ku add aagum (Per HR Bonus)
+                  ✓ Oru HR mudichaalum pothum • Ovvoru HR-kum ₹1,500 TL-ku add aagum
                 </div>
               </div>
             </div>
