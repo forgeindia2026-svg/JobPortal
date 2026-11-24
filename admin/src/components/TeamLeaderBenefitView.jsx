@@ -566,7 +566,7 @@ export default function TeamLeaderBenefitView({ onBack }) {
               <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', flex: 1, textAlign: 'center' }}>
                 <div style={{ fontSize: '2rem' }}>⭐👥</div>
                 <div style={{ fontSize: '0.88rem', color: '#1e293b', fontWeight: 600, lineHeight: 1.4 }}>
-                  If all team members complete <strong style={{ color: '#0f172a' }}>12 Applications & 6 Closures</strong> per week (Weekly Target), the TL will get:
+                  For each team member who completes <strong style={{ color: '#0f172a' }}>12 Applications & 6 Closures</strong> per week (Weekly Target), the TL will get:
                 </div>
 
                 <div style={{
@@ -580,20 +580,20 @@ export default function TeamLeaderBenefitView({ onBack }) {
                   border: '2px solid #fde047',
                   letterSpacing: '0.5px'
                 }}>
-                  ₹1,500 Bonus
+                  ₹1,500 Bonus / HR
                 </div>
 
                 <div style={{
                   fontSize: '0.78rem',
-                  color: '#64748b',
-                  fontWeight: 700,
-                  background: '#f8fafc',
-                  padding: '4px 12px',
+                  color: '#0f766e',
+                  fontWeight: 800,
+                  background: '#f0fdfa',
+                  padding: '6px 14px',
                   borderRadius: '10px',
-                  border: '1px solid #e2e8f0',
+                  border: '1.5px solid #99f6e4',
                   marginTop: '4px'
                 }}>
-                  For that week upon team target completion
+                  Oru HR mudichaalum pothum • Ovvoru HR-kum ₹1,500 TL-ku add aagum (Per HR Bonus)
                 </div>
               </div>
             </div>
