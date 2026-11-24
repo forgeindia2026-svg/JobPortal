@@ -49,6 +49,20 @@ export default function AdsManager({
   const [selectedBank, setSelectedBank] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
 
+  // Calendar Modal States (Matching Select Date / Range)
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [calendarTab, setCalendarTab] = useState('single'); // 'single' | 'range'
+  const [currentMonth, setCurrentMonth] = useState(() => new Date());
+  const [selectedSingleDate, setSelectedSingleDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeStartDate, setRangeStartDate] = useState(null);
+  const [rangeEndDate, setRangeEndDate] = useState(null);
+  const [customRangeApplied, setCustomRangeApplied] = useState(false);
+  const [activeDateLabel, setActiveDateLabel] = useState('');
+  const [dateCounts, setDateCounts] = useState({});
+
   // Modals
   const [showLogModal, setShowLogModal] = useState(false);
   const [showSuggestModal, setShowSuggestModal] = useState(false);
@@ -86,13 +100,34 @@ export default function AdsManager({
   const [sugPriority, setSugPriority] = useState('High');
   const [sugReason, setSugReason] = useState('');
 
+  const fetchDateCounts = async () => {
+    try {
+      const qBranch = isAdmin ? selectedBranch : managerBranch;
+      const url = `${API_URL}/api/ads/date-counts${qBranch && qBranch !== 'all' ? `?branch=${qBranch}` : ''}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      setDateCounts(data || {});
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    fetchDateCounts();
+  }, [selectedBranch]);
+
   // Fetch all ads & summary
   const fetchData = async () => {
     setLoading(true);
     try {
       const qBranch = isAdmin ? selectedBranch : managerBranch;
       const params = new URLSearchParams();
-      if (period) params.append('period', period);
+      if (customRangeApplied && rangeStartDate) {
+        params.append('startDate', rangeStartDate);
+        params.append('endDate', rangeEndDate || rangeStartDate);
+      } else if (period) {
+        params.append('period', period);
+      }
       if (qBranch && qBranch !== 'all') params.append('branch', qBranch);
       if (selectedBank && selectedBank !== 'all') params.append('bankId', selectedBank);
       if (selectedStatus && selectedStatus !== 'all') params.append('status', selectedStatus);
@@ -118,6 +153,149 @@ export default function AdsManager({
       setLoading(false);
       setRefreshing(false);
     }
+  };
+
+  const handlePresetSelect = (id) => {
+    setCustomRangeApplied(false);
+    setRangeStartDate(null);
+    setRangeEndDate(null);
+    setActiveDateLabel('');
+    setPeriod(id);
+  };
+
+  // Calendar Navigation & Helpers
+  const prevMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
+  };
+
+  const nextMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  };
+
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const monthTitle = `${monthNames[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
+
+  const getCalendarDays = () => {
+    const year = currentMonth.getFullYear();
+    const month = currentMonth.getMonth();
+    const firstDayIndex = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const days = [];
+    for (let i = 0; i < firstDayIndex; i++) {
+      days.push({ dayNumber: null, dateKey: null });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      days.push({ dayNumber: d, dateKey });
+    }
+    return days;
+  };
+
+  const isDaySelected = (dateKey) => {
+    if (!dateKey) return false;
+    if (calendarTab === 'single') {
+      return selectedSingleDate === dateKey;
+    }
+    return rangeStartDate === dateKey || rangeEndDate === dateKey;
+  };
+
+  const isDayInRange = (dateKey) => {
+    if (!dateKey || calendarTab !== 'range' || !rangeStartDate || !rangeEndDate) return false;
+    return dateKey > rangeStartDate && dateKey < rangeEndDate;
+  };
+
+  const handleDayClick = (dateKey) => {
+    if (!dateKey) return;
+    if (calendarTab === 'single') {
+      setSelectedSingleDate(dateKey);
+    } else {
+      if (!rangeStartDate || (rangeStartDate && rangeEndDate)) {
+        setRangeStartDate(dateKey);
+        setRangeEndDate(null);
+      } else {
+        if (dateKey < rangeStartDate) {
+          setRangeStartDate(dateKey);
+        } else {
+          setRangeEndDate(dateKey);
+        }
+      }
+    }
+  };
+
+  const applyCalendarSelection = () => {
+    if (calendarTab === 'single') {
+      if (!selectedSingleDate) return;
+      setCustomRangeApplied(true);
+      setRangeStartDate(selectedSingleDate);
+      setRangeEndDate(selectedSingleDate);
+      setPeriod('custom');
+      const parts = selectedSingleDate.split('-');
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      setActiveDateLabel(d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }));
+    } else {
+      if (!rangeStartDate) return;
+      setCustomRangeApplied(true);
+      const end = rangeEndDate || rangeStartDate;
+      setRangeEndDate(end);
+      setPeriod('custom');
+      const startParts = rangeStartDate.split('-');
+      const endParts = end.split('-');
+      const dStart = new Date(Number(startParts[0]), Number(startParts[1]) - 1, Number(startParts[2]));
+      const dEnd = new Date(Number(endParts[0]), Number(endParts[1]) - 1, Number(endParts[2]));
+      const startStr = dStart.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      const endStr = dEnd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      setActiveDateLabel(startStr === endStr ? startStr : `${startStr} - ${endStr}`);
+    }
+    setShowCalendarModal(false);
+  };
+
+  const applyPresetInModal = (presetId) => {
+    const now = new Date();
+    const formatYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const todayStr = formatYMD(now);
+
+    if (presetId === 'today') {
+      setCalendarTab('single');
+      setSelectedSingleDate(todayStr);
+      setRangeStartDate(todayStr);
+      setRangeEndDate(todayStr);
+      setCurrentMonth(now);
+    } else if (presetId === 'yesterday') {
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      const yStr = formatYMD(y);
+      setCalendarTab('single');
+      setSelectedSingleDate(yStr);
+      setRangeStartDate(yStr);
+      setRangeEndDate(yStr);
+      setCurrentMonth(y);
+    } else if (presetId === 'last_7_days') {
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      const sStr = formatYMD(s);
+      setCalendarTab('range');
+      setRangeStartDate(sStr);
+      setRangeEndDate(todayStr);
+      setCurrentMonth(now);
+    } else if (presetId === 'this_month') {
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setCalendarTab('range');
+      setRangeStartDate(formatYMD(first));
+      setRangeEndDate(formatYMD(last));
+      setCurrentMonth(now);
+    }
+  };
+
+  const resetCalendarFilter = () => {
+    setCustomRangeApplied(false);
+    setRangeStartDate(null);
+    setRangeEndDate(null);
+    setActiveDateLabel('');
+    setPeriod('today');
+    setShowCalendarModal(false);
   };
 
   useEffect(() => {
@@ -630,12 +808,12 @@ export default function AdsManager({
           </span>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {PERIOD_FILTERS.map((f) => {
-              const active = period === f.id;
+              const active = !customRangeApplied && period === f.id;
               return (
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => setPeriod(f.id)}
+                  onClick={() => handlePresetSelect(f.id)}
                   style={{
                     padding: '6px 12px',
                     borderRadius: '8px',
@@ -656,6 +834,33 @@ export default function AdsManager({
                 </button>
               );
             })}
+
+            {/* Calendar Trigger Button */}
+            <button
+              type="button"
+              onClick={() => {
+                fetchDateCounts();
+                setShowCalendarModal(true);
+              }}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                fontSize: '0.8rem',
+                fontWeight: customRangeApplied ? 700 : 600,
+                cursor: 'pointer',
+                border: customRangeApplied ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                background: customRangeApplied ? '#eff6ff' : '#ffffff',
+                color: customRangeApplied ? '#1d4ed8' : '#334155',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: customRangeApplied ? '0 1px 3px rgba(37,99,235,0.2)' : 'none',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              <span>📅</span>
+              <span>{customRangeApplied && activeDateLabel ? activeDateLabel : 'Calendar'}</span>
+            </button>
           </div>
         </div>
 
@@ -1716,6 +1921,302 @@ export default function AdsManager({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Select Date / Range Calendar Modal (Matching Reference) */}
+      {showCalendarModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(15, 23, 42, 0.65)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '16px'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: '22px',
+            maxWidth: '380px',
+            width: '100%',
+            padding: '22px',
+            boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
+            position: 'relative'
+          }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '26px' }}>📅</span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                    Select Date / Range
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                    Filter ads & stats by specific day or range
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCalendarModal(false)}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '16px',
+                  border: 'none',
+                  background: '#f1f5f9',
+                  color: '#64748b',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Mode Switcher Tabs */}
+            <div style={{
+              display: 'flex',
+              background: '#f1f5f9',
+              borderRadius: '12px',
+              padding: '4px',
+              marginBottom: '16px'
+            }}>
+              <button
+                type="button"
+                onClick={() => setCalendarTab('single')}
+                style={{
+                  flex: 1,
+                  padding: '9px 0',
+                  borderRadius: '9px',
+                  border: 'none',
+                  fontSize: '0.825rem',
+                  fontWeight: calendarTab === 'single' ? 800 : 600,
+                  background: calendarTab === 'single' ? '#ffffff' : 'transparent',
+                  color: calendarTab === 'single' ? '#0f172a' : '#64748b',
+                  cursor: 'pointer',
+                  boxShadow: calendarTab === 'single' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                Single Date
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarTab('range')}
+                style={{
+                  flex: 1,
+                  padding: '9px 0',
+                  borderRadius: '9px',
+                  border: 'none',
+                  fontSize: '0.825rem',
+                  fontWeight: calendarTab === 'range' ? 800 : 600,
+                  background: calendarTab === 'range' ? '#ffffff' : 'transparent',
+                  color: calendarTab === 'range' ? '#0f172a' : '#64748b',
+                  cursor: 'pointer',
+                  boxShadow: calendarTab === 'range' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                Date Range
+              </button>
+            </div>
+
+            {/* Month Navigation */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <button
+                type="button"
+                onClick={prevMonth}
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '17px',
+                  border: '1px solid #e2e8f0',
+                  background: '#ffffff',
+                  color: '#334155',
+                  fontSize: '18px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                ‹
+              </button>
+              <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                {monthTitle}
+              </span>
+              <button
+                type="button"
+                onClick={nextMonth}
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '17px',
+                  border: '1px solid #e2e8f0',
+                  background: '#ffffff',
+                  color: '#334155',
+                  fontSize: '18px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                ›
+              </button>
+            </div>
+
+            {/* Days of Week Header */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', marginBottom: '8px' }}>
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                <div key={d} style={{ textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#64748b' }}>
+                  {d}
+                </div>
+              ))}
+            </div>
+
+            {/* Days Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px 0', marginBottom: '16px' }}>
+              {getCalendarDays().map((item, idx) => {
+                if (!item.dayNumber) {
+                  return <div key={`blank-${idx}`} style={{ height: '48px' }} />;
+                }
+                const isSelected = isDaySelected(item.dateKey);
+                const isInRange = isDayInRange(item.dateKey);
+                const count = dateCounts[item.dateKey];
+
+                return (
+                  <button
+                    key={item.dateKey}
+                    type="button"
+                    onClick={() => handleDayClick(item.dateKey)}
+                    style={{
+                      height: '48px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: isSelected ? '10px' : isInRange ? '0' : '8px',
+                      border: isSelected ? '2px solid #2563eb' : 'none',
+                      background: isSelected ? '#eff6ff' : isInRange ? '#f1f5f9' : 'transparent',
+                      cursor: 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    <span style={{
+                      fontSize: '0.875rem',
+                      fontWeight: isSelected ? 800 : 700,
+                      color: isSelected ? '#2563eb' : '#1e293b'
+                    }}>
+                      {item.dayNumber}
+                    </span>
+                    {count !== undefined && count > 0 && (
+                      <span style={{
+                        marginTop: '2px',
+                        background: isSelected ? '#2563eb' : '#dbeafe',
+                        color: isSelected ? '#ffffff' : '#1d4ed8',
+                        fontSize: '0.62rem',
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: '10px',
+                        minWidth: '16px',
+                        textAlign: 'center'
+                      }}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Presets Row at Bottom */}
+            <div style={{
+              display: 'flex',
+              gap: '6px',
+              paddingTop: '12px',
+              borderTop: '1px solid #f1f5f9',
+              marginBottom: '14px'
+            }}>
+              {[
+                { label: 'Today', id: 'today' },
+                { label: 'Yesterday', id: 'yesterday' },
+                { label: 'Last 7 Days', id: 'last_7_days' },
+                { label: 'This Month', id: 'this_month' }
+              ].map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPresetInModal(p.id)}
+                  style={{
+                    flex: 1,
+                    padding: '6px 4px',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    background: '#ffffff',
+                    color: '#475569',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Footer Buttons */}
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={resetCalendarFilter}
+                style={{
+                  flex: 1,
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: '1px solid #e2e8f0',
+                  background: '#ffffff',
+                  color: '#64748b',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={applyCalendarSelection}
+                style={{
+                  flex: 2,
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#2563eb',
+                  color: '#ffffff',
+                  fontSize: '0.85rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(37,99,235,0.25)'
+                }}
+              >
+                Apply Filter
+              </button>
+            </div>
           </div>
         </div>
       )}

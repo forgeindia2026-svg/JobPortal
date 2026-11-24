@@ -14,7 +14,7 @@ function buildIdQuery(id) {
 /**
  * Helper to compute date range strings in 'YYYY-MM-DD'
  */
-function getDateRange(period = 'today', customDate = '', monthYear = '') {
+function getDateRange(period = 'today', customDate = '', monthYear = '', startDateParam = '', endDateParam = '') {
   const now = new Date();
   const formatYMD = (d) => {
     const year = d.getFullYear();
@@ -22,6 +22,10 @@ function getDateRange(period = 'today', customDate = '', monthYear = '') {
     const day = String(d.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   };
+
+  if (startDateParam && endDateParam) {
+    return { startDate: startDateParam, endDate: endDateParam };
+  }
 
   if (customDate) {
     return { startDate: customDate, endDate: customDate };
@@ -74,11 +78,11 @@ function getDateRange(period = 'today', customDate = '', monthYear = '') {
  */
 router.get('/', async (req, res) => {
   try {
-    const { period, date, monthYear, branch, bankId, status } = req.query;
+    const { period, date, monthYear, branch, bankId, status, startDate: qStart, endDate: qEnd } = req.query;
 
     const filter = {};
 
-    const { startDate, endDate } = getDateRange(period || (date ? '' : 'all'), date, monthYear);
+    const { startDate, endDate } = getDateRange(period || ((date || qStart) ? '' : 'all'), date, monthYear, qStart, qEnd);
     if (startDate && endDate) {
       if (startDate === endDate) {
         filter.date = startDate;
@@ -139,10 +143,10 @@ router.get('/', async (req, res) => {
  */
 router.get('/summary', async (req, res) => {
   try {
-    const { period, date, monthYear, branch, bankId } = req.query;
+    const { period, date, monthYear, branch, bankId, startDate: qStart, endDate: qEnd } = req.query;
 
     const filter = {};
-    const { startDate, endDate } = getDateRange(period || (date ? '' : 'today'), date, monthYear);
+    const { startDate, endDate } = getDateRange(period || ((date || qStart) ? '' : 'today'), date, monthYear, qStart, qEnd);
     if (startDate && endDate) {
       if (startDate === endDate) {
         filter.date = startDate;
@@ -219,6 +223,32 @@ router.get('/summary', async (req, res) => {
   } catch (err) {
     console.error('Error fetching ads summary:', err);
     res.status(500).json({ error: 'Failed to fetch ads summary.' });
+  }
+});
+
+/**
+ * GET /api/ads/date-counts
+ * Returns object mapping 'YYYY-MM-DD' -> count of ad campaigns
+ */
+router.get('/date-counts', async (req, res) => {
+  try {
+    const { branch } = req.query;
+    const filter = {};
+    if (branch && branch.toLowerCase() !== 'all') {
+      const isBlr = /(bengaluru|bangalore)/i.test(branch);
+      filter.branch = isBlr ? /(bengaluru|bangalore)/i : /krishnagiri/i;
+    }
+    const campaigns = await AdCampaignModel.find(filter, { date: 1 }).lean();
+    const counts = {};
+    campaigns.forEach(c => {
+      if (c && c.date) {
+        counts[c.date] = (counts[c.date] || 0) + 1;
+      }
+    });
+    res.json(counts);
+  } catch (err) {
+    console.error('Error fetching ads date counts:', err);
+    res.status(500).json({ error: 'Failed to fetch ads date counts.' });
   }
 });
 
