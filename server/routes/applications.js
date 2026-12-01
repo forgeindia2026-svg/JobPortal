@@ -7,7 +7,31 @@ let metaCache = {
   data: null,
   timestamp: 0,
 };
-const CACHE_TTL_MS = 20000; // 20s cache
+const CACHE_TTL_MS = 60000; // 60s cache
+
+// In-memory cache for full GET /api/applications list (stale-while-revalidate + auto-warmed)
+let appsListCache = {
+  data: null,
+  timestamp: 0,
+  refreshing: false,
+};
+const APPS_CACHE_TTL_MS = 120000; // 2 min fresh
+const APPS_STALE_TTL_MS = 600000; // 10 min stale-while-revalidate
+
+function invalidateAppsCache() {
+  appsListCache.timestamp = 0;
+  // Re-warm in background so next user never waits
+  setTimeout(() => warmAppsCache().catch(() => {}), 50);
+}
+
+router.use((req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) invalidateAppsCache();
+    });
+  }
+  next();
+});
 
 async function getCachedMeta() {
   const now = Date.now();
@@ -37,6 +61,20 @@ async function getCachedMeta() {
 router.get('/', async (req, res) => {
   try {
     const { candidateId, status, jobId, mobile, email, limit } = req.query;
+
+    const isUnfiltered = !candidateId && !status && !jobId && !mobile && !email && !limit;
+    if (isUnfiltered && appsListCache.data) {
+      const age = Date.now() - appsListCache.timestamp;
+      if (age < APPS_CACHE_TTL_MS) {
+        return res.json(appsListCache.data);
+      }
+      if (age < APPS_STALE_TTL_MS) {
+        if (!appsListCache.refreshing) {
+          warmAppsCache().catch(() => {});
+        }
+        return res.json(appsListCache.data);
+      }
+    }
 
     const mongoFilter = {};
     if (candidateId) mongoFilter.candidateId = candidateId;
@@ -171,6 +209,9 @@ router.get('/', async (req, res) => {
       };
     });
 
+    if (isUnfiltered) {
+      appsListCache = { data: populated, timestamp: Date.now() };
+    }
     res.json(populated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch applications from MongoDB Atlas.' });
@@ -180,7 +221,8 @@ router.get('/', async (req, res) => {
 // POST /api/applications (Candidate applies for job or Admin manually adds application)
 router.post('/', async (req, res) => {
   try {
-    const { candidateId, jobId, resumeUrl, coverNotes, referredBy, paymentId, paymentAmount, status, appliedAt, adminNotes, isAdminManual } = req.body;
+    const { candidateId, jobId, resumeUrl, coverNotes, referredBy, paymentId, paymentAmount, status, appliedAt, adminNotes, isAdminManual, isEnquiry, enquiryCategory } = req.body;
+    const isEnquirySubmission = Boolean(isEnquiry) || String(status || '').toLowerCase() === 'enquiry';
 
     if (!jobId) {
       return res.status(400).json({ error: 'Job ID is required.' });
@@ -260,12 +302,14 @@ router.post('/', async (req, res) => {
 
     const effectiveCandId = cand ? cand.id : (candidateId || 'cand_' + Date.now());
 
-    let finalPaymentAmount = paymentAmount;
+    let finalPaymentAmount = isEnquirySubmission ? 0 : paymentAmount;
     const jobTitleLower = (job && job.title) ? String(job.title).toLowerCase() : '';
     const jobCompLower = (job && job.companyName) ? String(job.companyName).toLowerCase() : '';
     const isItFreeInternship = jobTitleLower.includes('free') || jobTitleLower.includes('internship') || jobCompLower.includes('free') || jobCompLower.includes('internship') || job?.itCategory === 'Internship';
     const isItPaidProgram = !isItFreeInternship && ((job && job.isFicFlow) || job?.categoryId === 'cat_it' || jobCompLower.includes('fic') || jobCompLower.includes('it training'));
-    if (isItPaidProgram) {
+    if (isEnquirySubmission) {
+      finalPaymentAmount = 0;
+    } else if (isItPaidProgram) {
       finalPaymentAmount = 1499;
     } else if (finalPaymentAmount === undefined || finalPaymentAmount === null) {
       if (jobCompLower.includes('suryoday')) {
@@ -285,7 +329,7 @@ router.post('/', async (req, res) => {
       const referrer = await UserModel.findOne({ referralCode: referredBy }).lean();
       
       if (referrer) {
-        let hrId = referrer.role === 'hr' ? referrer.id : referrer.parentHrId;
+        let hrId = ['hr', 'wfh_hr'].includes(referrer.role) ? referrer.id : referrer.parentHrId;
         
         // 1. Calculate HR Incentive
         const itProc = db.itTrainingProcesses?.find(p => p.id === jobId);
@@ -372,7 +416,9 @@ router.post('/', async (req, res) => {
       companyId: job.companyId,
       categoryId: job.categoryId,
       candidateDetails: cDet,
-      status: status || 'Applied',
+      status: isEnquirySubmission ? 'Enquiry' : (status || 'Applied'),
+      isEnquiry: isEnquirySubmission,
+      enquiryCategory: enquiryCategory || '',
       statusUpdatedAt: new Date().toISOString(),
       ...(status && (String(status).toLowerCase().includes('select') || String(status).toLowerCase().includes('closed') || String(status).toLowerCase().includes('join') || String(status).toLowerCase().includes('hired') || String(status).toLowerCase().includes('convert')) ? { selectedAt: new Date().toISOString(), closedAt: new Date().toISOString() } : {}),
       appliedAt: appliedAt || new Date().toISOString(),
@@ -623,6 +669,104 @@ router.put('/:id/manipal-payout', async (req, res) => {
     res.status(500).json({ error: 'Server error updating Manipal payout' });
   }
 });
+
+async function warmAppsCache() {
+  if (appsListCache.refreshing) return;
+  appsListCache.refreshing = true;
+  try {
+    const [rawApps, meta] = await Promise.all([
+      ApplicationModel.find({}).lean().sort({ appliedAt: -1, createdAt: -1 }),
+      getCachedMeta(),
+    ]);
+    const candIds = [...new Set((rawApps || []).map(a => a.candidateId).filter(Boolean))];
+    const candidates = candIds.length
+      ? await CandidateModel.find({ id: { $in: candIds } }, 'id name email mobile location qualification experience resumeUrl').lean()
+      : [];
+    const candidatesMap = new Map((candidates || []).map(c => [c.id, c]));
+    const { users, hrUsersMap, jobsMap, companiesMap, itProcessesMap } = meta;
+    const usersById = new Map((users || []).map(u => [String(u.id || u._id), u]));
+
+    const populated = (rawApps || []).map(app => {
+      const refUser = hrUsersMap[String(app.referredBy || '').toLowerCase()];
+      const isAgent = Boolean(refUser && refUser.role === 'agent');
+      const parentHr = isAgent && refUser.parentHrId ? usersById.get(String(refUser.parentHrId)) : null;
+      const refHrName = isAgent
+        ? (parentHr ? parentHr.name : (app.referringHrName || 'Unknown HR'))
+        : (refUser ? refUser.name : (app.referredBy || 'Direct'));
+      const candidate = candidatesMap.get(app.candidateId) || app.candidateDetails || {};
+      let job = jobsMap.get(app.jobId);
+      if (!job) {
+        const itProc = itProcessesMap.get(app.jobId);
+        if (itProc) {
+          const compName = itProc.itCategory === 'Course' ? 'FIC IT Courses' : itProc.itCategory === 'Internship' ? 'FIC Free IT Internship' : itProc.itCategory === 'Fast Track' ? 'FIC Fast Track IT Training' : 'FIC IT Training & Placement';
+          const procTag = itProc.processName ? ` (${itProc.processName.toUpperCase()})` : '';
+          job = {
+            id: itProc.id,
+            title: `${itProc.role || 'IT Trainee'}${procTag}`,
+            processName: itProc.processName,
+            role: itProc.role,
+            itCategory: itProc.itCategory,
+            isFicFlow: itProc.itCategory !== 'Internship',
+            location: itProc.location || 'PAN INDIA',
+            companyId: 'comp_fic_it',
+            companyName: compName
+          };
+        }
+      }
+      const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
+      let computedPaymentAmount = app.paymentAmount;
+      if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
+        const jTitle = (job?.title || '').toLowerCase();
+        const jComp = (company?.name || job?.companyName || '').toLowerCase();
+        if (jComp.includes('suryoday')) computedPaymentAmount = 49;
+        else if (jTitle.includes('casa')) computedPaymentAmount = 149;
+        else if (job?.isFicFlow || job?.categoryId === 'cat_it' || jComp.includes('fic') || jComp.includes('it training')) computedPaymentAmount = 1499;
+        else computedPaymentAmount = 49;
+      }
+      let fallbackHrIncentive = 0;
+      if (Number(computedPaymentAmount) >= 1499 || job?.isFicFlow) {
+        fallbackHrIncentive = job?.hrIncentivePaid || 0;
+      } else {
+        fallbackHrIncentive = job?.hrIncentiveFree !== undefined ? job.hrIncentiveFree : (job?.hrIncentiveAmount || 0);
+      }
+      let actualHrIncentive = app.incentiveAmount;
+      if (actualHrIncentive > 0 && Number(computedPaymentAmount) < 1499 && !job?.isFicFlow) {
+        if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
+          actualHrIncentive = fallbackHrIncentive;
+        }
+      }
+      return {
+        ...app,
+        candidateName: candidate.name || app.candidateDetails?.name || 'Unknown Candidate',
+        candidateEmail: candidate.email || app.candidateDetails?.email || '',
+        candidateMobile: candidate.mobile || app.candidateDetails?.mobile || '',
+        candidateLocation: candidate.location || app.candidateDetails?.location || '',
+        candidateQualification: candidate.qualification || app.candidateDetails?.qualification || '',
+        candidateExperience: candidate.experience || app.candidateDetails?.experience || '',
+        resumeUrl: app.resumeUrl || candidate.resumeUrl || '',
+        incentiveAmount: actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive,
+        referringHrName: refHrName,
+        isPartnerApplication: isAgent,
+        partnerName: isAgent ? refUser.name : null,
+        jobTitle: job ? job.title : (app.jobTitle || 'Untitled Job'),
+        processName: app.processName || job?.processName || '',
+        itCategory: job?.itCategory || '',
+        jobLocation: job ? job.location : '',
+        companyName: company.name || (job ? job.companyName : 'Unknown Company'),
+        companyLogo: company.logo || '',
+        paymentAmount: Number(computedPaymentAmount),
+      };
+    });
+    appsListCache.data = populated;
+    appsListCache.timestamp = Date.now();
+  } catch (err) {
+    console.warn('Background apps cache warm failed:', err.message);
+  } finally {
+    appsListCache.refreshing = false;
+  }
+}
+
+setTimeout(() => warmAppsCache().catch(() => {}), 2500);
 
 module.exports = router;
 

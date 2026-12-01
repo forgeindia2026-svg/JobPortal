@@ -10,7 +10,8 @@ export default function JobDetailModal({
   itProcesses = [],
   onSelectItProcess,
   isDirectJobLink = false,
-  onExploreAll = null
+  onExploreAll = null,
+  isEnquiryMode = false
 }) {
   const [currentSubView, setCurrentSubView] = React.useState('main'); // 'main', 'afterSelection', or 'ficTraining'
   const [expandedAfterSelection, setExpandedAfterSelection] = React.useState(false);
@@ -175,6 +176,7 @@ export default function JobDetailModal({
       'Hero Housing Finance': '/logos/hero_housing_finance.webp',
     'FIC IT Training & Placement': '/logo.png',
     'FIC IT Training': '/logo.png',
+    'FIC HR Hiring': '/logo.png',
     'FIC': '/logo.png'
   };
 
@@ -187,18 +189,18 @@ export default function JobDetailModal({
   const itCategory = job.itCategory || 'Placement';
   const isHoldOn = job?.status && job.status.toLowerCase() === 'hold on';
   
-  let labelApply = 'Apply Now';
+  let labelApply = isEnquiryMode ? 'Enquiry Now' : 'Apply Now';
   let labelResponsibilities = 'Roles & Responsibilities';
   let labelOverview = 'Job Overview';
   let labelSelection = 'INTERVIEW SELECTION';
 
   if (isItJob && itCategory === 'Course') {
-    labelApply = 'Enroll Now';
+    labelApply = isEnquiryMode ? 'Enquiry Now' : 'Enroll Now';
     labelResponsibilities = "Course Curriculum & What You'll Learn";
     labelOverview = 'Program Overview';
     labelSelection = 'ENROLLMENT PROCESS';
   } else if (isItJob && itCategory === 'Internship') {
-    labelApply = 'Apply for Internship';
+    labelApply = isEnquiryMode ? 'Enquiry Now' : 'Apply for Internship';
     labelResponsibilities = 'Internship Responsibilities';
     labelOverview = 'Internship Overview';
     labelSelection = 'SELECTION PROCESS';
@@ -235,22 +237,24 @@ export default function JobDetailModal({
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {/* SUMMARY CARDS: COST & TRAINING PERIOD (DYNAMIC ADMIN VALUES) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-            <div style={{
-              background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-              border: '1.5px solid #93c5fd',
-              borderRadius: '14px',
-              padding: '1.1rem 1.25rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px'
-            }}>
-              <span style={{ fontSize: '0.725rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.04em' }}>
-                💳 FIC Training Cost
-              </span>
-              <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1e3a8a' }}>
-                {job.interviewCrackFee || job.trainingFee || '30,000'}
-              </span>
-            </div>
+            {!isEnquiryMode && (
+              <div style={{
+                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '14px',
+                padding: '1.1rem 1.25rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px'
+              }}>
+                <span style={{ fontSize: '0.725rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.04em' }}>
+                  💳 FIC Training Cost
+                </span>
+                <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1e3a8a' }}>
+                  {job.interviewCrackFee || job.trainingFee || '30,000'}
+                </span>
+              </div>
+            )}
 
             <div style={{
               background: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
@@ -623,6 +627,7 @@ export default function JobDetailModal({
 
 
           {/* COURSE / TRAINING FEES (IMAGE 2 CARD RESTORED) */}
+          {!isEnquiryMode && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#dbeafe', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -668,14 +673,16 @@ export default function JobDetailModal({
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '4px' }}>
-                <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                    Course / Training Fee Amount
-                  </span>
-                  <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a' }}>
-                    {job.trainingFee || '2,90,000 (Including GST)'}
-                  </span>
-                </div>
+                {!isEnquiryMode && (
+                  <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
+                      Course / Training Fee Amount
+                    </span>
+                    <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a' }}>
+                      {job.trainingFee || '2,90,000 (Including GST)'}
+                    </span>
+                  </div>
+                )}
 
                 <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
@@ -694,6 +701,7 @@ export default function JobDetailModal({
               )}
             </div>
           </div>
+          )}
 
 
 
@@ -847,8 +855,8 @@ export default function JobDetailModal({
       </div>
 
       <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        {/* IT TRAINING PROCESS BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3...) - ONLY for IT Training jobs */}
-        {isItJob && (job.itCategory === 'Placement' || job.itCategory === 'Fast Track') && itProcesses && itProcesses.length > 1 && (
+        {/* IT TRAINING PROCESS BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3...) - hidden in Enquiry Mode */}
+        {!isEnquiryMode && isItJob && (job.itCategory === 'Placement' || job.itCategory === 'Fast Track') && itProcesses && itProcesses.length > 1 && (
           <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', borderBottom: '1.5px solid #f1f5f9' }}>
             {[...itProcesses].sort((a, b) => {
               const numA = (String(a.processName || '').match(/\d+/) || [999])[0];
@@ -895,9 +903,27 @@ export default function JobDetailModal({
         {/* INFOGRAPHIC POSTER GRID (3 COLUMNS x 2 ROWS GUARANTEED ON ALL SCREENS INCLUDING MOBILE) */}
         <div className="infographic-poster-container">
           {job.programName && (
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: '0 0 1.25rem 0' }}>
-              {job.programName}
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '1.25rem' }}>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                {job.programName}
+              </h2>
+              {isEnquiryMode && itCategory === 'Course' && (
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  background: '#ecfdf5',
+                  border: '1.5px solid #86efac',
+                  color: '#166534',
+                  fontWeight: 800,
+                  fontSize: '0.88rem'
+                }}>
+                  🎁 1 Week Basic Training Free
+                </span>
+              )}
+            </div>
           )}
           <div className={`infographic-poster-grid ${itCategory === 'Course' || itCategory === 'Internship' ? 'course-grid' : ''}`}>
             {/* ITEM 1: CTC / SALARY - hidden for Course and Internship */}
@@ -1027,8 +1053,8 @@ export default function JobDetailModal({
               </div>
             )}
 
-            {/* ITEM 6: PROGRAM FEES - hidden for Internship */}
-            {itCategory !== 'Internship' && (
+            {/* ITEM 6: PROGRAM FEES - hidden for Internship, FIC HR Hiring, and non-Course Enquiry Mode */}
+            {itCategory !== 'Internship' && job.companyId !== 'comp_fic_hr' && (!isEnquiryMode || itCategory === 'Course') && (
               <div className="infographic-poster-item">
                 <div>
                   <IndianRupee size={32} color="#334155" strokeWidth={1.75} style={{ marginBottom: '8px' }} />
@@ -1446,6 +1472,7 @@ export default function JobDetailModal({
                 )}
 
                 {/* COURSE / TRAINING FEES CARD */}
+                {!isEnquiryMode && (
                 <div style={{
                   background: '#ffffff',
                   border: '1px solid #cbd5e1',
@@ -1495,11 +1522,12 @@ export default function JobDetailModal({
                     </div>
                   </div>
                 </div>
+                )}
 
 
 
                 {/* EXPANDABLE INLINE FIC TRAINING ROADMAP */}
-                {expandedFicTraining && (
+                {expandedFicTraining && !isEnquiryMode && (
                   <div className="animate-fade" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', background: '#f8fafc', padding: '1.25rem', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                       <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '1rem' }}>

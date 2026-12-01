@@ -1087,6 +1087,38 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                   >
                                     <UserCheck size={14} /> Assign HRs
                                   </button>
+                                  <button
+                                    onClick={async () => {
+                                      setActionLoading(tl.id);
+                                      try {
+                                        const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                          method: 'PUT',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({ action: 'increment' })
+                                        });
+                                        if (r.ok) {
+                                          showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                          fetchHierarchy();
+                                          if (onRefresh) onRefresh();
+                                        }
+                                      } finally {
+                                        setActionLoading(null);
+                                      }
+                                    }}
+                                    disabled={actionLoading === tl.id}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 10px', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                                    title="Continue TL for next week (+1 Streak Week)"
+                                  >
+                                    🔥 Wk {tl.tlStreakWeeks || 1} (+1)
+                                  </button>
+                                  <button
+                                    onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
+                                    disabled={actionLoading === tl.id}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 10px', background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                                    title="Deactivate Team Leader"
+                                  >
+                                    Deactivate
+                                  </button>
                                 </>
                               ) : (
                                 <button
@@ -1226,6 +1258,36 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                 style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', padding: '8px 10px', background: 'linear-gradient(135deg, #0284c7, #0369a1)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
                               >
                                 <UserCheck size={13} /> Assign HRs
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  setActionLoading(tl.id);
+                                  try {
+                                    const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                      method: 'PUT',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ action: 'increment' })
+                                    });
+                                    if (r.ok) {
+                                      showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                      fetchHierarchy();
+                                      if (onRefresh) onRefresh();
+                                    }
+                                  } finally {
+                                    setActionLoading(null);
+                                  }
+                                }}
+                                disabled={actionLoading === tl.id}
+                                style={{ padding: '8px 10px', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                              >
+                                🔥 Wk {tl.tlStreakWeeks || 1} (+1)
+                              </button>
+                              <button
+                                onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
+                                disabled={actionLoading === tl.id}
+                                style={{ padding: '8px 10px', background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                              >
+                                Deactivate
                               </button>
                             </>
                           )}

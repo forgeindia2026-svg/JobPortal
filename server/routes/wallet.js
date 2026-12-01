@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { UserModel, WithdrawalRequestModel, WalletTransactionModel } = require('../db');
+const { UserModel, WithdrawalRequestModel, WalletTransactionModel, ApplicationModel, JobModel, CompanyModel } = require('../db');
 const { getMlmSettings, saveMlmSettings } = require('../services/mlmService');
 
 // GET /api/wallet/my-wallet (userId query or header)
@@ -86,11 +86,11 @@ router.post('/withdraw', async (req, res) => {
 
     // Deduct from wallet balance
     const newBal = currentBal - withdrawAmt;
-    user.walletBalance = newBal;
-    if (upiId) user.upiId = upiId;
-    if (bankDetails?.accountNumber) user.bankAccountNumber = bankDetails.accountNumber;
-    if (bankDetails?.ifscCode) user.bankIfscCode = bankDetails.ifscCode;
-    await user.save();
+    const setFields = { walletBalance: newBal };
+    if (upiId) setFields.upiId = upiId;
+    if (bankDetails?.accountNumber) setFields.bankAccountNumber = bankDetails.accountNumber;
+    if (bankDetails?.ifscCode) setFields.bankIfscCode = bankDetails.ifscCode;
+    await UserModel.updateOne({ _id: user._id }, { $set: setFields });
 
     const reqId = 'wth_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     const newRequest = await WithdrawalRequestModel.create({
@@ -135,6 +135,123 @@ router.post('/withdraw', async (req, res) => {
   } catch (err) {
     console.error('Error submitting withdrawal:', err);
     res.status(500).json({ error: 'Failed to submit withdrawal request.' });
+  }
+});
+
+// GET /api/wallet/admin/summary (Admin KPI: total payable, total paid, and per-user breakdown)
+router.get('/admin/summary', async (req, res) => {
+  try {
+    const [usersWithWallet, pendingWithdrawals, creditTxs] = await Promise.all([
+      UserModel.find({
+        $or: [
+          { walletBalance: { $gt: 0 } },
+          { totalEarned: { $gt: 0 } },
+          { totalWithdrawn: { $gt: 0 } },
+        ],
+      }).lean(),
+      WithdrawalRequestModel.find({ status: 'Pending' }).lean(),
+      WalletTransactionModel.find({ type: /^credit_/i }).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const appIds = [...new Set(creditTxs.map((t) => t.applicationId).filter(Boolean))];
+    const apps = appIds.length
+      ? await ApplicationModel.find({
+          $or: [{ id: { $in: appIds } }],
+        }).lean()
+      : [];
+    const appMap = new Map(apps.map((a) => [a.id, a]));
+
+    const jobIds = [...new Set(apps.map((a) => a.jobId).filter(Boolean))];
+    const jobs = jobIds.length
+      ? await JobModel.find({ id: { $in: jobIds } }, 'id title companyId').lean()
+      : [];
+    const jobMap = new Map(jobs.map((j) => [j.id, j]));
+
+    const companyIds = [
+      ...new Set([
+        ...apps.map((a) => a.companyId).filter(Boolean),
+        ...jobs.map((j) => j.companyId).filter(Boolean),
+      ]),
+    ];
+    const companies = companyIds.length
+      ? await CompanyModel.find({ id: { $in: companyIds } }, 'id name').lean()
+      : [];
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
+
+    const txByUser = {};
+    for (const tx of creditTxs) {
+      const uid = tx.userId;
+      if (!txByUser[uid]) txByUser[uid] = [];
+      const app = tx.applicationId ? appMap.get(tx.applicationId) : null;
+      const job = app?.jobId ? jobMap.get(app.jobId) : null;
+      const companyId = app?.companyId || job?.companyId;
+      const company = companyId ? companyMap.get(companyId) : null;
+      const resolvedJobTitle = job?.title || app?.jobTitle || tx.jobTitle || 'Job Opening';
+      const resolvedBankName = company?.name || app?.companyName || '';
+      const resolvedClosedDate = app?.updatedAt || app?.appliedAt || tx.createdAt || '';
+
+      txByUser[uid].push({
+        id: tx.id,
+        candidateName: tx.candidateName || app?.candidateName || '',
+        jobTitle: resolvedJobTitle,
+        bankName: resolvedBankName,
+        closedDate: resolvedClosedDate,
+        amount: Number(tx.amount) || 0,
+        type: tx.type,
+        description: tx.description,
+        createdAt: tx.createdAt,
+      });
+    }
+
+    let totalPayable = 0;
+    let totalEarned = 0;
+    let totalPaid = 0;
+
+    const users = usersWithWallet
+      .map((u) => {
+        const uid = u.id || String(u._id);
+        const walletBalance = Number(u.walletBalance) || 0;
+        const earned = Number(u.totalEarned) || 0;
+        const withdrawn = Number(u.totalWithdrawn) || 0;
+        totalPayable += walletBalance;
+        totalEarned += earned;
+        totalPaid += withdrawn;
+        return {
+          userId: uid,
+          name: (u.name || 'User').trim(),
+          role: u.role || 'hr',
+          referralCode: u.referralCode || '',
+          mobile: u.mobile || '',
+          email: u.email || '',
+          walletBalance,
+          totalEarned: earned,
+          totalWithdrawn: withdrawn,
+          upiId: u.upiId || '',
+          bankAccountNumber: u.bankAccountNumber || '',
+          bankIfscCode: u.bankIfscCode || '',
+          creditCount: (txByUser[uid] || []).length,
+          credits: txByUser[uid] || [],
+        };
+      })
+      .sort((a, b) => b.walletBalance - a.walletBalance || b.totalEarned - a.totalEarned);
+
+    const pendingWithdrawalsAmount = pendingWithdrawals.reduce(
+      (sum, w) => sum + (Number(w.amount) || 0),
+      0
+    );
+
+    res.json({
+      totalPayable,
+      totalEarned,
+      totalPaid,
+      pendingWithdrawalsCount: pendingWithdrawals.length,
+      pendingWithdrawalsAmount,
+      usersCount: users.length,
+      users,
+    });
+  } catch (err) {
+    console.error('Error fetching admin wallet summary:', err);
+    res.status(500).json({ error: 'Failed to fetch wallet summary.' });
   }
 });
 
@@ -192,13 +309,12 @@ router.put('/admin/withdrawals/:id/status', async (req, res) => {
 
     // If Rejected, refund the amount back into user's wallet
     if (status === 'Rejected' && previousStatus === 'Pending') {
-      const user = await UserModel.findOne({
-        $or: [{ id: request.userId }, { _id: request.userId.length === 24 ? request.userId : null }],
-      });
+      const user = await UserModel.findOneAndUpdate(
+        { $or: [{ id: request.userId }, { _id: request.userId.length === 24 ? request.userId : null }] },
+        { $inc: { walletBalance: Number(request.amount) } },
+        { new: true }
+      ).lean();
       if (user) {
-        user.walletBalance = (Number(user.walletBalance) || 0) + Number(request.amount);
-        await user.save();
-
         const refundTxId = 'tx_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
         await WalletTransactionModel.create({
           id: refundTxId,
@@ -207,7 +323,7 @@ router.put('/admin/withdrawals/:id/status', async (req, res) => {
           userRole: user.role,
           type: 'adjustment',
           amount: request.amount,
-          balanceAfter: user.walletBalance,
+          balanceAfter: Number(user.walletBalance) || 0,
           description: `Refund: Withdrawal Request #${request.id} rejected (${adminNotes || 'Contact Admin'})`,
           withdrawalRequestId: request.id,
           createdAt: new Date().toISOString(),

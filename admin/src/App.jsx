@@ -171,6 +171,9 @@ export default function App() {
         {currentUser.role === 'hr' && (
           <HrDashboard API_URL={API_URL} currentUser={currentUser} sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} onLogout={handleLogout} />
         )}
+        {currentUser.role === 'wfh_hr' && (
+          <HrDashboard API_URL={API_URL} currentUser={currentUser} sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} isWfh onLogout={handleLogout} />
+        )}
         {currentUser.role === 'agent' && (
           <HrDashboard API_URL={API_URL} currentUser={currentUser} sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} isAgent onLogout={handleLogout} />
         )}

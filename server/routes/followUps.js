@@ -408,7 +408,7 @@ router.post('/toggle-hr/:hrId', async (req, res) => {
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(hrId);
     const query = {
-      role: 'hr',
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { id: hrId },
         { referralCode: hrId }

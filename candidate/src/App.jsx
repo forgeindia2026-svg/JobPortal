@@ -24,6 +24,19 @@ export default function App() {
     }
   });
 
+  const [isEnquiryMode] = useState(() => {
+    try {
+      const match = window.location.href.match(/[?&]mode=([A-Za-z0-9_-]+)/i);
+      if (match && match[1].toLowerCase() === 'enquiry') {
+        return true;
+      }
+      sessionStorage.removeItem('fic_enquiry_mode');
+      return false;
+    } catch {
+      return false;
+    }
+  });
+
   const handleClearTargetJob = () => {
     setTargetJobId(null);
     try {
@@ -95,6 +108,7 @@ export default function App() {
           onClearTargetJob={handleClearTargetJob}
           targetCategory={targetCategory}
           onClearTargetCategory={handleClearTargetCategory}
+          isEnquiryMode={isEnquiryMode}
         />
       </main>
     </div>

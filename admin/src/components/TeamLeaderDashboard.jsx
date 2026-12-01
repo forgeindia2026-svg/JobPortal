@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import TeamLeaderBenefitView from './TeamLeaderBenefitView';
+import TlDailyReportManager from './TlDailyReportManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -32,7 +33,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
 
   // HR Creation State
   const [hrModalOpen, setHrModalOpen] = useState(false);
-  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '' });
+  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', role: 'hr' });
   const [hrSaving, setHrSaving] = useState(false);
   const [hrError, setHrError] = useState('');
   const [hrSuccessMsg, setHrSuccessMsg] = useState('');
@@ -57,7 +58,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
       const resData = await res.json();
       if (res.ok) {
         setHrSuccessMsg(`HR "${resData.name}" added successfully to your team! Referral code: ${resData.referralCode}`);
-        setHrForm({ name: '', email: '', password: '', mobile: '' });
+        setHrForm({ name: '', email: '', password: '', mobile: '', role: 'hr' });
         setHrModalOpen(false);
         fetchTlOverview();
       } else {
@@ -273,7 +274,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
     <div className="admin-layout">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="sidebar-overlay"
           onClick={() => setSidebarOpen(false)}
         />
@@ -342,6 +343,18 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
           }}
         >
           <Crown size={18} color={activeTab === 'tl_benefit' ? '#d97706' : '#f59e0b'} /> Team Leader Benefit 👑
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'daily_report' ? 'active' : ''}`}
+          onClick={() => handleTabChange('daily_report')}
+          style={{
+            background: activeTab === 'daily_report' ? 'rgba(37,99,235,0.12)' : undefined,
+            color: activeTab === 'daily_report' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'daily_report' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'daily_report' ? '#2563eb' : undefined} /> Daily Report 📋
         </button>
 
         {onLogout && (
@@ -421,7 +434,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             {/* KPI Cards Row (2 Grid on Mobile, Auto-fit on Desktop) */}
             <div className="dashboard-kpi-grid">
-              <div 
+              <div
                 className="dashboard-kpi-card"
                 style={{ background: '#fff', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                 onClick={() => handleTabChange('team_hrs')}
@@ -436,7 +449,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                 <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>Active in your team</span>
               </div>
 
-              <div 
+              <div
                 className="dashboard-kpi-card"
                 style={{ background: '#fff', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                 onClick={() => handleTabChange('applications')}
@@ -451,7 +464,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                 <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Total candidate applications</span>
               </div>
 
-              <div 
+              <div
                 className="dashboard-kpi-card"
                 style={{ background: '#fff', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                 onClick={() => handleTabChange('incentives')}
@@ -466,7 +479,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                 <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Total upcoming team pool</span>
               </div>
 
-              <div 
+              <div
                 className="dashboard-kpi-card"
                 style={{ background: '#fff', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                 onClick={() => handleTabChange('incentives')}
@@ -524,13 +537,13 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   earliestClosedTime: getEarliestClosedTime(closedApps)
                 };
               });
-              const topClosers = [...hrStats].sort((a,b) => {
+              const topClosers = [...hrStats].sort((a, b) => {
                 if (b.totalClosed !== a.totalClosed) {
                   return b.totalClosed - a.totalClosed;
                 }
                 return (a.earliestClosedTime || Infinity) - (b.earliestClosedTime || Infinity);
               });
-              const topSourcers = [...hrStats].sort((a,b) => {
+              const topSourcers = [...hrStats].sort((a, b) => {
                 if (b.totalSourced !== a.totalSourced) {
                   return b.totalSourced - a.totalSourced;
                 }
@@ -621,251 +634,251 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginBottom: '0.5rem' }}>
-                  {/* Top Applications Received Card */}
-                  <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
-                    <div style={{ marginBottom: '1.25rem' }}>
-                      <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                        🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSourcers.length} Team HRs)</span>
-                      </h3>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by total applications sourced from your team</p>
-                    </div>
-                    {topSourcers.length === 0 ? (
-                      <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs assigned to your team yet.</div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
-                        {topSourcers.map((hr, idx) => {
-                          const isScored = Number(hr.totalSourced || 0) > 0;
-                          return (
-                            <div
-                              key={hr.id || hr.hrId || idx}
-                              onClick={() => handleOpenHrCandidates(hr, 'all')}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '12px 14px',
-                                background: '#f8fafc',
-                                borderRadius: '12px',
-                                border: '1px solid #f1f5f9',
-                                cursor: 'pointer',
-                                transition: 'all 0.2s ease',
-                                userSelect: 'none'
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.background = '#eff6ff';
-                                e.currentTarget.style.borderColor = '#bfdbfe';
-                                e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.background = '#f8fafc';
-                                e.currentTarget.style.borderColor = '#f1f5f9';
-                                e.currentTarget.style.transform = 'translateY(0)';
-                                e.currentTarget.style.boxShadow = 'none';
-                              }}
-                              title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                                <div style={{ position: 'relative', flexShrink: 0 }}>
-                                  <div style={{
-                                    width: '46px',
-                                    height: '46px',
-                                    borderRadius: '50%',
-                                    overflow: 'hidden',
-                                    boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                    border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                    background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                    color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontWeight: '800',
-                                    fontSize: '1.1rem'
-                                  }}>
-                                    {hr.profilePhoto ? (
-                                      <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    ) : (
-                                      (hr.name || 'H').substring(0, 2).toUpperCase()
-                                    )}
-                                  </div>
-                                  {isScored && idx < 3 && (
-                                    <span style={{
-                                      position: 'absolute',
-                                      bottom: '-4px',
-                                      right: '-4px',
-                                      width: '20px',
-                                      height: '20px',
+                    {/* Top Applications Received Card */}
+                    <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSourcers.length} Team HRs)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by total applications sourced from your team</p>
+                      </div>
+                      {topSourcers.length === 0 ? (
+                        <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs assigned to your team yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
+                          {topSourcers.map((hr, idx) => {
+                            const isScored = Number(hr.totalSourced || 0) > 0;
+                            return (
+                              <div
+                                key={hr.id || hr.hrId || idx}
+                                onClick={() => handleOpenHrCandidates(hr, 'all')}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  padding: '12px 14px',
+                                  background: '#f8fafc',
+                                  borderRadius: '12px',
+                                  border: '1px solid #f1f5f9',
+                                  cursor: 'pointer',
+                                  transition: 'all 0.2s ease',
+                                  userSelect: 'none'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.background = '#eff6ff';
+                                  e.currentTarget.style.borderColor = '#bfdbfe';
+                                  e.currentTarget.style.transform = 'translateY(-2px)';
+                                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.background = '#f8fafc';
+                                  e.currentTarget.style.borderColor = '#f1f5f9';
+                                  e.currentTarget.style.transform = 'translateY(0)';
+                                  e.currentTarget.style.boxShadow = 'none';
+                                }}
+                                title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                                    <div style={{
+                                      width: '46px',
+                                      height: '46px',
                                       borderRadius: '50%',
-                                      background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
-                                      color: '#fff',
-                                      fontSize: '0.68rem',
-                                      fontWeight: '800',
+                                      overflow: 'hidden',
+                                      boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                      border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                      background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                      color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      border: '2px solid #fff',
-                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                      fontWeight: '800',
+                                      fontSize: '1.1rem'
                                     }}>
-                                      {idx + 1}
-                                    </span>
-                                  )}
+                                      {hr.profilePhoto ? (
+                                        <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                      ) : (
+                                        (hr.name || 'H').substring(0, 2).toUpperCase()
+                                      )}
+                                    </div>
+                                    {isScored && idx < 3 && (
+                                      <span style={{
+                                        position: 'absolute',
+                                        bottom: '-4px',
+                                        right: '-4px',
+                                        width: '20px',
+                                        height: '20px',
+                                        borderRadius: '50%',
+                                        background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
+                                        color: '#fff',
+                                        fontSize: '0.68rem',
+                                        fontWeight: '800',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        border: '2px solid #fff',
+                                        boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                      }}>
+                                        {idx + 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <span>{hr.name}</span>
+                                      {isScored && idx === 0 && <span title="Top Sourced">👑</span>}
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
+                                        {hr.referralCode}
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div>
-                                  <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span>{hr.name}</span>
-                                    {isScored && idx === 0 && <span title="Top Sourced">👑</span>}
-                                  </div>
-                                  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
-                                      {hr.referralCode}
-                                    </span>
-                                  </div>
+                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                  <span style={{
+                                    fontSize: '1.05rem',
+                                    fontWeight: 800,
+                                    color: isScored ? '#2563eb' : '#94a3b8',
+                                    background: isScored ? '#dbeafe' : '#f1f5f9',
+                                    padding: '4px 10px',
+                                    borderRadius: '8px'
+                                  }}>
+                                    {hr.totalSourced}
+                                  </span>
+                                  <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Applied</div>
                                 </div>
                               </div>
-                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                <span style={{
-                                  fontSize: '1.05rem',
-                                  fontWeight: 800,
-                                  color: isScored ? '#2563eb' : '#94a3b8',
-                                  background: isScored ? '#dbeafe' : '#f1f5f9',
-                                  padding: '4px 10px',
-                                  borderRadius: '8px'
-                                }}>
-                                  {hr.totalSourced}
-                                </span>
-                                <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Applied</div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
-                  {/* Top Closers Card */}
-                  <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
-                    <div style={{ marginBottom: '1.25rem' }}>
-                      <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Team HRs - Selected & Closed)</span>
-                      </h3>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by selected & closed candidates</p>
-                    </div>
-                    {topClosers.length === 0 ? (
-                      <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs assigned to your team yet.</div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
-                        {topClosers.map((hr, idx) => {
-                          const isScored = Number(hr.totalClosed || 0) > 0;
-                          return (
-                            <div
-                              key={hr.id || hr.hrId || idx}
-                              onClick={() => handleOpenHrCandidates(hr, 'closed')}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '12px 14px',
-                                background: '#f8fafc',
-                                borderRadius: '12px',
-                                border: '1px solid #f1f5f9',
-                                cursor: 'pointer',
-                                transition: 'all 0.2s ease',
-                                userSelect: 'none'
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.background = '#ecfdf5';
-                                e.currentTarget.style.borderColor = '#a7f3d0';
-                                e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.background = '#f8fafc';
-                                e.currentTarget.style.borderColor = '#f1f5f9';
-                                e.currentTarget.style.transform = 'translateY(0)';
-                                e.currentTarget.style.boxShadow = 'none';
-                              }}
-                              title={`Click to view all closed/selected candidates of ${hr.name}`}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                                <div style={{ position: 'relative', flexShrink: 0 }}>
-                                  <div style={{
-                                    width: '46px',
-                                    height: '46px',
-                                    borderRadius: '50%',
-                                    overflow: 'hidden',
-                                    boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                    border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                    background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                    color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontWeight: '800',
-                                    fontSize: '1.1rem'
-                                  }}>
-                                    {hr.profilePhoto ? (
-                                      <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    ) : (
-                                      (hr.name || 'H').substring(0, 2).toUpperCase()
-                                    )}
-                                  </div>
-                                  {isScored && idx < 3 && (
-                                    <span style={{
-                                      position: 'absolute',
-                                      bottom: '-4px',
-                                      right: '-4px',
-                                      width: '20px',
-                                      height: '20px',
+                    {/* Top Closers Card */}
+                    <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Team HRs - Selected & Closed)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by selected & closed candidates</p>
+                      </div>
+                      {topClosers.length === 0 ? (
+                        <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs assigned to your team yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
+                          {topClosers.map((hr, idx) => {
+                            const isScored = Number(hr.totalClosed || 0) > 0;
+                            return (
+                              <div
+                                key={hr.id || hr.hrId || idx}
+                                onClick={() => handleOpenHrCandidates(hr, 'closed')}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  padding: '12px 14px',
+                                  background: '#f8fafc',
+                                  borderRadius: '12px',
+                                  border: '1px solid #f1f5f9',
+                                  cursor: 'pointer',
+                                  transition: 'all 0.2s ease',
+                                  userSelect: 'none'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.background = '#ecfdf5';
+                                  e.currentTarget.style.borderColor = '#a7f3d0';
+                                  e.currentTarget.style.transform = 'translateY(-2px)';
+                                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.background = '#f8fafc';
+                                  e.currentTarget.style.borderColor = '#f1f5f9';
+                                  e.currentTarget.style.transform = 'translateY(0)';
+                                  e.currentTarget.style.boxShadow = 'none';
+                                }}
+                                title={`Click to view all closed/selected candidates of ${hr.name}`}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                                    <div style={{
+                                      width: '46px',
+                                      height: '46px',
                                       borderRadius: '50%',
-                                      background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
-                                      color: '#fff',
-                                      fontSize: '0.68rem',
-                                      fontWeight: '800',
+                                      overflow: 'hidden',
+                                      boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                      border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                      background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                      color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      border: '2px solid #fff',
-                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                      fontWeight: '800',
+                                      fontSize: '1.1rem'
                                     }}>
-                                      {idx + 1}
-                                    </span>
-                                  )}
+                                      {hr.profilePhoto ? (
+                                        <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                      ) : (
+                                        (hr.name || 'H').substring(0, 2).toUpperCase()
+                                      )}
+                                    </div>
+                                    {isScored && idx < 3 && (
+                                      <span style={{
+                                        position: 'absolute',
+                                        bottom: '-4px',
+                                        right: '-4px',
+                                        width: '20px',
+                                        height: '20px',
+                                        borderRadius: '50%',
+                                        background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
+                                        color: '#fff',
+                                        fontSize: '0.68rem',
+                                        fontWeight: '800',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        border: '2px solid #fff',
+                                        boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                      }}>
+                                        {idx + 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <span>{hr.name}</span>
+                                      {isScored && idx === 0 && <span title="Top Closer">⭐</span>}
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
+                                        {hr.referralCode}
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div>
-                                  <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span>{hr.name}</span>
-                                    {isScored && idx === 0 && <span title="Top Closer">⭐</span>}
-                                  </div>
-                                  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
-                                      {hr.referralCode}
-                                    </span>
-                                  </div>
+                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                  <span style={{
+                                    fontSize: '1.05rem',
+                                    fontWeight: 800,
+                                    color: isScored ? '#059669' : '#94a3b8',
+                                    background: isScored ? '#d1fae5' : '#f1f5f9',
+                                    padding: '4px 10px',
+                                    borderRadius: '8px'
+                                  }}>
+                                    {hr.totalClosed}
+                                  </span>
+                                  <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Closed</div>
                                 </div>
                               </div>
-                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                <span style={{
-                                  fontSize: '1.05rem',
-                                  fontWeight: 800,
-                                  color: isScored ? '#059669' : '#94a3b8',
-                                  background: isScored ? '#d1fae5' : '#f1f5f9',
-                                  padding: '4px 10px',
-                                  borderRadius: '8px'
-                                }}>
-                                  {hr.totalClosed}
-                                </span>
-                                <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Closed</div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
 
             {/* Team HRs Quick List (Direct access to Image 2 model) */}
             <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
@@ -942,48 +955,48 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                             <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0d9488', fontSize: '1rem' }}>
                               ₹{(hrItem.totalAmount || 0).toLocaleString('en-IN')}
                             </td>
-                          <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                              <button
-                                onClick={() => {
-                                  setActiveTab('team_hrs');
-                                  setSelectedHrForCandidateBreakdown(hrItem);
-                                }}
-                                style={{
-                                  background: '#2563eb',
-                                  color: '#fff',
-                                  border: 'none',
-                                  padding: '8px 16px',
-                                  borderRadius: '8px',
-                                  cursor: 'pointer',
-                                  fontWeight: 600,
-                                  fontSize: '0.85rem',
-                                  boxShadow: '0 2px 4px rgba(37,99,235,0.2)'
-                                }}
-                              >
-                                View Candidates
-                              </button>
-                              <button
-                                onClick={() => handleDeleteHr(hrItem.id || hrItem.hrId, hrDisplayName)}
-                                title="Remove HR"
-                                style={{
-                                  background: '#fee2e2',
-                                  color: '#dc2626',
-                                  border: 'none',
-                                  padding: '8px 10px',
-                                  borderRadius: '8px',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center'
-                                }}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    }))}
+                            <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                <button
+                                  onClick={() => {
+                                    setActiveTab('team_hrs');
+                                    setSelectedHrForCandidateBreakdown(hrItem);
+                                  }}
+                                  style={{
+                                    background: '#2563eb',
+                                    color: '#fff',
+                                    border: 'none',
+                                    padding: '8px 16px',
+                                    borderRadius: '8px',
+                                    cursor: 'pointer',
+                                    fontWeight: 600,
+                                    fontSize: '0.85rem',
+                                    boxShadow: '0 2px 4px rgba(37,99,235,0.2)'
+                                  }}
+                                >
+                                  View Candidates
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteHr(hrItem.id || hrItem.hrId, hrDisplayName)}
+                                  title="Remove HR"
+                                  style={{
+                                    background: '#fee2e2',
+                                    color: '#dc2626',
+                                    border: 'none',
+                                    padding: '8px 10px',
+                                    borderRadius: '8px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center'
+                                  }}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      }))}
                   </tbody>
                 </table>
               </div>
@@ -997,106 +1010,106 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
               const hrValidApps = (selectedHrForCandidateBreakdown.applications || []).filter(app => app.status !== 'Payment Pending');
               const hrExpectedTotal = hrValidApps.reduce((sum, a) => sum + (Number(a.incentiveAmount) || 1000), 0);
               return (
-              <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
-                {/* Back button */}
-                <div style={{ padding: '1.25rem 1.5rem 0 1.5rem' }}>
-                  <button
-                    onClick={() => setSelectedHrForCandidateBreakdown(null)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #cbd5e1', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, color: '#334155', fontSize: '0.88rem' }}
-                  >
-                    <ArrowLeft size={16} /> Back to Team HRs
-                  </button>
-                </div>
-
-                {/* Header Banner */}
-                <div style={{ padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid #e2e8f0' }}>
-                  <div>
-                    <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-                      Upcoming Candidates for {selectedHrForCandidateBreakdown.hrName || selectedHrForCandidateBreakdown.name || 'HR'}
-                    </h2>
-                    <p style={{ margin: '4px 0 0 0', fontSize: '0.9rem', color: '#64748b' }}>
-                      Referral Code: <strong style={{ color: '#0f172a' }}>{selectedHrForCandidateBreakdown.referralCode}</strong>
-                    </p>
+                <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
+                  {/* Back button */}
+                  <div style={{ padding: '1.25rem 1.5rem 0 1.5rem' }}>
+                    <button
+                      onClick={() => setSelectedHrForCandidateBreakdown(null)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #cbd5e1', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, color: '#334155', fontSize: '0.88rem' }}
+                    >
+                      <ArrowLeft size={16} /> Back to Team HRs
+                    </button>
                   </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0d9488' }}>
-                      ₹{hrExpectedTotal.toLocaleString('en-IN')}
+
+                  {/* Header Banner */}
+                  <div style={{ padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid #e2e8f0' }}>
+                    <div>
+                      <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                        Upcoming Candidates for {selectedHrForCandidateBreakdown.hrName || selectedHrForCandidateBreakdown.name || 'HR'}
+                      </h2>
+                      <p style={{ margin: '4px 0 0 0', fontSize: '0.9rem', color: '#64748b' }}>
+                        Referral Code: <strong style={{ color: '#0f172a' }}>{selectedHrForCandidateBreakdown.referralCode}</strong>
+                      </p>
                     </div>
-                    <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>Total Expected</div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0d9488' }}>
+                        ₹{hrExpectedTotal.toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>Total Expected</div>
+                    </div>
                   </div>
-                </div>
 
-                {/* Candidate Table */}
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                    <thead>
-                      <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
-                        <th style={{ padding: '12px 16px', width: '60px' }}>S.No</th>
-                        <th style={{ padding: '12px 16px' }}>Candidate Details</th>
-                        <th style={{ padding: '12px 16px' }}>Job Info</th>
-                        <th style={{ padding: '12px 16px' }}>Status</th>
-                        <th style={{ padding: '12px 16px', textAlign: 'right' }}>Expected Amount</th>
-                        <th style={{ padding: '12px 16px', textAlign: 'center' }}>Resume</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {hrValidApps.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
-                            No candidate applications found for this HR.
-                          </td>
+                  {/* Candidate Table */}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                          <th style={{ padding: '12px 16px', width: '60px' }}>S.No</th>
+                          <th style={{ padding: '12px 16px' }}>Candidate Details</th>
+                          <th style={{ padding: '12px 16px' }}>Job Info</th>
+                          <th style={{ padding: '12px 16px' }}>Status</th>
+                          <th style={{ padding: '12px 16px', textAlign: 'right' }}>Expected Amount</th>
+                          <th style={{ padding: '12px 16px', textAlign: 'center' }}>Resume</th>
                         </tr>
-                      ) : (
-                        hrValidApps.map((app, idx) => (
-                          <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                            <td style={{ padding: '14px 16px', color: '#64748b', fontWeight: 600 }}>{idx + 1}</td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName}</div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.candidateEmail}</div>
-                              {app.candidateMobile && <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>{app.candidateMobile}</div>}
-                            </td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <div style={{ fontWeight: 600, color: '#0f172a' }}>{app.jobTitle}</div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.companyName}</div>
-                            </td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <span style={{
-                                padding: '4px 10px',
-                                borderRadius: '20px',
-                                fontSize: '0.78rem',
-                                fontWeight: 700,
-                                background: ['selected', 'joined', 'converted'].includes(String(app.status || '').toLowerCase()) ? '#ecfdf5' : '#eff6ff',
-                                color: ['selected', 'joined', 'converted'].includes(String(app.status || '').toLowerCase()) ? '#059669' : '#1e40af'
-                              }}>
-                                {app.status || 'Applied'}
-                              </span>
-                            </td>
-                            <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 700, color: '#0d9488', fontSize: '1rem' }}>
-                              ₹{(Number(app.incentiveAmount) || 1000).toLocaleString('en-IN')}
-                            </td>
-                            <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                              {app.resumeUrl ? (
-                                <a
-                                  href={app.resumeUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontSize: '0.82rem', fontWeight: 600, textDecoration: 'none' }}
-                                >
-                                  View <ExternalLink size={12} />
-                                </a>
-                              ) : (
-                                <span style={{ color: '#cbd5e1', fontSize: '0.8rem' }}>None</span>
-                              )}
+                      </thead>
+                      <tbody>
+                        {hrValidApps.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                              No candidate applications found for this HR.
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          hrValidApps.map((app, idx) => (
+                            <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '14px 16px', color: '#64748b', fontWeight: 600 }}>{idx + 1}</td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName}</div>
+                                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.candidateEmail}</div>
+                                {app.candidateMobile && <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>{app.candidateMobile}</div>}
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <div style={{ fontWeight: 600, color: '#0f172a' }}>{app.jobTitle}</div>
+                                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.companyName}</div>
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <span style={{
+                                  padding: '4px 10px',
+                                  borderRadius: '20px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  background: ['selected', 'joined', 'converted'].includes(String(app.status || '').toLowerCase()) ? '#ecfdf5' : '#eff6ff',
+                                  color: ['selected', 'joined', 'converted'].includes(String(app.status || '').toLowerCase()) ? '#059669' : '#1e40af'
+                                }}>
+                                  {app.status || 'Applied'}
+                                </span>
+                              </td>
+                              <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 700, color: '#0d9488', fontSize: '1rem' }}>
+                                ₹{(Number(app.incentiveAmount) || 1000).toLocaleString('en-IN')}
+                              </td>
+                              <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                                {app.resumeUrl ? (
+                                  <a
+                                    href={app.resumeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontSize: '0.82rem', fontWeight: 600, textDecoration: 'none' }}
+                                  >
+                                    View <ExternalLink size={12} />
+                                  </a>
+                                ) : (
+                                  <span style={{ color: '#cbd5e1', fontSize: '0.8rem' }}>None</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-            );
-          })() : (
+              );
+            })() : (
               /* VIEW 2: TEAM HRS TABLE (Exact match of User's Image 2) */
               <div style={{ background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
                 <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
@@ -1164,45 +1177,45 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                               <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0d9488', fontSize: '1rem' }}>
                                 ₹{(hrItem.totalAmount || 0).toLocaleString('en-IN')}
                               </td>
-                            <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                                <button
-                                  onClick={() => setSelectedHrForCandidateBreakdown(hrItem)}
-                                  style={{
-                                    background: '#2563eb',
-                                    color: '#fff',
-                                    border: 'none',
-                                    padding: '8px 16px',
-                                    borderRadius: '8px',
-                                    cursor: 'pointer',
-                                    fontWeight: 600,
-                                    fontSize: '0.85rem',
-                                    boxShadow: '0 2px 4px rgba(37,99,235,0.2)'
-                                  }}
-                                >
-                                  View Candidates
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteHr(hrItem.id || hrItem.hrId, hrDisplayName)}
-                                  title="Remove HR"
-                                  style={{
-                                    background: '#fee2e2',
-                                    color: '#dc2626',
-                                    border: 'none',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center'
-                                  }}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      }))}
+                              <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                  <button
+                                    onClick={() => setSelectedHrForCandidateBreakdown(hrItem)}
+                                    style={{
+                                      background: '#2563eb',
+                                      color: '#fff',
+                                      border: 'none',
+                                      padding: '8px 16px',
+                                      borderRadius: '8px',
+                                      cursor: 'pointer',
+                                      fontWeight: 600,
+                                      fontSize: '0.85rem',
+                                      boxShadow: '0 2px 4px rgba(37,99,235,0.2)'
+                                    }}
+                                  >
+                                    View Candidates
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteHr(hrItem.id || hrItem.hrId, hrDisplayName)}
+                                    title="Remove HR"
+                                    style={{
+                                      background: '#fee2e2',
+                                      color: '#dc2626',
+                                      border: 'none',
+                                      padding: '8px 10px',
+                                      borderRadius: '8px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center'
+                                    }}
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }))}
                     </tbody>
                   </table>
                 </div>
@@ -1285,7 +1298,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                           <span style={{ fontWeight: 700, color: '#0284c7' }}>{app.referringHrName}</span>
                         </td>
                         <td style={{ padding: '14px 16px' }}>
-                          <span 
+                          <span
                             onClick={() => { setStatusModalApp(app); setNewAppStatus(app.status || 'Applied'); }}
                             style={{
                               cursor: 'pointer',
@@ -1455,6 +1468,14 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
         {activeTab === 'tl_benefit' && (
           <TeamLeaderBenefitView onBack={() => handleTabChange('overview')} />
         )}
+
+        {activeTab === 'daily_report' && (
+          <TlDailyReportManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="team_leader"
+          />
+        )}
       </div>
 
       {/* Quick Status Update Modal for Team Leader */}
@@ -1472,7 +1493,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
               </div>
               <div className="form-group" style={{ marginBottom: '1.25rem' }}>
                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Select Status</label>
-                <select 
+                <select
                   className="form-select"
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none' }}
                   value={newAppStatus}
@@ -1484,6 +1505,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
@@ -1579,6 +1601,20 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   onChange={e => setHrForm({ ...hrForm, mobile: e.target.value })}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' }}
                 />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                  HR Work Type
+                </label>
+                <select
+                  value={hrForm.role || 'hr'}
+                  onChange={e => setHrForm({ ...hrForm, role: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box', background: '#fff' }}
+                >
+                  <option value="hr">🏢 Office HR (Regular)</option>
+                  <option value="wfh_hr">🏠 Work From HR (WFH)</option>
+                </select>
               </div>
 
               <div style={{ padding: '10px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '1.25rem', fontSize: '0.8rem', color: '#64748b' }}>

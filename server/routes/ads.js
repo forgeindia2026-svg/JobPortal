@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const { AdCampaignModel, AdSuggestionModel } = require('../db');
+const { sendAdminPushNotification } = require('../services/fcmService');
 
 function buildIdQuery(id) {
   const conditions = [{ id: id }];
@@ -309,6 +310,22 @@ router.post('/', async (req, res) => {
     };
 
     const created = await AdCampaignModel.create(newAd);
+
+    if (createdByRole === 'hr' || createdByRole === 'wfh_hr') {
+      const hrLabel = createdByName || 'HR';
+      const bankJob = `${newAd.bankName} - ${newAd.jobTitle}`;
+      sendAdminPushNotification({
+        title: '📢 HR Added New Ad / Leads',
+        body: `${hrLabel} logged ${newAd.leadsCount} leads (₹${newAd.adSpend} spend) for ${bankJob} (${newAd.branch})`,
+        data: {
+          type: 'ad_status_update',
+          adId: String(created.id || created._id),
+          status: String(newAd.status || 'Active'),
+          updatedByName: String(hrLabel)
+        }
+      }).catch(err => console.error('FCM notify error on create:', err));
+    }
+
     res.status(201).json(created.toObject());
   } catch (err) {
     console.error('Error creating ad campaign:', err);
@@ -323,15 +340,21 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const updatedByRole = req.body.updatedByRole;
+    const updatedByName = req.body.updatedByName;
     const updateData = { ...req.body, updatedAt: new Date().toISOString() };
 
     delete updateData._id;
     delete updateData.id;
+    delete updateData.updatedByRole;
+    delete updateData.updatedByName;
 
     if (updateData.adSpend !== undefined) updateData.adSpend = Number(updateData.adSpend);
     if (updateData.leadsCount !== undefined) updateData.leadsCount = Number(updateData.leadsCount);
     if (updateData.applicationsCount !== undefined) updateData.applicationsCount = Number(updateData.applicationsCount);
     if (updateData.conversionsCount !== undefined) updateData.conversionsCount = Number(updateData.conversionsCount);
+
+    const existingAd = await AdCampaignModel.findOne(buildIdQuery(id)).lean();
 
     const updated = await AdCampaignModel.findOneAndUpdate(
       buildIdQuery(id),
@@ -341,6 +364,27 @@ router.put('/:id', async (req, res) => {
 
     if (!updated) {
       return res.status(404).json({ error: 'Ad campaign not found.' });
+    }
+
+    if (updatedByRole === 'hr' || updatedByRole === 'wfh_hr') {
+      const prevStatus = existingAd?.status || 'Unknown';
+      const statusChanged = updated.status && (!existingAd || existingAd.status !== updated.status);
+      const adLabel = `${updated.bankName || ''} ${updated.jobTitle || updated.adName || 'Ad Campaign'}`.trim();
+      const platformLabel = updated.platform ? ` (${updated.platform})` : '';
+      const bodyText = statusChanged
+        ? `${updatedByName || 'HR'} changed "${adLabel}"${platformLabel} status: ${prevStatus} → ${updated.status}`
+        : `${updatedByName || 'HR'} updated "${adLabel}"${platformLabel} — Leads: ${updated.leadsCount || 0}, Spend: ₹${updated.adSpend || 0}`;
+      sendAdminPushNotification({
+        title: statusChanged ? '📢 HR Ad Status Updated' : '📢 HR Updated Ad / Leads',
+        body: bodyText,
+        data: {
+          type: 'ad_status_update',
+          adId: String(updated.id || updated._id),
+          status: String(updated.status || 'Active'),
+          prevStatus: String(prevStatus),
+          updatedByName: String(updatedByName || 'HR')
+        }
+      }).catch(err => console.error('FCM notify error:', err));
     }
 
     res.json(updated);

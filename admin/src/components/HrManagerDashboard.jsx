@@ -3,9 +3,10 @@ import {
   Building2, Users, FileText, CalendarDays, CheckCircle2, Clock,
   RefreshCw, Search, Download, ArrowLeft, ExternalLink, XCircle,
   FileCheck, ChevronRight, LogOut, Filter, MapPin, Phone, Mail,
-  Award, Flame, Target, ShieldCheck, ChevronDown, ChevronUp, Check, UserCheck, Briefcase, X, FolderKanban, Code
+  Award, Flame, Target, ShieldCheck, ChevronDown, ChevronUp, Check, UserCheck, Briefcase, X, FolderKanban, Code, Home
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
+import WfhHrManager from './WfhHrManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -440,6 +441,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
     { id: 'applied', label: `Applied (${applications.length})`, icon: FileText },
     { id: 'interviews', label: `Interviews (${activeInterviews.length})`, icon: CalendarDays },
     { id: 'hrs', label: `Executive HRs (${hrs.length})`, icon: Users },
+    { id: 'wfh', label: 'WFH 🏠', icon: Home },
     { id: 'branches_teams', label: `Branches & Teams (${branches.length})`, icon: ShieldCheck },
     { id: 'jobs', label: `Job Openings (${totalJobsCount})`, icon: Briefcase },
     { id: 'offers_targets', label: 'Offers & Targets 🔥', icon: Flame },
@@ -1345,7 +1347,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                                         {branch.totalSourced}
                                       </div>
                                       <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
-                                        APPS
+                                        APPLIED
                                       </div>
                                     </div>
                                   </div>
@@ -2637,6 +2639,12 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                 <OffersAndTargetsView API_URL={API_URL} currentUser={currentUser} />
               </div>
             )}
+
+            {activeTab === 'wfh' && (
+              <div>
+                <WfhHrManager API_URL={API_URL} currentUser={currentUser} />
+              </div>
+            )}
           </>
         )}
       </main>
@@ -2664,6 +2672,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
               <option value="HR Screening">HR Screening</option>
               <option value="Interview Scheduled">Interview Scheduled</option>
               <option value="Document Submission">Document Submission</option>
+              <option value="Enrollment">📝 Enrollment</option>
               <option value="Selected">Selected</option>
               <option value="Closed">🔒 Closed</option>
               <option value="Joined Manipal">🎓 Joined Manipal</option>

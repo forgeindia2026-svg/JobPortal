@@ -202,6 +202,7 @@ router.post('/', async (req, res) => {
       memberRole,
       projectName,
       description,
+      projectLink,
       deadline,
       emailProofImage,
       status,
@@ -240,6 +241,7 @@ router.post('/', async (req, res) => {
       memberRole: memberRole ? memberRole.trim() : 'Developer',
       projectName: projectName.trim(),
       description: description || '',
+      projectLink: (projectLink || '').trim(),
       deadline: deadline, // 'YYYY-MM-DD'
       emailProofUrl: emailProofUrl,
       status: status || 'In Progress',
@@ -265,6 +267,7 @@ router.put('/:id', async (req, res) => {
       memberRole,
       projectName,
       description,
+      projectLink,
       deadline,
       emailProofImage,
       status
@@ -279,6 +282,7 @@ router.put('/:id', async (req, res) => {
     if (memberRole !== undefined) project.memberRole = memberRole.trim();
     if (projectName) project.projectName = projectName.trim();
     if (description !== undefined) project.description = description;
+    if (projectLink !== undefined) project.projectLink = String(projectLink || '').trim();
     if (deadline) project.deadline = deadline;
     if (status) {
       project.status = status;

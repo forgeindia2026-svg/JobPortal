@@ -29,9 +29,28 @@ export default function AdsManager({
   API_URL = DEFAULT_API_URL,
   userRole = 'admin',
   currentUser = {},
-  companies = [],
-  jobs = []
+  companies: propCompanies = [],
+  jobs: propJobs = []
 }) {
+  const [fetchedCompanies, setFetchedCompanies] = useState([]);
+  const [fetchedJobs, setFetchedJobs] = useState([]);
+  const companies = propCompanies.length > 0 ? propCompanies : fetchedCompanies;
+  const jobs = propJobs.length > 0 ? propJobs : fetchedJobs;
+
+  useEffect(() => {
+    if (propCompanies.length === 0) {
+      fetch(`${API_URL}/api/companies`)
+        .then(r => r.json())
+        .then(data => { if (Array.isArray(data)) setFetchedCompanies(data); })
+        .catch(() => {});
+    }
+    if (propJobs.length === 0) {
+      fetch(`${API_URL}/api/jobs`)
+        .then(r => r.json())
+        .then(data => { if (Array.isArray(data)) setFetchedJobs(data); })
+        .catch(() => {});
+    }
+  }, [API_URL, propCompanies.length, propJobs.length]);
   const isAdmin = userRole === 'admin';
   const managerBranch = currentUser?.branch
     ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
@@ -144,8 +163,47 @@ export default function AdsManager({
         sugRes.json()
       ]);
 
-      setCampaigns(Array.isArray(adsData) ? adsData : []);
-      setSummary(sumData || null);
+      const rawAds = Array.isArray(adsData) ? adsData : [];
+      let filteredAds = rawAds;
+      if (customRangeApplied && rangeStartDate) {
+        const start = rangeStartDate;
+        const end = rangeEndDate || rangeStartDate;
+        filteredAds = rawAds.filter(c => c.date >= start && c.date <= end);
+      }
+
+      setCampaigns(filteredAds);
+
+      // Calculate summary directly if custom date range or server returned 0 but ads exist
+      let sum = sumData;
+      if (customRangeApplied || (!sum || sum.totalCampaigns === 0 && filteredAds.length > 0)) {
+        let tSpend = 0;
+        let tLeads = 0;
+        let tApps = 0;
+        let tConv = 0;
+        filteredAds.forEach(c => {
+          tSpend += Number(c.adSpend || 0);
+          tLeads += Number(c.leadsCount || 0);
+          tApps += Number(c.applicationsCount || 0);
+          tConv += Number(c.conversionsCount || 0);
+        });
+        const cpl = tLeads > 0 ? Number((tSpend / tLeads).toFixed(2)) : 0;
+        const cpa = tApps > 0 ? Number((tSpend / tApps).toFixed(2)) : 0;
+        const convRate = tLeads > 0 ? Number(((tConv / tLeads) * 100).toFixed(1)) : 0;
+        sum = {
+          totalCampaigns: filteredAds.length,
+          totalSpend: tSpend,
+          totalLeads: tLeads,
+          totalApplications: tApps,
+          totalConversions: tConv,
+          avgCpl: cpl,
+          avgCpa: cpa,
+          overallConversionRate: convRate,
+          branchBreakdown: sumData?.branchBreakdown || {},
+          bankBreakdown: sumData?.bankBreakdown || []
+        };
+      }
+
+      setSummary(sum || null);
       setSuggestions(Array.isArray(sugData) ? sugData : []);
     } catch (err) {
       console.error('Error fetching ads data:', err);
@@ -300,7 +358,7 @@ export default function AdsManager({
 
   useEffect(() => {
     fetchData();
-  }, [period, selectedBranch, selectedBank, selectedStatus]);
+  }, [period, selectedBranch, selectedBank, selectedStatus, customRangeApplied, rangeStartDate, rangeEndDate]);
 
   // Open Log Modal (Create or Edit)
   const handleOpenLogModal = (camp = null) => {
@@ -399,7 +457,9 @@ export default function AdsManager({
         notes: formNotes,
         createdBy: currentUser.id || 'admin',
         createdByName: currentUser.name || (isAdmin ? 'Admin' : 'Manager'),
-        createdByRole: isAdmin ? 'admin' : 'branch_manager'
+        createdByRole: isAdmin ? 'admin' : (userRole || 'branch_manager'),
+        updatedByRole: userRole,
+        updatedByName: currentUser?.name || (isAdmin ? 'Admin' : (userRole === 'hr' ? 'HR' : 'Manager'))
       };
 
       const url = editingCampaign ? `${API_URL}/api/ads/${editingCampaign.id}` : `${API_URL}/api/ads`;

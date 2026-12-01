@@ -1,60 +1,74 @@
 const express = require('express');
 const router = express.Router();
-const { readDBAsync, InterviewModel, ApplicationModel, UserModel } = require('../db');
+const { readDBAsync, InterviewModel, ApplicationModel, UserModel, CandidateModel, JobModel, CompanyModel } = require('../db');
+
+let interviewsCache = { data: null, timestamp: 0 };
+const INT_CACHE_TTL_MS = 20000;
+
+router.use((req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) interviewsCache = { data: null, timestamp: 0 };
+    });
+  }
+  next();
+});
 
 // GET /api/interviews (supports ?candidateId=xxx or ?applicationId=xxx or ?role=xxx&referralCode=xxx)
 router.get('/', async (req, res) => {
   try {
     const { candidateId, applicationId, role, referralCode, userId } = req.query;
 
-    const db = await readDBAsync();
-    let interviews = db.interviews || [];
+    const isUnfiltered = !candidateId && !applicationId && !role && !referralCode && !userId;
+    if (isUnfiltered && interviewsCache.data && (Date.now() - interviewsCache.timestamp < INT_CACHE_TTL_MS)) {
+      return res.json(interviewsCache.data);
+    }
 
-    if (candidateId) {
-      interviews = interviews.filter(i => i.candidateId === candidateId);
-    }
-    if (applicationId) {
-      interviews = interviews.filter(i => i.applicationId === applicationId);
-    }
+    const filter = {};
+    if (candidateId) filter.candidateId = candidateId;
+    if (applicationId) filter.applicationId = applicationId;
+
+    let interviews = await InterviewModel.find(filter).sort({ createdAt: -1 }).lean();
 
     if (role === 'agent' || role === 'partner') {
       const code = String(referralCode || '').toLowerCase().trim();
+      const apps = code ? await ApplicationModel.find(
+        { $or: [{ referredBy: new RegExp(`^${code}$`, 'i') }, { 'candidateDetails.referredBy': new RegExp(`^${code}$`, 'i') }] },
+        'id _id candidateId'
+      ).lean() : [];
       const matchedAppIds = new Set();
       const matchedCandIds = new Set();
-      (db.applications || []).forEach(a => {
-        const ref = String(a.referredBy || '').toLowerCase().trim();
-        const candRef = String(a.candidateDetails?.referredBy || '').toLowerCase().trim();
-        if (code && (ref === code || candRef === code)) {
-          if (a.id) matchedAppIds.add(String(a.id));
-          if (a._id) matchedAppIds.add(String(a._id));
-          if (a.candidateId) matchedCandIds.add(String(a.candidateId));
-        }
+      apps.forEach(a => {
+        if (a.id) matchedAppIds.add(String(a.id));
+        if (a._id) matchedAppIds.add(String(a._id));
+        if (a.candidateId) matchedCandIds.add(String(a.candidateId));
       });
-      interviews = interviews.filter(i => 
+      interviews = interviews.filter(i =>
         (i.applicationId && matchedAppIds.has(String(i.applicationId))) ||
         (i.candidateId && matchedCandIds.has(String(i.candidateId)))
       );
-    } else if (role === 'hr') {
+    } else if (role === 'hr' || role === 'wfh_hr') {
       const code = String(referralCode || '').toLowerCase().trim();
-      const allUsers = db.users || [];
-      const hrUser = allUsers.find(u => u.role === 'hr' && (String(u.referralCode || '').toLowerCase().trim() === code || String(u.id) === String(userId)));
+      const allUsers = await UserModel.find({ role: { $in: ['hr', 'wfh_hr', 'agent'] } }, 'id role referralCode parentHrId assignedHrId').lean();
+      const hrUser = allUsers.find(u => ['hr', 'wfh_hr'].includes(u.role) && (String(u.referralCode || '').toLowerCase().trim() === code || String(u.id) === String(userId)));
       const agentCodes = allUsers
         .filter(u => u.role === 'agent' && hrUser && (String(u.parentHrId) === String(hrUser.id) || String(u.assignedHrId) === String(hrUser.id)))
         .map(u => String(u.referralCode || '').toLowerCase().trim());
       const matchCodes = new Set([code, ...agentCodes].filter(Boolean));
+      const regexList = [...matchCodes].map(c => new RegExp(`^${c}$`, 'i'));
 
+      const apps = regexList.length > 0 ? await ApplicationModel.find(
+        { $or: [{ referredBy: { $in: regexList } }, { hrCode: { $in: regexList } }, { referringHrCode: { $in: regexList } }] },
+        'id _id candidateId'
+      ).lean() : [];
       const matchedAppIds = new Set();
       const matchedCandIds = new Set();
-      (db.applications || []).forEach(a => {
-        const ref = String(a.referredBy || '').toLowerCase().trim();
-        const appHrCode = String(a.hrCode || a.referringHrCode || '').toLowerCase().trim();
-        if (matchCodes.has(ref) || (code && appHrCode === code)) {
-          if (a.id) matchedAppIds.add(String(a.id));
-          if (a._id) matchedAppIds.add(String(a._id));
-          if (a.candidateId) matchedCandIds.add(String(a.candidateId));
-        }
+      apps.forEach(a => {
+        if (a.id) matchedAppIds.add(String(a.id));
+        if (a._id) matchedAppIds.add(String(a._id));
+        if (a.candidateId) matchedCandIds.add(String(a.candidateId));
       });
-      interviews = interviews.filter(i => 
+      interviews = interviews.filter(i =>
         (i.applicationId && matchedAppIds.has(String(i.applicationId))) ||
         (i.candidateId && matchedCandIds.has(String(i.candidateId)))
       );
@@ -70,11 +84,23 @@ router.get('/', async (req, res) => {
     }
     interviews = Array.from(uniqueMap.values());
 
-    // Populate candidate, job, company
+    // Slim batch lookup for only referenced IDs
+    const candIds = [...new Set(interviews.map(i => i.candidateId).filter(Boolean))];
+    const jobIds = [...new Set(interviews.map(i => i.jobId).filter(Boolean))];
+    const [cands, jobs, companies] = await Promise.all([
+      candIds.length > 0 ? CandidateModel.find({ id: { $in: candIds } }, 'id name email mobile').lean() : Promise.resolve([]),
+      jobIds.length > 0 ? JobModel.find({ id: { $in: jobIds } }, 'id title companyId').lean() : Promise.resolve([]),
+      CompanyModel.find({}, 'id name logo').lean()
+    ]);
+
+    const candMap = new Map(cands.map(c => [c.id, c]));
+    const jobMap = new Map(jobs.map(j => [j.id, j]));
+    const compMap = new Map(companies.map(c => [c.id, c]));
+
     const populated = interviews.map(int => {
-      const candidate = db.candidates.find(c => c.id === int.candidateId) || {};
-      const job = db.jobs.find(j => j.id === int.jobId) || {};
-      const company = db.companies.find(c => c.id === int.companyId || c.id === job.companyId) || {};
+      const candidate = candMap.get(int.candidateId) || {};
+      const job = jobMap.get(int.jobId) || {};
+      const company = compMap.get(int.companyId) || compMap.get(job.companyId) || {};
 
       return {
         ...int,
@@ -87,6 +113,9 @@ router.get('/', async (req, res) => {
       };
     });
 
+    if (isUnfiltered) {
+      interviewsCache = { data: populated, timestamp: Date.now() };
+    }
     res.json(populated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch interviews from MongoDB Atlas.' });

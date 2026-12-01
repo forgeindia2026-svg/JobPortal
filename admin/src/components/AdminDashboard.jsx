@@ -24,7 +24,12 @@ import OfferLettersManager from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import AdminMlmSettingsManager from './AdminMlmSettingsManager';
 import AdsManager from './AdsManager';
+import TlDailyReportManager from './TlDailyReportManager';
+import WfhHrManager from './WfhHrManager';
+import HrHeroCarousel from './HrHeroCarousel';
 import BankProofAdminManager from './BankProofAdminManager';
+import FicClosedSeal, { isCandidateSelected, formatSelectedDate } from './FicClosedSeal';
+import TeamLeadersLeaderboardCard from './TeamLeadersLeaderboardCard';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
@@ -835,6 +840,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [clickStats, setClickStats] = useState(null);
   const [showClickStatsModal, setShowClickStatsModal] = useState(false);
   const [clickStatsSearch, setClickStatsSearch] = useState('');
+  const [walletSummary, setWalletSummary] = useState({ totalPayable: 0, totalEarned: 0, totalPaid: 0, usersCount: 0, users: [] });
+  const [showIncentivePayoutModal, setShowIncentivePayoutModal] = useState(false);
+  const [incentivePayoutSearch, setIncentivePayoutSearch] = useState('');
+  const [expandedWalletUserId, setExpandedWalletUserId] = useState(null);
+  const [enquirySearch, setEnquirySearch] = useState('');
+  const [videos, setVideos] = useState([]);
+  const [videoForm, setVideoForm] = useState({ title: '', description: '', videoUrl: '' });
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [videoSaving, setVideoSaving] = useState(false);
 
   const handleOpenHrCandidates = (hr, initialFilter = 'all') => {
     setActiveTab('employees');
@@ -898,11 +912,23 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
     // HR fetch - separate so it doesn't break main dashboard if endpoint is missing
     try {
-      const [hrRes, agentsRes, clicksRes] = await Promise.all([
+      const [hrRes, agentsRes, clicksRes, walletSummaryRes, videosRes] = await Promise.all([
         fetch(`${API_URL}/api/users/hr`),
         fetch(`${API_URL}/api/users/agents/all`),
-        fetch(`${API_URL}/api/users/stats/clicks`).catch(() => null)
+        fetch(`${API_URL}/api/users/stats/clicks`).catch(() => null),
+        fetch(`${API_URL}/api/wallet/admin/summary`).catch(() => null),
+        fetch(`${API_URL}/api/videos`).catch(() => null)
       ]);
+      if (videosRes && videosRes.ok) {
+        const vData = await videosRes.json();
+        if (Array.isArray(vData)) setVideos(vData);
+      }
+      if (walletSummaryRes && walletSummaryRes.ok) {
+        const wsData = await walletSummaryRes.json();
+        if (wsData && typeof wsData.totalPayable === 'number') {
+          setWalletSummary(wsData);
+        }
+      }
       let loadedAgents = [];
       if (agentsRes.ok) {
         const agentsData = await agentsRes.json();
@@ -1415,7 +1441,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return true;
   };
 
-  const validApplications = applications.filter(app => app.status !== 'Payment Pending');
+  const enquiryApplications = applications.filter(app => String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry);
+  const validApplications = applications.filter(app => app.status !== 'Payment Pending' && String(app.status || '').toLowerCase() !== 'enquiry' && !app.isEnquiry);
 
   const docSubmissionCount = useMemo(() => {
     const ids = new Set();
@@ -3262,7 +3289,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     </div>
                   </div>
                   <div style={{ flexShrink: 0 }}>
-                    {getStatusBadge(app.status)}
+                    {isCandidateSelected(app.status) ? (
+                      <FicClosedSeal app={app} isTable={false} />
+                    ) : (
+                      getStatusBadge(app.status, app)
+                    )}
                   </div>
                 </div>
 
@@ -3476,8 +3507,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     );
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, app = null) => {
     const s = (status || '').toLowerCase();
+    if (isCandidateSelected(s) || (app && isCandidateSelected(app.status))) {
+      return <FicClosedSeal app={app || { status }} isTable={true} />;
+    }
     if (s === 'hold on') {
       return (
         <span style={{
@@ -3588,6 +3622,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`}
+          onClick={() => handleTabChange('enquiries')}
+        >
+          <Send size={18} /> Enquiry ({enquiryApplications.length})
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'client_dashboard' ? 'active' : ''}`}
           onClick={() => handleTabChange('client_dashboard')}
         >
@@ -3694,6 +3735,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'videos' ? 'active' : ''}`}
+          onClick={() => handleTabChange('videos')}
+          style={{
+            background: activeTab === 'videos' ? 'rgba(190, 24, 93, 0.12)' : undefined,
+            color: activeTab === 'videos' ? '#be185d' : undefined,
+            fontWeight: activeTab === 'videos' ? 700 : undefined
+          }}
+        >
+          <Eye size={18} color={activeTab === 'videos' ? '#be185d' : undefined} /> Videos ({videos.length})
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'offer_targets' ? 'active' : ''}`}
           onClick={() => handleTabChange('offer_targets')}
           style={{
@@ -3727,6 +3780,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           }}
         >
           <Megaphone size={18} color={activeTab === 'ads' ? '#4f46e5' : undefined} /> Ads & Campaigns 📢
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'tl_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('tl_reports')}
+          style={{
+            background: activeTab === 'tl_reports' ? 'rgba(37,99,235,0.12)' : undefined,
+            color: activeTab === 'tl_reports' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'tl_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'tl_reports' ? '#2563eb' : undefined} /> TL Daily Reports 📋
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'wfh' ? 'active' : ''}`}
+          onClick={() => handleTabChange('wfh')}
+          style={{
+            background: activeTab === 'wfh' ? 'rgba(37,99,235,0.12)' : undefined,
+            color: activeTab === 'wfh' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'wfh' ? 700 : undefined
+          }}
+        >
+          <Users size={18} color={activeTab === 'wfh' ? '#2563eb' : undefined} /> WFH 🏠
         </button>
 
         <button
@@ -3809,6 +3886,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <RefreshCw size={14} /> Refresh Stats
               </button>
             </div>
+
+            <HrHeroCarousel hrs={hrs} allApplications={applications} autoPlay={false} />
 
             <div className="kpi-grid">
               {/* 1. Applications Received (First as requested) */}
@@ -3914,6 +3993,28 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     {docSubmissionCount}
                   </div>
                   <div className="kpi-label" style={{ color: '#164e63', opacity: 0.8, fontWeight: 600 }}>Document Submission</div>
+                </div>
+              </div>
+
+              {/* 5b. Enrollment */}
+              <div 
+                className="kpi-card" 
+                onClick={() => { setActiveTab('applications'); setAppStatusFilter('Enrollment'); }}
+                style={{
+                  background: '#eef2ff', border: '1px solid #a5b4fc', cursor: 'pointer',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', alignItems: 'center', gap: '16px'
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
+              >
+                <div className="kpi-icon" style={{ background: '#e0e7ff', color: '#4338ca' }}>
+                  <FileText size={22} />
+                </div>
+                <div>
+                  <div className="kpi-val" style={{ color: '#312e81' }}>
+                    {validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'enrollment').length}
+                  </div>
+                  <div className="kpi-label" style={{ color: '#312e81', opacity: 0.8, fontWeight: 600 }}>Enrollment</div>
                 </div>
               </div>
 
@@ -4046,6 +4147,40 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     </span>
                     <span style={{ color: '#d97706', background: '#fef3c7', padding: '1px 6px', borderRadius: '4px' }}>
                       ⏳ Pending: {manipalPendingCount}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 12. Incentive Payable / Wallet Summary */}
+              <div 
+                className="kpi-card" 
+                onClick={() => setShowIncentivePayoutModal(true)}
+                style={{
+                  background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
+                  border: '1px solid #fed7aa',
+                  cursor: 'pointer',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '16px'
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(234, 88, 12, 0.15)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
+                title="Click to view who has earned incentives to be paid"
+              >
+                <div className="kpi-icon" style={{ background: '#fed7aa', color: '#c2410c' }}>
+                  <Gift size={22} />
+                </div>
+                <div>
+                  <div className="kpi-val" style={{ color: '#7c2d12' }}>₹{(walletSummary.totalPayable || 0).toLocaleString('en-IN')}</div>
+                  <div className="kpi-label" style={{ color: '#7c2d12', opacity: 0.9, fontWeight: 700 }}>Incentive Payouts</div>
+                  <div style={{ fontSize: '0.72rem', marginTop: '3px', fontWeight: 600, display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ color: '#c2410c', background: '#ffedd5', padding: '1px 6px', borderRadius: '4px', border: '1px solid #fdba74' }}>
+                      👥 {walletSummary.usersCount || 0} HRs
+                    </span>
+                    <span style={{ color: '#059669', background: '#d1fae5', padding: '1px 6px', borderRadius: '4px' }}>
+                      ✓ Paid: ₹{(walletSummary.totalPaid || 0).toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
@@ -4354,7 +4489,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                   {branch.totalSourced || 0}
                                 </div>
                                 <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.9)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                  apps
+                                  applied
                                 </div>
                               </div>
                             </div>
@@ -4362,6 +4497,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         })}
                       </div>
                     </div>
+
+                    {/* Separate Team Leaders Card (This Week: Mon - Sat + TL History) */}
+                    <TeamLeadersLeaderboardCard
+                      hrs={hrs}
+                      hrStats={hrStats}
+                      teamLeaders={teamLeaders}
+                      activeRangeSubtext={activeRangeSubtext}
+                      API_URL={API_URL}
+                    />
 
                     {/* Card 2: Top Sourcers Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
@@ -5196,6 +5340,83 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           </div>
         )}
 
+        {activeTab === 'enquiries' && (
+          <div className="fade-in">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h2 style={{ fontSize: '1.5rem', color: '#0f172a', margin: 0 }}>Enquiries ({enquiryApplications.length})</h2>
+                <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0' }}>Zero-fee candidate enquiries submitted via HR QR Codes &amp; Enquiry Links.</p>
+              </div>
+              <input
+                type="text"
+                placeholder="Search candidate, mobile, bank, role, or HR..."
+                value={enquirySearch}
+                onChange={(e) => setEnquirySearch(e.target.value)}
+                style={{ minWidth: '260px', padding: '9px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+              />
+            </div>
+
+            <div className="table-container">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>Candidate</th>
+                    <th>Contact</th>
+                    <th>Bank / Program &amp; Role</th>
+                    <th>Referred By</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {enquiryApplications
+                    .filter((app) => {
+                      const q = enquirySearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        (app.candidateName || '').toLowerCase().includes(q) ||
+                        (app.candidateMobile || '').toLowerCase().includes(q) ||
+                        (app.companyName || '').toLowerCase().includes(q) ||
+                        (app.jobTitle || '').toLowerCase().includes(q) ||
+                        (app.referredBy || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((app) => (
+                      <tr key={app.id}>
+                        <td>
+                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName || 'Candidate'}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.candidateDetails?.location || ''}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, color: '#1e293b' }}>{app.candidateMobile || 'N/A'}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.candidateEmail || ''}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, color: '#1d4ed8' }}>{app.companyName || app.enquiryCategory || 'General'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#334155' }}>{app.jobTitle || ''}</div>
+                        </td>
+                        <td><span className="badge badge-blue">{app.referredBy || 'Direct'}</span></td>
+                        <td style={{ fontSize: '0.82rem', color: '#475569' }}>
+                          {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}
+                        </td>
+                        <td>
+                          <span className="badge" style={{ background: '#fef3c7', color: '#92400e', fontWeight: 700 }}>Enquiry</span>
+                        </td>
+                      </tr>
+                    ))}
+                  {enquiryApplications.length === 0 && (
+                    <tr>
+                      <td colSpan="6" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                        No enquiries submitted yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'applications' && (
           <div>
             {/* Desktop Controls (Hidden on Mobile) */}
@@ -5503,6 +5724,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed">Closed</option>
                   <option value="Joined Manipal">Joined Manipal</option>
@@ -6112,7 +6334,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         )}
                       </td>
                       <td>
-                        <div>{getStatusBadge(app.status)}</div>
+                        <div>{getStatusBadge(app.status, app)}</div>
                         {(app.followUpAssignedName || app.followUpStatus) && (
                           <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '2px 5px', fontWeight: 600 }}>
                             🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
@@ -6223,7 +6445,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           </div>
                         </div>
                         <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                          {getStatusBadge(app.status)}
+                          {isCandidateSelected(app.status) ? (
+                            <FicClosedSeal app={app} isTable={false} />
+                          ) : (
+                            getStatusBadge(app.status, app)
+                          )}
                           {(app.followUpAssignedName || app.followUpStatus) && (
                             <span style={{ fontSize: '0.7rem', background: 'rgba(255, 255, 255, 0.22)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.35)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                               🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}
@@ -7165,7 +7391,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 </div>
                               </td>
                               <td>
-                        <div>{getStatusBadge(app.status)}</div>
+                        <div>{getStatusBadge(app.status, app)}</div>
                         {(app.followUpAssignedName || app.followUpStatus) && (
                           <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '2px 5px', fontWeight: 600 }}>
                             🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
@@ -7261,7 +7487,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 </div>
                               </div>
                               <div style={{ flexShrink: 0 }}>
-                                {getStatusBadge(app.status)}
+                                {isCandidateSelected(app.status) ? (
+                                  <FicClosedSeal app={app} isTable={false} />
+                                ) : (
+                                  getStatusBadge(app.status, app)
+                                )}
                               </div>
                             </div>
 
@@ -7628,6 +7858,62 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               : 'Assigned (All) ✓')
                             : 'Assign +'}
                         </button>
+                        <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextVal = !hr.canAccessQrCode;
+                              const res = await fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ canAccessQrCode: nextVal })
+                              });
+                              if (res.ok) {
+                                setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessQrCode: nextVal } : h));
+                              }
+                            }}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: hr.canAccessQrCode ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                              background: hr.canAccessQrCode ? '#dbeafe' : '#f8fafc',
+                              color: hr.canAccessQrCode ? '#1d4ed8' : '#64748b'
+                            }}
+                            title="Toggle QR Code Tab access for this HR"
+                          >
+                            {hr.canAccessQrCode ? 'QR ✓' : 'QR Off'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextVal = !hr.canAccessEnquiryLink;
+                              const res = await fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ canAccessEnquiryLink: nextVal })
+                              });
+                              if (res.ok) {
+                                setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessEnquiryLink: nextVal } : h));
+                              }
+                            }}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: hr.canAccessEnquiryLink ? '1px solid #7c3aed' : '1px solid #cbd5e1',
+                              background: hr.canAccessEnquiryLink ? '#ede9fe' : '#f8fafc',
+                              color: hr.canAccessEnquiryLink ? '#6d28d9' : '#64748b'
+                            }}
+                            title="Toggle Enquiry Link Tab access for this HR"
+                          >
+                            {hr.canAccessEnquiryLink ? 'Enq Link ✓' : 'Enq Link Off'}
+                          </button>
+                        </div>
                       </td>
                       <td><span className="badge badge-active">Active</span></td>
                       <td>
@@ -7841,6 +8127,62 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               : 'Assigned (All) ✓')
                             : 'Assign +'}
                         </button>
+                        <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextVal = !hr.canAccessQrCode;
+                              const res = await fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ canAccessQrCode: nextVal })
+                              });
+                              if (res.ok) {
+                                setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessQrCode: nextVal } : h));
+                              }
+                            }}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: hr.canAccessQrCode ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                              background: hr.canAccessQrCode ? '#dbeafe' : '#f8fafc',
+                              color: hr.canAccessQrCode ? '#1d4ed8' : '#64748b'
+                            }}
+                            title="Toggle QR Code Tab access for this HR"
+                          >
+                            {hr.canAccessQrCode ? 'QR ✓' : 'QR Off'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextVal = !hr.canAccessEnquiryLink;
+                              const res = await fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ canAccessEnquiryLink: nextVal })
+                              });
+                              if (res.ok) {
+                                setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessEnquiryLink: nextVal } : h));
+                              }
+                            }}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: hr.canAccessEnquiryLink ? '1px solid #7c3aed' : '1px solid #cbd5e1',
+                              background: hr.canAccessEnquiryLink ? '#ede9fe' : '#f8fafc',
+                              color: hr.canAccessEnquiryLink ? '#6d28d9' : '#64748b'
+                            }}
+                            title="Toggle Enquiry Link Tab access for this HR"
+                          >
+                            {hr.canAccessEnquiryLink ? 'Enq Link ✓' : 'Enq Link Off'}
+                          </button>
+                        </div>
                       </div>
                       {/* Actions Bar */}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '8px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' }}>
@@ -8303,6 +8645,147 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           />
         )}
 
+        {activeTab === 'videos' && (
+          <div className="fade-in">
+            <div style={{ marginBottom: '1.25rem' }}>
+              <h2 style={{ fontSize: '1.5rem', color: '#0f172a', margin: 0 }}>Enquiry Videos ({videos.length})</h2>
+              <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0' }}>
+                Videos added here are shown ONLY to candidates who scan the Videos QR Code or open the Videos Enquiry Link.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!videoForm.title.trim() || !videoForm.videoUrl.trim()) return;
+                setVideoSaving(true);
+                try {
+                  const res = await fetch(`${API_URL}/api/videos`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(videoForm)
+                  });
+                  if (res.ok) {
+                    const created = await res.json();
+                    setVideos(prev => [created, ...prev]);
+                    setVideoForm({ title: '', description: '', videoUrl: '' });
+                  }
+                } finally {
+                  setVideoSaving(false);
+                }
+              }}
+              style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '1.25rem', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label className="form-label">Video Title *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    placeholder="e.g. FIC Career Opportunity Overview"
+                    value={videoForm.title}
+                    onChange={(e) => setVideoForm(prev => ({ ...prev, title: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">YouTube / Video URL *</label>
+                  <input
+                    type="url"
+                    className="form-input"
+                    required
+                    placeholder="https://www.youtube.com/watch?v=... or MP4 URL"
+                    value={videoForm.videoUrl}
+                    onChange={(e) => setVideoForm(prev => ({ ...prev, videoUrl: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', alignItems: 'end' }}>
+                <div>
+                  <label className="form-label">Description (Optional)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Short note about this video..."
+                    value={videoForm.description}
+                    onChange={(e) => setVideoForm(prev => ({ ...prev, description: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Or Upload MP4 Video</label>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    disabled={videoUploading}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setVideoUploading(true);
+                      try {
+                        const cloudUrl = await uploadToCloudinary(file);
+                        if (cloudUrl) setVideoForm(prev => ({ ...prev, videoUrl: cloudUrl }));
+                      } catch {
+                        alert('Failed to upload video file. You can paste a YouTube or MP4 link instead.');
+                      } finally {
+                        setVideoUploading(false);
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn-primary" disabled={videoSaving || videoUploading}>
+                  {videoUploading ? 'Uploading Video...' : videoSaving ? 'Saving...' : 'Add Video'}
+                </button>
+              </div>
+            </form>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem' }}>
+              {videos.map((v) => {
+                const ytMatch = String(v.videoUrl || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+                return (
+                  <div key={v.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                    {ytMatch ? (
+                      <iframe
+                        src={`https://www.youtube.com/embed/${ytMatch[1]}`}
+                        title={v.title}
+                        style={{ width: '100%', height: '200px', border: 'none' }}
+                        allowFullScreen
+                      />
+                    ) : (
+                      <video src={v.videoUrl} controls style={{ width: '100%', height: '200px', background: '#000' }} />
+                    )}
+                    <div style={{ padding: '1rem', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px' }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>{v.title}</h4>
+                        {v.description && <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#64748b' }}>{v.description}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2', alignSelf: 'flex-end', padding: '6px 12px', fontSize: '0.8rem' }}
+                        onClick={async () => {
+                          const res = await fetch(`${API_URL}/api/videos/${v.id}`, { method: 'DELETE' });
+                          if (res.ok) setVideos(prev => prev.filter(x => x.id !== v.id));
+                        }}
+                      >
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {videos.length === 0 && (
+                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '2.5rem', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', color: '#64748b' }}>
+                  No videos added yet. Add a video above to show it in HR Videos QR Code &amp; Enquiry Link!
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'ads' && (
           <AdsManager
             API_URL={API_URL}
@@ -8312,6 +8795,22 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
             jobs={jobs}
           />
         )}
+
+        {activeTab === 'tl_reports' && (
+          <TlDailyReportManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
+          />
+        )}
+
+        {activeTab === 'wfh' && (
+          <WfhHrManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+          />
+        )}
+
         {activeTab === 'partners_admin' && !selectedHrForCandidates && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '12px' }}>
@@ -10569,6 +11068,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>

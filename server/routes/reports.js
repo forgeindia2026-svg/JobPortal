@@ -93,6 +93,7 @@ router.get('/dashboard', async (req, res) => {
     });
     const scheduledInterviews = uniqueIntMap.size;
     const selectedCandidates = applications.filter(a => a.status === 'Selected').length;
+    const enrollmentCount = applications.filter(a => String(a.status || '').toLowerCase().trim() === 'enrollment').length;
 
     // Group applications by category
     const catMap = new Map((categories || []).map(c => [c.id, c.name]));
@@ -115,6 +116,7 @@ router.get('/dashboard', async (req, res) => {
       Applied: applications.filter(a => a.status === 'Applied').length,
       Shortlisted: applications.filter(a => a.status === 'Shortlisted').length,
       'Interview Scheduled': applications.filter(a => a.status === 'Interview Scheduled').length,
+      Enrollment: enrollmentCount,
       Selected: applications.filter(a => a.status === 'Selected').length,
       Rejected: applications.filter(a => a.status === 'Rejected').length
     };
@@ -127,6 +129,7 @@ router.get('/dashboard', async (req, res) => {
         totalApplications,
         scheduledInterviews,
         selectedCandidates,
+        enrollmentCount,
         directLinkClicks
       },
       charts: {

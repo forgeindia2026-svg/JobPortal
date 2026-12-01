@@ -26,10 +26,16 @@ const formatItProcessAsJob = (itProc) => {
   };
 };
 
-// GET all HRs / Employees
+// GET all HRs / Employees (supports optional ?role=wfh_hr or ?role=hr filter)
 router.get('/hr', async (req, res) => {
   try {
-    const hrs = await UserModel.find({ role: 'hr' }).lean();
+    const requestedRole = req.query.role;
+    const hrRoleFilter = requestedRole === 'wfh_hr'
+      ? 'wfh_hr'
+      : requestedRole === 'hr'
+        ? 'hr'
+        : { $in: ['hr', 'wfh_hr'] };
+    const hrs = await UserModel.find({ role: hrRoleFilter }).lean();
     const agents = await UserModel.find({ role: 'agent' }).lean();
     const tls = await UserModel.find({ role: 'team_leader' }).lean();
     
@@ -51,7 +57,12 @@ router.get('/hr', async (req, res) => {
       ...hr,
       agentCodes: hrAgentsMap[hr.id] || [],
       teamLeaderName: tlMap[hr.teamLeaderId]?.name || '',
-      teamLeaderBranch: tlMap[hr.teamLeaderId]?.branch || ''
+      teamLeaderBranch: tlMap[hr.teamLeaderId]?.branch || '',
+      teamLeaderMobile: tlMap[hr.teamLeaderId]?.mobile || '',
+      teamLeaderPhoto: tlMap[hr.teamLeaderId]?.profilePhoto || '',
+      teamLeaderStreak: Number(tlMap[hr.teamLeaderId]?.tlStreakWeeks) || 1,
+      tlAssignedAt: hr.tlAssignedAt || hr.updatedAt || hr.createdAt || null,
+      tlHistory: Array.isArray(hr.tlHistory) ? hr.tlHistory : []
     }));
 
     res.json(populatedHrs);
@@ -60,10 +71,11 @@ router.get('/hr', async (req, res) => {
   }
 });
 
-// POST to create HR
+// POST to create HR or WFH HR
 router.post('/hr', async (req, res) => {
   try {
-    const { name, email, password, mobile, profilePhoto, teamLeaderId, branchManagerId, branch } = req.body;
+    const { name, email, password, mobile, profilePhoto, teamLeaderId, branchManagerId, branch, role } = req.body;
+    const targetRole = role === 'wfh_hr' ? 'wfh_hr' : 'hr';
 
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required.' });
@@ -103,12 +115,14 @@ router.post('/hr', async (req, res) => {
       mobile: mobile || '',
       profilePhoto: profilePhoto || '',
       passwordHash: 'dummy_hash_' + password,
-      role: 'hr',
+      role: targetRole,
       teamLeaderId: assignedTlId,
       branchManagerId: assignedBmId,
       branch: assignedBranch,
       referralCode,
       linkClicks: 0,
+      canAccessQrCode: Boolean(req.body.canAccessQrCode || false),
+      canAccessEnquiryLink: Boolean(req.body.canAccessEnquiryLink || false),
       approvalStatus: 'approved',
       createdAt: new Date().toISOString()
     };
@@ -130,7 +144,7 @@ router.put('/hr/:id', async (req, res) => {
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
     const query = {
-      role: 'hr',
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { id: id },
         { referralCode: id }
@@ -142,7 +156,7 @@ router.put('/hr/:id', async (req, res) => {
 
     let hrUser = await UserModel.findOne(query);
     if (!hrUser && email) {
-      hrUser = await UserModel.findOne({ email: email.toLowerCase(), role: 'hr' });
+      hrUser = await UserModel.findOne({ email: email.toLowerCase(), role: { $in: ['hr', 'wfh_hr'] } });
     }
 
     if (!hrUser) {
@@ -163,6 +177,8 @@ router.put('/hr/:id', async (req, res) => {
     if (branch !== undefined) hrUser.branch = branch;
     if (req.body.isFollowUpHr !== undefined) hrUser.isFollowUpHr = Boolean(req.body.isFollowUpHr);
     if (req.body.followUpAssignedSources !== undefined) hrUser.followUpAssignedSources = req.body.followUpAssignedSources;
+    if (req.body.canAccessQrCode !== undefined) hrUser.canAccessQrCode = Boolean(req.body.canAccessQrCode);
+    if (req.body.canAccessEnquiryLink !== undefined) hrUser.canAccessEnquiryLink = Boolean(req.body.canAccessEnquiryLink);
     if (password && password.trim()) {
       hrUser.passwordHash = 'dummy_hash_' + password;
     }
@@ -188,7 +204,7 @@ router.put('/hr/:id/follow-up', async (req, res) => {
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
     const query = {
-      role: 'hr',
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { id: id },
         { referralCode: id }
@@ -219,7 +235,7 @@ router.delete('/hr/:id', async (req, res) => {
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
     const query = {
-      role: 'hr',
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { id: id },
         ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
@@ -407,7 +423,7 @@ router.post('/hr/:referralCode/visit', async (req, res) => {
   try {
     const { referralCode } = req.params;
     await UserModel.updateOne(
-      { referralCode: new RegExp('^' + referralCode + '$', 'i'), role: { $in: ['hr', 'agent'] } },
+      { referralCode: new RegExp('^' + referralCode + '$', 'i'), role: { $in: ['hr', 'wfh_hr', 'agent'] } },
       { $inc: { linkClicks: 1 } }
     );
     res.json({ success: true });
@@ -436,7 +452,7 @@ router.get('/stats/clicks', async (req, res) => {
     const platformStats = await GlobalSettingsModel.findOne({ type: 'platform_stats' }).lean();
     const directClicks = platformStats?.data?.directLinkClicks || 0;
 
-    const hrs = await UserModel.find({ role: 'hr' }, 'id name referralCode linkClicks branch').lean();
+    const hrs = await UserModel.find({ role: { $in: ['hr', 'wfh_hr'] } }, 'id name referralCode linkClicks branch').lean();
     const agents = await UserModel.find({ role: 'agent' }, 'id name referralCode linkClicks parentHrId').lean();
 
     const hrClicksTotal = hrs.reduce((s, h) => s + (Number(h.linkClicks) || 0), 0);
@@ -543,7 +559,7 @@ router.post('/hr/:hrId/agents', async (req, res) => {
       return res.status(400).json({ error: 'Name, email, and password are required.' });
     }
 
-    const hrUser = await UserModel.findOne({ id: hrId, role: 'hr' }).lean();
+    const hrUser = await UserModel.findOne({ id: hrId, role: { $in: ['hr', 'wfh_hr'] } }).lean();
     if (!hrUser) {
       return res.status(404).json({ error: 'HR user not found.' });
     }
@@ -741,7 +757,7 @@ router.put('/hr/:id/incentives', async (req, res) => {
     const amount = Number(incentives) || 0;
 
     const updatedUser = await UserModel.findOneAndUpdate(
-      { id, role: 'hr' },
+      { id, role: { $in: ['hr', 'wfh_hr'] } },
       { $set: { incentives: amount } },
       { returnDocument: 'after' }
     );
@@ -809,7 +825,7 @@ router.put('/hr/:id/candidate-incentives', async (req, res) => {
     const { id } = req.params;
     const { items } = req.body;
 
-    const user = await UserModel.findOne({ id, role: { $in: ['hr', 'agent'] } }).lean();
+    const user = await UserModel.findOne({ id, role: { $in: ['hr', 'wfh_hr', 'agent'] } }).lean();
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -818,7 +834,7 @@ router.put('/hr/:id/candidate-incentives', async (req, res) => {
     }
 
     let codes = [user.referralCode];
-    if (user.role === 'hr') {
+    if (['hr', 'wfh_hr'].includes(user.role)) {
       const agents = await UserModel.find({ parentHrId: id, role: 'agent' }).lean();
       codes = [...codes, ...agents.map(a => a.referralCode)];
     }
@@ -839,7 +855,7 @@ router.put('/hr/:id/candidate-incentives', async (req, res) => {
     const total = apps.reduce((sum, a) => sum + (Number(a.incentiveAmount) || 0), 0);
 
     const updatedUser = await UserModel.findOneAndUpdate(
-      { id, role: { $in: ['hr', 'agent'] } },
+      { id, role: { $in: ['hr', 'wfh_hr', 'agent'] } },
       { $set: { incentives: total } },
       { returnDocument: 'after' }
     );
@@ -896,14 +912,15 @@ router.put('/hr/:hrId/agent-incentives', async (req, res) => {
 router.get('/hr/:referralCode/dashboard', async (req, res) => {
   try {
     const { referralCode } = req.params;
+    const { CandidateModel, JobModel, CompanyModel, ItTrainingProcessModel } = require('../db');
 
     // Get HR user for click count
-    const hrUser = await UserModel.findOne({ referralCode: new RegExp('^' + referralCode + '$', 'i'), role: { $in: ['hr', 'agent'] } }).lean();
+    const hrUser = await UserModel.findOne({ referralCode: new RegExp('^' + referralCode + '$', 'i'), role: { $in: ['hr', 'wfh_hr', 'agent'] } }).lean();
     
     let codesRegex = [new RegExp('^' + referralCode + '$', 'i')];
     let agents = [];
     if (hrUser) {
-      if (hrUser.role === 'hr') {
+      if (['hr', 'wfh_hr'].includes(hrUser.role)) {
         agents = await UserModel.find({ parentHrId: hrUser.id, role: 'agent' }).lean();
       } else if (hrUser.role === 'agent') {
         agents = await UserModel.find({ parentAgentId: hrUser.id, role: 'agent' }).lean();
@@ -912,26 +929,38 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       agentCodes.forEach(c => codesRegex.push(new RegExp('^' + c + '$', 'i')));
     }
 
-    // Find applications referred by this HR or their agents
+    // Find applications referred by this HR or their agents (without loading all DB collections!)
     const applications = await ApplicationModel.find({ referredBy: { $in: codesRegex }, status: { $ne: 'Payment Pending' } }).lean();
-    const db = await readDBAsync();
-    
-    // Fetch settings for dynamic incentive calculation if missing
-    const partnerIncentives = await PartnerIncentiveModel.find({ hrId: hrUser?.id }).lean();
-    const incSetting = await GlobalSettingsModel.findOne({ type: 'incentives' }).lean();
+    const candIds = [...new Set((applications || []).map(a => a.candidateId).filter(Boolean))];
+    const jobIds = [...new Set((applications || []).map(a => a.jobId).filter(Boolean))];
+
+    const [candidates, jobs, companies, itTrainingProcesses, partnerIncentives, incSetting, teamLeaderDoc] = await Promise.all([
+      candIds.length ? CandidateModel.find({ id: { $in: candIds } }, 'id name email mobile location qualification experience').lean() : Promise.resolve([]),
+      jobIds.length ? JobModel.find({ id: { $in: jobIds } }).lean() : Promise.resolve([]),
+      CompanyModel.find({}, 'id name logo').lean(),
+      ItTrainingProcessModel.find({}).lean().catch(() => []),
+      hrUser?.id ? PartnerIncentiveModel.find({ hrId: hrUser.id }).lean() : Promise.resolve([]),
+      GlobalSettingsModel.findOne({ type: 'incentives' }).lean(),
+      (hrUser && hrUser.teamLeaderId) ? UserModel.findOne({ id: hrUser.teamLeaderId, role: 'team_leader' }).lean() : Promise.resolve(null),
+    ]);
+
+    const candMap = new Map((candidates || []).map(c => [c.id, c]));
+    const jobMap = new Map((jobs || []).map(j => [j.id, j]));
+    const compMap = new Map((companies || []).map(c => [c.id, c]));
+    const itProcMap = new Map((itTrainingProcesses || []).map(p => [p.id, p]));
     const agentCut = incSetting?.data?.agentCutPercentage || 50;
 
     const populated = applications.map(app => {
-      const candidate = db.candidates.find(c => c.id === app.candidateId) || {};
+      const candidate = candMap.get(app.candidateId) || {};
       const cDet = app.candidateDetails || {};
-      let job = db.jobs.find(j => j.id === app.jobId);
+      let job = jobMap.get(app.jobId);
       if (!job) {
-        const itProc = (db.itTrainingProcesses || []).find(p => p.id === app.jobId);
+        const itProc = itProcMap.get(app.jobId);
         if (itProc) {
           job = formatItProcessAsJob(itProc);
         }
       }
-      const company = db.companies.find(c => c.id === app.companyId || (job && c.id === job.companyId)) || {};
+      const company = compMap.get(app.companyId) || (job ? compMap.get(job.companyId) : null) || {};
 
       let fallbackHrIncentive = 0;
       if (Number(app.paymentAmount || app.feeAmount) >= 1499 || job?.isFicFlow) {
@@ -975,10 +1004,28 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       };
     });
 
+    let teamLeaderInfo = null;
+    if (teamLeaderDoc) {
+      teamLeaderInfo = {
+        id: teamLeaderDoc.id,
+        name: teamLeaderDoc.name,
+        mobile: teamLeaderDoc.mobile || '',
+        email: teamLeaderDoc.email || '',
+        branch: teamLeaderDoc.branch || hrUser.branch || '',
+        profilePhoto: teamLeaderDoc.profilePhoto || '',
+        assignedAt: hrUser.tlAssignedAt || hrUser.updatedAt || hrUser.createdAt || null
+      };
+    }
+
     const stats = {
       totalApplications: applications.length,
       linkClicks: hrUser ? (hrUser.linkClicks || 0) : 0,
       totalIncentives: hrUser ? (hrUser.incentives || 0) : 0,
+      branch: hrUser?.branch || '',
+      teamLeader: teamLeaderInfo,
+      tlHistory: Array.isArray(hrUser?.tlHistory) ? hrUser.tlHistory : [],
+      canAccessQrCode: Boolean(hrUser?.canAccessQrCode || false),
+      canAccessEnquiryLink: Boolean(hrUser?.canAccessEnquiryLink || false),
       applications: populated
     };
 
@@ -995,7 +1042,7 @@ router.get('/branch-managers', async (req, res) => {
   try {
     const bms = await UserModel.find({ role: 'branch_manager' }).sort({ createdAt: -1 }).lean();
     const tls = await UserModel.find({ role: 'team_leader' }).lean();
-    const hrs = await UserModel.find({ role: 'hr' }).lean();
+    const hrs = await UserModel.find({ role: { $in: ['hr', 'wfh_hr'] } }).lean();
     const itProjects = await BranchItProjectModel.find({}).lean();
 
     const tlMap = {};
@@ -1048,7 +1095,7 @@ router.get('/branch-managers/:id/overview', async (req, res) => {
 
     // 2. All HRs under these TLs or direct under this BM
     const hrs = await UserModel.find({ 
-      role: 'hr', 
+      role: { $in: ['hr', 'wfh_hr'] }, 
       $or: [
         { teamLeaderId: { $in: tlIds } },
         { branchManagerId: id }
@@ -1291,7 +1338,7 @@ router.get('/team-leaders', async (req, res) => {
 
     const tls = await UserModel.find(filter).sort({ createdAt: -1 }).lean();
     const bms = await UserModel.find({ role: 'branch_manager' }).lean();
-    const hrs = await UserModel.find({ role: 'hr' }).lean();
+    const hrs = await UserModel.find({ role: { $in: ['hr', 'wfh_hr'] } }).lean();
 
     const bmMap = Object.fromEntries(bms.map(b => [b.id, b]));
 
@@ -1302,6 +1349,7 @@ router.get('/team-leaders', async (req, res) => {
 
       return {
         ...safe,
+        tlStreakWeeks: Number(tl.tlStreakWeeks) || 1,
         branchManagerName: bm ? bm.name : (tl.branch || 'Unassigned'),
         branchManagerEmail: bm ? bm.email : '',
         branch: tl.branch || (bm ? bm.branch : ''),
@@ -1357,14 +1405,45 @@ router.post('/team-leaders', async (req, res) => {
   }
 });
 
-// PUT Admin Approve or Reject Team Leader
+// PUT Admin increment/reset Team Leader continuous weeks streak
+router.put('/team-leaders/:id/streak', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action = 'increment', weeks } = req.body || {};
+    const tl = await UserModel.findOne({ id, role: 'team_leader' }).lean();
+    if (!tl) {
+      return res.status(404).json({ error: 'Team Leader not found.' });
+    }
+    const current = Number(tl.tlStreakWeeks) || 1;
+    let nextWeeks = current;
+    if (action === 'reset') {
+      nextWeeks = 1;
+    } else if (action === 'set' && Number(weeks) >= 1) {
+      nextWeeks = Number(weeks);
+    } else {
+      nextWeeks = current + 1;
+    }
+    const updatedTl = await UserModel.findOneAndUpdate(
+      { id, role: 'team_leader' },
+      { $set: { tlStreakWeeks: nextWeeks, tlStreakUpdatedAt: new Date().toISOString() } },
+      { returnDocument: 'after' }
+    ).lean();
+    const { passwordHash, ...safe } = updatedTl;
+    res.json({ message: `TL streak updated to ${nextWeeks} week(s).`, teamLeader: safe });
+  } catch (error) {
+    console.error('Error updating TL streak:', error);
+    res.status(500).json({ error: 'Failed to update TL streak.' });
+  }
+});
+
+// PUT Admin Approve, Reject, or Deactivate Team Leader
 router.put('/team-leaders/:id/approval', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body; // 'approved' | 'rejected'
+    const { status } = req.body; // 'approved' | 'rejected' | 'deactivated'
 
-    if (!['approved', 'rejected'].includes(status)) {
-      return res.status(400).json({ error: 'Status must be either approved or rejected.' });
+    if (!['approved', 'rejected', 'deactivated'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be approved, rejected, or deactivated.' });
     }
 
     const tl = await UserModel.findOne({ id, role: 'team_leader' });
@@ -1373,9 +1452,15 @@ router.put('/team-leaders/:id/approval', async (req, res) => {
     }
 
     tl.approvalStatus = status;
+    tl.isActive = status === 'approved';
     tl.approvedBy = 'admin';
     tl.approvedAt = new Date().toISOString();
     await tl.save();
+
+    if (status === 'deactivated') {
+      // Unassign current HRs so they can be assigned to the new TL cleanly (past tlHistory remains preserved)
+      await UserModel.updateMany({ role: { $in: ['hr', 'wfh_hr'] }, teamLeaderId: id }, { $set: { teamLeaderId: null } });
+    }
 
     const { passwordHash, ...safe } = tl.toObject();
     res.json({ message: `Team Leader ${status} successfully.`, teamLeader: safe });
@@ -1442,7 +1527,7 @@ router.put('/hr/:id/assign-tl', async (req, res) => {
     const { id } = req.params;
     const { teamLeaderId } = req.body;
 
-    const hrUser = await UserModel.findOne({ id, role: 'hr' });
+    const hrUser = await UserModel.findOne({ id, role: { $in: ['hr', 'wfh_hr'] } });
     if (!hrUser) {
       return res.status(404).json({ error: 'HR user not found.' });
     }
@@ -1459,7 +1544,52 @@ router.put('/hr/:id/assign-tl', async (req, res) => {
       tlName = tl.name;
     }
 
+    const prevTlId = hrUser.teamLeaderId || null;
+    if (prevTlId && prevTlId !== (teamLeaderId || null)) {
+      const prevTl = await UserModel.findOne({ id: prevTlId, role: 'team_leader' }).lean();
+      const historyList = Array.isArray(hrUser.tlHistory) ? [...hrUser.tlHistory] : [];
+      const fromDate = hrUser.tlAssignedAt || hrUser.updatedAt || hrUser.createdAt || new Date().toISOString();
+      const d = new Date(fromDate);
+      const day = d.getDay();
+      const diffToMon = day === 0 ? -6 : 1 - day;
+      const mon = new Date(d);
+      mon.setDate(d.getDate() + diffToMon);
+      const sat = new Date(mon);
+      sat.setDate(mon.getDate() + 5);
+      const fmt = (dt) => dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const weekRangeStr = `${fmt(mon)} - ${fmt(sat)} ${sat.getFullYear()}`;
+      const prevEntry = {
+        teamLeaderId: prevTlId,
+        teamLeaderName: prevTl?.name || 'Previous TL',
+        branch: /(bengaluru|bangalore)/i.test(prevTl?.branch || hrUser.branch || '') ? 'Bengaluru' : 'Krishnagiri',
+        photo: prevTl?.profilePhoto || '',
+        fromDate,
+        toDate: new Date().toISOString(),
+        weekRange: weekRangeStr
+      };
+      historyList.unshift(prevEntry);
+      hrUser.tlHistory = historyList;
+
+      // Also upsert into global WEEKLY_TL_HISTORY so all portals can browse past weekly TLs
+      try {
+        const setting = await GlobalSettingsModel.findOne({ type: 'WEEKLY_TL_HISTORY' });
+        const existingArr = Array.isArray(setting?.data) ? [...setting.data] : [];
+        const dup = existingArr.find(x => x.weekRange === weekRangeStr && x.teamLeaderName === prevEntry.teamLeaderName && x.branch === prevEntry.branch);
+        if (!dup) {
+          existingArr.unshift({ id: `tlh_${Date.now()}`, ...prevEntry });
+          await GlobalSettingsModel.findOneAndUpdate(
+            { type: 'WEEKLY_TL_HISTORY' },
+            { data: existingArr },
+            { upsert: true, new: true }
+          );
+        }
+      } catch (e) {
+        console.warn('Could not update global WEEKLY_TL_HISTORY:', e.message);
+      }
+    }
+
     hrUser.teamLeaderId = teamLeaderId || null;
+    hrUser.tlAssignedAt = teamLeaderId ? new Date().toISOString() : null;
     await hrUser.save();
 
     res.json({
@@ -1476,7 +1606,7 @@ router.put('/hr/:id/assign-tl', async (req, res) => {
 router.get('/team-leaders/:tlId/hrs', async (req, res) => {
   try {
     const { tlId } = req.params;
-    const hrs = await UserModel.find({ role: 'hr', teamLeaderId: tlId }).lean();
+    const hrs = await UserModel.find({ role: { $in: ['hr', 'wfh_hr'] }, teamLeaderId: tlId }).lean();
     const codes = hrs.map(h => h.referralCode).filter(Boolean);
 
     // Get applications counts referred by these HRs
@@ -1522,7 +1652,7 @@ router.get('/team-leaders/:tlId/overview', async (req, res) => {
     const bm = tl.branchManagerId ? await UserModel.findOne({ id: tl.branchManagerId }).lean() : null;
     const tlBranch = tl.branch ? String(tl.branch).toLowerCase().trim() : '';
     const hrs = await UserModel.find({
-      role: 'hr',
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { teamLeaderId: tl.id },
         { teamLeaderId: String(tl._id) },
@@ -1752,7 +1882,7 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
     const tlMap = Object.fromEntries(tls.map(t => [t.id, t]));
 
     // 3. All HRs & Agents/Partners
-    const hrs = await UserModel.find({ role: 'hr' }).sort({ createdAt: -1 }).lean();
+    const hrs = await UserModel.find({ role: { $in: ['hr', 'wfh_hr'] } }).sort({ createdAt: -1 }).lean();
     const hrById = Object.fromEntries(hrs.map(h => [h.id, h]));
     const allAgentsList = await UserModel.find({ role: 'agent' }).lean();
     const hrMap = Object.fromEntries([...hrs, ...allAgentsList].map(h => [(h.referralCode || '').toLowerCase(), h]));
@@ -1996,6 +2126,89 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
   } catch (err) {
     console.error('Error fetching HR manager overview:', err);
     res.status(500).json({ error: 'Failed to fetch HR manager overview.' });
+  }
+});
+
+// GET Weekly TL History (Past & Last Week Team Leaders across branches)
+router.get('/tl-history', async (req, res) => {
+  try {
+    const [setting, hrs] = await Promise.all([
+      GlobalSettingsModel.findOne({ type: 'WEEKLY_TL_HISTORY' }).lean(),
+      UserModel.find({ role: { $in: ['hr', 'wfh_hr'] } }, { tlHistory: 1 }).lean()
+    ]);
+
+    const list = Array.isArray(setting?.data) ? [...setting.data] : [];
+    const seen = new Set(list.map(x => `${x.weekRange}|${x.teamLeaderName}|${x.branch}`));
+
+    (hrs || []).forEach(hr => {
+      if (Array.isArray(hr.tlHistory)) {
+        hr.tlHistory.forEach(item => {
+          const normB = /(bengaluru|bangalore)/i.test(item.branch || '') ? 'Bengaluru' : 'Krishnagiri';
+          const key = `${item.weekRange}|${item.teamLeaderName}|${normB}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            list.push({ ...item, branch: normB });
+          }
+        });
+      }
+    });
+
+    res.json(list);
+  } catch (err) {
+    console.error('Error fetching TL history:', err);
+    res.status(500).json({ error: 'Failed to fetch TL history.' });
+  }
+});
+
+// POST Add / Log Weekly TL History entry
+router.post('/tl-history', async (req, res) => {
+  try {
+    const { teamLeaderName, teamLeaderId, branch, weekRange, photo, fromDate, toDate } = req.body;
+    if (!teamLeaderName || !weekRange) {
+      return res.status(400).json({ error: 'teamLeaderName and weekRange are required.' });
+    }
+    const normB = /(bengaluru|bangalore)/i.test(branch || '') ? 'Bengaluru' : 'Krishnagiri';
+    const setting = await GlobalSettingsModel.findOne({ type: 'WEEKLY_TL_HISTORY' });
+    const existing = Array.isArray(setting?.data) ? [...setting.data] : [];
+    const newEntry = {
+      id: `tlh_${Date.now()}`,
+      teamLeaderId: teamLeaderId || '',
+      teamLeaderName: teamLeaderName.trim(),
+      branch: normB,
+      photo: photo || '',
+      weekRange: weekRange.trim(),
+      fromDate: fromDate || new Date().toISOString(),
+      toDate: toDate || new Date().toISOString(),
+      createdAt: new Date().toISOString()
+    };
+    existing.unshift(newEntry);
+    await GlobalSettingsModel.findOneAndUpdate(
+      { type: 'WEEKLY_TL_HISTORY' },
+      { data: existing },
+      { upsert: true, new: true }
+    );
+    res.json({ message: 'TL history entry added.', entry: newEntry, history: existing });
+  } catch (err) {
+    console.error('Error adding TL history:', err);
+    res.status(500).json({ error: 'Failed to add TL history.' });
+  }
+});
+
+// POST Register / Update FCM Push Token (Admin mobile app)
+router.post('/fcm-token', async (req, res) => {
+  try {
+    const { token, role } = req.body;
+    if (!token) {
+      return res.status(400).json({ error: 'FCM token is required.' });
+    }
+    if (role === 'admin') {
+      const { saveAdminFcmToken } = require('../services/fcmService');
+      await saveAdminFcmToken(token);
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error saving FCM token:', err);
+    res.status(500).json({ error: 'Failed to save FCM token.' });
   }
 });
 

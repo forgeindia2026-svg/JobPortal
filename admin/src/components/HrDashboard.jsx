@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet, Crown } from 'lucide-react';
+  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet, Crown, Megaphone
+} from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
 import AgentsManager from './AgentsManager';
@@ -12,6 +13,9 @@ import BankProofHrView from './BankProofHrView';
 import OfferLettersManager, { extractOffer } from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import TeamLeaderBenefitView from './TeamLeaderBenefitView';
+import AdsManager from './AdsManager';
+import FicClosedSeal, { isCandidateSelected } from './FicClosedSeal';
+import HrProfileSpotlightCarousel from './HrProfileSpotlightCarousel';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -21,6 +25,20 @@ import {
   computeBranchLeaderboardStats
 } from '../utils/leaderboardDateFilter';
 import { uploadToCloudinary, fileToBase64 } from '../utils/cloudinary';
+
+const getMonToSatWeekRange = (dateInput = new Date()) => {
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return { label: '', shortLabel: '' };
+  const day = d.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d);
+  mon.setDate(d.getDate() + diffToMon);
+  const sat = new Date(mon);
+  sat.setDate(mon.getDate() + 5);
+  const fmt = (dt) => dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  const shortLabel = `${fmt(mon)} - ${fmt(sat)}`;
+  return { label: `${shortLabel} ${sat.getFullYear()}`, shortLabel };
+};
 
 const getCompanyColor = (name) => {
   const lowerName = (name || '').toLowerCase();
@@ -49,8 +67,9 @@ const MOTIVATIONAL_QUOTES = [
   "Help them get hired to unlock your reward! 🎯"
 ];
 
-export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, isAgent = false, onLogout }) {
-  const roleLabel = isAgent ? 'Partner' : 'HR';
+export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, isAgent = false, isWfh = false, onLogout }) {
+  const isWfhUser = isWfh || currentUser?.role === 'wfh_hr';
+  const roleLabel = isAgent ? 'Partner' : isWfhUser ? 'Work From HR' : 'HR';
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -97,7 +116,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-  
+
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All');
@@ -108,6 +127,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   });
   const [showNotifications, setShowNotifications] = useState(false);
   const [visibleAlertsCount, setVisibleAlertsCount] = useState(5);
+  const [showTlHistory, setShowTlHistory] = useState(false);
+  const [showTlHistoryModal, setShowTlHistoryModal] = useState(false);
+  const [tlHistoryBranchFilter, setTlHistoryBranchFilter] = useState('all');
+  const [globalTlHistory, setGlobalTlHistory] = useState([]);
 
   const [interviews, setInterviews] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -158,12 +181,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     const s = String(app.status || '').toLowerCase().trim();
     if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
 
-    return ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'].includes(s) ||
-           s.includes('closed') || s.includes('joined') || s.includes('hired');
+    return ['closed', 'joined', 'joined manipal', 'converted', 'hired'].includes(s) ||
+      s.includes('closed') || s.includes('joined') || s.includes('hired');
   };
 
-  const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-  
+  const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired'];
+
   const [showPartnerIncentiveModal, setShowPartnerIncentiveModal] = useState(false);
   const [selectedJobForIncentive, setSelectedJobForIncentive] = useState(null);
   const [partnerIncentiveForm, setPartnerIncentiveForm] = useState({ freeJobIncentive: '', paidJobIncentive: '', processIncentives: {} });
@@ -176,7 +199,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [offeredCtcInput, setOfferedCtcInput] = useState('');
   const [joiningDateInput, setJoiningDateInput] = useState('');
   const [uploadingOffer, setUploadingOffer] = useState(false);
-  
+
   const [interviewModalOpen, setInterviewModalOpen] = useState(false);
   const [appToSchedule, setAppToSchedule] = useState(null);
 
@@ -284,20 +307,24 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     const usersEndpoint = isAgent ? `${API_URL}/api/users/agents/all` : `${API_URL}/api/users/hr`;
     Promise.all([
       fetch(usersEndpoint).then(res => res.json()).catch(() => []),
-      fetch(`${API_URL}/api/applications`).then(res => res.json()).catch(() => [])
+      fetch(`${API_URL}/api/applications`).then(res => res.json()).catch(() => []),
+      fetch(`${API_URL}/api/users/tl-history`).then(res => res.ok ? res.json() : []).catch(() => [])
     ])
-    .then(([userData, appsData]) => {
-      const storedPhotos = (() => {
-        try { return JSON.parse(localStorage.getItem('hr_profile_photos') || '{}'); } catch { return {}; }
-      })();
-      const mergedUsers = (Array.isArray(userData) ? userData : []).map(u => ({
-        ...u,
-        profilePhoto: u.profilePhoto || storedPhotos[u.id] || ''
-      }));
-      setHrs(mergedUsers);
-      setAllApplications(Array.isArray(appsData) ? appsData : []);
-    })
-    .catch(err => console.error('Error fetching leaderboard data:', err));
+      .then(([userData, appsData, tlHistData]) => {
+        if (Array.isArray(tlHistData) && tlHistData.length > 0) {
+          setGlobalTlHistory(tlHistData);
+        }
+        const storedPhotos = (() => {
+          try { return JSON.parse(localStorage.getItem('hr_profile_photos') || '{}'); } catch { return {}; }
+        })();
+        const mergedUsers = (Array.isArray(userData) ? userData : []).map(u => ({
+          ...u,
+          profilePhoto: u.profilePhoto || storedPhotos[u.id] || ''
+        }));
+        setHrs(mergedUsers);
+        setAllApplications(Array.isArray(appsData) ? appsData : []);
+      })
+      .catch(err => console.error('Error fetching leaderboard data:', err));
   };
 
   useEffect(() => {
@@ -318,7 +345,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 const local = JSON.parse(localStorage.getItem('fic_follow_up_hrs') || '{}');
                 local[currentUser.id] = true;
                 localStorage.setItem('fic_follow_up_hrs', JSON.stringify(local));
-              } catch (e) {}
+              } catch (e) { }
             }
           }
         })
@@ -344,53 +371,53 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       fetch(`${API_URL}/api/settings/it-training-incentives`).then(res => res.json()).catch(() => ({})),
       fetch(`${API_URL}/api/partner-incentives?hrId=${isAgent ? currentUser.parentHrId : currentUser.id}`).then(res => res.json()).catch(() => ([]))
     ])
-    .then(([jobsData, itData, globalIncentives, partnerIncentives]) => {
-      const standardJobs = Array.isArray(jobsData) ? jobsData : [];
-      setDirectJobs(standardJobs);
-      let combinedItJob = null;
-      if (Array.isArray(itData)) {
-        setItProcesses(itData);
-        const placementProcesses = itData.filter(it => it.itCategory === 'Placement');
-        if (placementProcesses.length > 0) {
-          const uniqueProcesses = [];
-          const seen = new Set();
-          placementProcesses.forEach(p => {
-            const pName = p.processName?.toUpperCase().trim();
-            if (pName && !seen.has(pName)) {
-              seen.add(pName);
-              p.hrIncentiveAmount = globalIncentives?.[pName] || 0;
-              uniqueProcesses.push(p);
-            }
-          });
-          uniqueProcesses.sort((a,b) => a.processName.localeCompare(b.processName));
+      .then(([jobsData, itData, globalIncentives, partnerIncentives]) => {
+        const standardJobs = Array.isArray(jobsData) ? jobsData : [];
+        setDirectJobs(standardJobs);
+        let combinedItJob = null;
+        if (Array.isArray(itData)) {
+          setItProcesses(itData);
+          const placementProcesses = itData.filter(it => it.itCategory === 'Placement');
+          if (placementProcesses.length > 0) {
+            const uniqueProcesses = [];
+            const seen = new Set();
+            placementProcesses.forEach(p => {
+              const pName = p.processName?.toUpperCase().trim();
+              if (pName && !seen.has(pName)) {
+                seen.add(pName);
+                p.hrIncentiveAmount = globalIncentives?.[pName] || 0;
+                uniqueProcesses.push(p);
+              }
+            });
+            uniqueProcesses.sort((a, b) => a.processName.localeCompare(b.processName));
 
-          combinedItJob = {
-            id: 'combined-it-training',
-            isCombinedItTraining: true,
-            title: 'FIC IT Training & 100% Placement Programme',
-            companyName: 'PAN India Opportunities',
-            processes: uniqueProcesses
-          };
+            combinedItJob = {
+              id: 'combined-it-training',
+              isCombinedItTraining: true,
+              title: 'FIC IT Training & 100% Placement Programme',
+              companyName: 'PAN India Opportunities',
+              processes: uniqueProcesses
+            };
+          }
         }
-      }
-      
-      const allJobs = combinedItJob ? [combinedItJob, ...standardJobs] : standardJobs;
-      
-      // Attach partner incentives to jobs
-      const mappedJobs = allJobs.map(job => {
-        const pi = partnerIncentives.find(p => p.jobId === job.id) || {};
-        if (job.isCombinedItTraining) {
-           job.partnerProcessIncentives = pi.processIncentives || {};
-        } else {
-           job.partnerIncentiveFree = pi.freeJobIncentive || 0;
-           job.partnerIncentivePaid = pi.paidJobIncentive || 0;
-        }
-        return job;
-      });
 
-      setJobs(mappedJobs);
-    })
-    .catch(err => console.error('Error fetching jobs:', err));
+        const allJobs = combinedItJob ? [combinedItJob, ...standardJobs] : standardJobs;
+
+        // Attach partner incentives to jobs
+        const mappedJobs = allJobs.map(job => {
+          const pi = partnerIncentives.find(p => p.jobId === job.id) || {};
+          if (job.isCombinedItTraining) {
+            job.partnerProcessIncentives = pi.processIncentives || {};
+          } else {
+            job.partnerIncentiveFree = pi.freeJobIncentive || 0;
+            job.partnerIncentivePaid = pi.paidJobIncentive || 0;
+          }
+          return job;
+        });
+
+        setJobs(mappedJobs);
+      })
+      .catch(err => console.error('Error fetching jobs:', err));
   }, [API_URL, currentUser.id, currentUser.parentHrId, isAgent]);
 
   const [copiedBanking, setCopiedBanking] = useState(false);
@@ -405,6 +432,159 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     navigator.clipboard.writeText(referralLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const [copiedEnqKey, setCopiedEnqKey] = useState(null);
+  const [downloadingAllQrPdf, setDownloadingAllQrPdf] = useState(false);
+
+  const downloadAllQrPdf = async () => {
+    setDownloadingAllQrPdf(true);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const items = [
+        { key: 'banking', title: 'Banking Job' },
+        { key: 'fic_it', title: 'FIC IT Job' },
+        { key: 'internship', title: 'Internship' },
+        { key: 'it_course', title: 'IT Course' },
+        { key: 'fic_hr', title: 'FIC HR Hiring' },
+        { key: 'videos', title: 'Videos' }
+      ];
+
+      const fetchDataUrl = async (url) => {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      };
+
+      const qrImages = await Promise.all(
+        items.map(async (item) => {
+          const targetUrl = `${candidatePortalBaseUrl}?category=${item.key}&mode=enquiry&ref=${currentUser.referralCode}`;
+          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&data=${encodeURIComponent(targetUrl)}`;
+          const dataUrl = await fetchDataUrl(qrUrl);
+          return { ...item, dataUrl };
+        })
+      );
+
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      doc.setFontSize(18);
+      doc.setTextColor(15, 23, 42);
+      doc.text('FIC RecruitPro - Enquiry QR Codes', 105, 16, { align: 'center' });
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`HR: ${currentUser?.name || ''}  |  Referral Code: ${currentUser?.referralCode || ''}`, 105, 23, { align: 'center' });
+
+      const cardW = 84;
+      const cardH = 78;
+      const qrSize = 54;
+      const startX = 16;
+      const gapX = 10;
+      const startY = 30;
+      const gapY = 8;
+
+      qrImages.forEach((item, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const x = startX + col * (cardW + gapX);
+        const y = startY + row * (cardH + gapY);
+
+        doc.setDrawColor(203, 213, 225);
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(x, y, cardW, cardH, 3, 3, 'FD');
+
+        const qrX = x + (cardW - qrSize) / 2;
+        const qrY = y + 5;
+        doc.addImage(item.dataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+
+        doc.setFontSize(13);
+        doc.setTextColor(15, 23, 42);
+        doc.text(item.title, x + cardW / 2, qrY + qrSize + 8, { align: 'center' });
+
+        doc.setFontSize(8.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text('Scan to Enquire (No Registration Fee)', x + cardW / 2, qrY + qrSize + 14, { align: 'center' });
+      });
+
+      doc.save(`FIC-Enquiry-QR-Codes-${currentUser?.referralCode || 'HR'}.pdf`);
+      if (typeof showToast === 'function') showToast('All QR Codes PDF downloaded!');
+    } catch (err) {
+      console.error('Error generating QR PDF:', err);
+      if (typeof showToast === 'function') showToast('Failed to generate QR PDF', 'error');
+    } finally {
+      setDownloadingAllQrPdf(false);
+    }
+  };
+
+  const downloadSingleLabeledQr = async (qrUrl, item) => {
+    try {
+      const res = await fetch(qrUrl);
+      const blob = await res.blob();
+      const imgUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 440;
+        canvas.height = 510;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+        ctx.drawImage(img, 50, 36, 340, 340);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(item.title, canvas.width / 2, 425);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '16px sans-serif';
+        ctx.fillText(`Scan to Enquire  •  ${currentUser?.referralCode || ''}`, canvas.width / 2, 462);
+
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `${item.key}-${currentUser?.referralCode || 'HR'}-qr.png`;
+        a.click();
+        URL.revokeObjectURL(imgUrl);
+      };
+      img.src = imgUrl;
+    } catch {
+      window.open(qrUrl, '_blank');
+    }
+  };
+
+  const copyText = (text, label = 'Link', key = null) => {
+    const fallbackCopy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+
+    if (key) {
+      setCopiedEnqKey(key);
+      setTimeout(() => setCopiedEnqKey(null), 2500);
+    }
+    if (typeof showToast === 'function') showToast(`${label} copied!`);
   };
 
   const shareOnWhatsApp = () => {
@@ -673,19 +853,24 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     }).length;
   }, [stats?.applications, interviews]);
 
+  const enquiryApps = useMemo(() => {
+    if (!stats?.applications) return [];
+    return stats.applications.filter(app => String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry);
+  }, [stats?.applications]);
+
   // Filter Data
   const filteredApps = useMemo(() => {
     if (!stats?.applications) return [];
-    
+
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    
-    return stats.applications.filter(app => {
-      // Exclude Payment Pending from Applied tab
-      if (app.status === 'Payment Pending') return false;
 
-      const matchesSearch = app.candidateName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                            (app.candidateMobile && app.candidateMobile.includes(searchTerm));
+    return stats.applications.filter(app => {
+      // Exclude Payment Pending and Enquiry from Applied tab
+      if (app.status === 'Payment Pending' || String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry) return false;
+
+      const matchesSearch = app.candidateName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (app.candidateMobile && app.candidateMobile.includes(searchTerm));
       let matchesStatus = true;
       if (statusFilter === 'Processing') {
         matchesStatus = !app.status || ['Applied', 'Shortlisted', 'Follow up'].includes(app.status);
@@ -697,12 +882,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       } else if (statusFilter !== 'All') {
         matchesStatus = app.status === statusFilter;
       }
-      
+
       let matchesDate = true;
       if (dateFilter !== 'All' && app.appliedAt) {
         const appDate = new Date(app.appliedAt);
         const appDateMidnight = new Date(appDate.getFullYear(), appDate.getMonth(), appDate.getDate()).getTime();
-        
+
         if (dateFilter === 'Today') {
           matchesDate = appDateMidnight === today;
         } else if (dateFilter === 'Yesterday') {
@@ -731,32 +916,32 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     let total = 0;
     let upcoming = 0;
     let upcomingCnt = 0;
-    
+
     if (stats && stats.applications && jobs.length > 0) {
       stats.applications.forEach(app => {
         let amt = currentUser.role === 'agent' ? app.agentIncentiveAmount : app.incentiveAmount;
         if (!Number(amt)) {
           let job = jobs.find(j => j.id === app.jobId);
           if (!job) {
-            job = jobs.find(j => 
-              (j.title || '').trim().toLowerCase() === (app.jobTitle || '').trim().toLowerCase() && 
+            job = jobs.find(j =>
+              (j.title || '').trim().toLowerCase() === (app.jobTitle || '').trim().toLowerCase() &&
               (j.companyName || '').trim().toLowerCase() === (app.companyName || '').trim().toLowerCase()
             );
           }
           if (job) {
             const isPaid = Number(app.paymentAmount) >= 1499 || job.isFicFlow;
             if (currentUser.role === 'agent') {
-               amt = isPaid ? (Number(job.partnerIncentivePaid) || 0) : (Number(job.partnerIncentiveFree) || 0);
+              amt = isPaid ? (Number(job.partnerIncentivePaid) || 0) : (Number(job.partnerIncentiveFree) || 0);
             } else {
-               amt = isPaid ? (Number(job.hrIncentivePaid) || 0) : (Number(job.hrIncentiveFree) || 0);
+              amt = isPaid ? (Number(job.hrIncentivePaid) || 0) : (Number(job.hrIncentiveFree) || 0);
             }
           }
         }
         const val = Number(amt) || 0;
-        
+
         const isClosed = isCandidateClosedForIncentive(app);
         const isRejected = ['Rejected', 'Not Interested'].includes(app.status);
-        
+
         if (isClosed) {
           total += val;
         } else if (!isRejected) {
@@ -778,13 +963,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       const date = new Date(app.appliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
       dateCounts[date] = (dateCounts[date] || 0) + 1;
     });
-    
+
     const dataArray = Object.keys(dateCounts).map(date => ({
       name: date,
       timestamp: new Date(date).getTime(),
       Candidates: dateCounts[date]
     })).sort((a, b) => a.timestamp - b.timestamp);
-    
+
     return dataArray.map(({ name, Candidates }) => ({ name, Candidates })).slice(-7);
   }, [stats]);
 
@@ -817,11 +1002,15 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     return stats.applications.slice(0, 3).map(app => ({
       id: app.id,
       text: `${app.candidateName} just applied for ${app.jobTitle}!`,
-      time: new Date(app.appliedAt).toLocaleTimeString('en-IN', {hour: '2-digit', minute:'2-digit'})
+      time: new Date(app.appliedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
     }));
   }, [stats]);
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, app = null) => {
+    const s = (status || '').toLowerCase();
+    if (isCandidateSelected(s) || (app && isCandidateSelected(app.status))) {
+      return <FicClosedSeal app={app || { status }} isTable={true} />;
+    }
     if (status === 'Applied') return <span style={{ color: '#0f172a', background: '#f1f5f9', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Applied</span>;
     if (status === 'Shortlisted') return <span style={{ color: '#047857', background: '#d1fae5', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Shortlisted</span>;
     if (status === 'Interview Scheduled') return <span style={{ color: '#1d4ed8', background: '#dbeafe', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Interview Scheduled</span>;
@@ -835,10 +1024,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
   return (
     <div className="admin-layout animate-fade">
-      
+
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="sidebar-overlay"
           onClick={() => setSidebarOpen && setSidebarOpen(false)}
         />
@@ -847,8 +1036,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       {/* Sidebar */}
       <div className={`admin-sidebar ${sidebarOpen ? 'mobile-open' : ''}`} style={{ padding: '1.5rem 1rem' }}>
         <div style={{ marginBottom: '2rem' }}>
-          <h3 style={{ color: 'white', fontSize: '1.1rem', marginBottom: '4px' }}>{roleLabel} Workspace</h3>
-          <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Manage your referrals</p>
+          <h3 style={{ color: 'white', fontSize: '1.1rem', marginBottom: '4px' }}>
+            {isWfhUser ? '🏠 Work From HR' : `${roleLabel} Workspace`}
+          </h3>
+          <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: 0 }}>
+            {isWfhUser && currentUser?.branch ? `Branch: ${currentUser.branch}` : 'Manage your referrals'}
+          </p>
         </div>
 
         <div className="sidebar-nav" style={{ display: 'flex', flexDirection: window.innerWidth > 768 ? 'column' : 'row', gap: '0.5rem', overflowX: 'auto', paddingBottom: window.innerWidth > 768 ? '0' : '0.5rem' }}>
@@ -868,6 +1061,22 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <Users size={18} /><span>Applied</span>
           </button>
 
+          <button className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`} onClick={() => { setActiveTab('enquiries'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+            <Send size={18} /><span>Enquiry ({enquiryApps.length})</span>
+          </button>
+
+          {Boolean(currentUser?.canAccessQrCode || stats?.canAccessQrCode) && (
+            <button className={`nav-item ${activeTab === 'qr_code' ? 'active' : ''}`} onClick={() => { setActiveTab('qr_code'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+              <ExternalLink size={18} /><span>QR Code</span>
+            </button>
+          )}
+
+          {Boolean(currentUser?.canAccessEnquiryLink || stats?.canAccessEnquiryLink) && (
+            <button className={`nav-item ${activeTab === 'enquiry_link' ? 'active' : ''}`} onClick={() => { setActiveTab('enquiry_link'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+              <Copy size={18} /><span>Enquiry Link</span>
+            </button>
+          )}
+
           <button className={`nav-item ${activeTab === 'offer_letters' ? 'active' : ''}`} onClick={() => { setActiveTab('offer_letters'); if (setSidebarOpen) setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <FileText size={18} /><span>Offer Letters 📄</span>
           </button>
@@ -879,7 +1088,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           <button id="hr-agents-tab" className={`nav-item ${activeTab === 'agents' ? 'active' : ''}`} onClick={() => { setActiveTab('agents'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <UserCog size={18} /><span>{isAgent ? 'My Partners' : 'Partners'}</span>
           </button>
-          
+
           <button className={`nav-item ${activeTab === 'jobs' ? 'active' : ''}`} onClick={() => { setActiveTab('jobs'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <Award size={18} /><span>Incentive Slot</span>
           </button>
@@ -941,22 +1150,38 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <span>Team Leader Benefit 👑</span>
           </button>
 
+          {!isAgent && (
+            <button
+              className={`nav-item ${activeTab === 'ads' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('ads'); setSidebarOpen && setSidebarOpen(false); }}
+              style={{
+                whiteSpace: 'nowrap',
+                background: activeTab === 'ads' ? 'linear-gradient(135deg, rgba(234, 88, 12, 0.12) 0%, rgba(249, 115, 22, 0.12) 100%)' : 'transparent',
+                color: activeTab === 'ads' ? '#ea580c' : undefined,
+                fontWeight: activeTab === 'ads' ? 700 : undefined
+              }}
+            >
+              <Megaphone size={18} color={activeTab === 'ads' ? '#ea580c' : '#f97316'} />
+              <span>Ads & Campaigns 📢</span>
+            </button>
+          )}
+
           <button className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => { setActiveTab('settings'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <Settings size={18} /><span>Settings</span>
           </button>
 
           {onLogout && (
-            <button 
-              className="nav-item logout-nav-item" 
-              onClick={() => { 
-                setSidebarOpen && setSidebarOpen(false); 
-                onLogout(); 
-              }} 
-              style={{ 
-                marginTop: '1.25rem', 
-                borderTop: '1px solid rgba(255,255,255,0.1)', 
-                paddingTop: '0.85rem', 
-                color: '#ef4444', 
+            <button
+              className="nav-item logout-nav-item"
+              onClick={() => {
+                setSidebarOpen && setSidebarOpen(false);
+                onLogout();
+              }}
+              style={{
+                marginTop: '1.25rem',
+                borderTop: '1px solid rgba(255,255,255,0.1)',
+                paddingTop: '0.85rem',
+                color: '#ef4444',
                 whiteSpace: 'nowrap',
                 fontWeight: 600,
                 display: 'flex',
@@ -972,7 +1197,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
       {/* Main Content Area */}
       <div className="admin-main" style={{ flex: 1, padding: window.innerWidth > 768 ? '2rem' : '0.5rem' }}>
-        
+
         {/* Header with Notifications */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem' }}>
           <div>
@@ -980,20 +1205,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               {activeTab === 'overview'
                 ? `Welcome, ${currentUser.name}!`
                 : activeTab === 'offers_targets'
-                ? 'Offers & Targets Hub 🎯'
-                : activeTab === 'job_openings'
-                ? 'Bank Jobs & Referral Links'
-                : activeTab === 'it_programs'
-                ? 'IT Jobs & Referral Links'
-                : activeTab === 'jobs'
-                ? 'Incentive Slot'
-                : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
+                  ? 'Offers & Targets Hub 🎯'
+                  : activeTab === 'job_openings'
+                    ? 'Bank Jobs & Referral Links'
+                    : activeTab === 'it_programs'
+                      ? 'IT Jobs & Referral Links'
+                      : activeTab === 'jobs'
+                        ? 'Incentive Slot'
+                        : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
             </h2>
             <p style={{ color: '#64748b' }}>Here is your personal {roleLabel} Dashboard.</p>
           </div>
-          
+
           <div style={{ position: 'relative' }}>
-            <button 
+            <button
               onClick={() => setShowNotifications(!showNotifications)}
               style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '50%', padding: '10px', cursor: 'pointer', position: 'relative' }}
             >
@@ -1004,7 +1229,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 </span>
               )}
             </button>
-            
+
             {showNotifications && (
               <div style={{ position: 'absolute', right: 0, top: '45px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', width: '300px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', zIndex: 50, overflow: 'hidden' }}>
                 <div style={{ padding: '12px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1059,7 +1284,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             onUpdateApplication={(updatedApp) => {
               setStats(prev => ({
                 ...prev,
-                applications: (prev?.applications || []).map(a => 
+                applications: (prev?.applications || []).map(a =>
                   (String(a.id) === String(updatedApp.id) || String(a._id) === String(updatedApp._id))
                     ? { ...a, ...updatedApp }
                     : a
@@ -1114,6 +1339,168 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
         {activeTab === 'overview' && (
           <div className="animate-fade">
+
+            {/* Per-HR Branch Spotlight Carousel (Own Profile First, Then Branch Teammates) */}
+            {!isAgent && (
+              <HrProfileSpotlightCarousel hrs={hrs} allApplications={allApplications} currentUser={currentUser} />
+            )}
+
+            {/* MY TEAM LEADER (THIS WEEK: MON - SAT) CARD - HR ONLY */}
+            {!isAgent && (() => {
+              const myHr = hrs.find(h =>
+                (currentUser?.id && h.id === currentUser.id) ||
+                (currentUser?.referralCode && String(h.referralCode || '').toLowerCase() === String(currentUser.referralCode || '').toLowerCase())
+              );
+              const tlName = stats?.teamLeader?.name || myHr?.teamLeaderName || '';
+              const tlBranch = stats?.teamLeader?.branch || myHr?.teamLeaderBranch || myHr?.branch || currentUser?.branch || '';
+              const tlMobile = stats?.teamLeader?.mobile || myHr?.teamLeaderMobile || '';
+              const matchedTlHr = tlName ? hrs.find(h => {
+                const hn = String(h.name || '').toLowerCase().trim();
+                const tn = String(tlName || '').toLowerCase().trim();
+                return h.profilePhoto && (hn === tn || hn.startsWith(tn + ' ') || tn.startsWith(hn + ' '));
+              }) : null;
+              const tlPhoto = stats?.teamLeader?.profilePhoto || myHr?.teamLeaderPhoto || matchedTlHr?.profilePhoto || '';
+              const tlHistory = (Array.isArray(stats?.tlHistory) && stats.tlHistory.length > 0)
+                ? stats.tlHistory
+                : (Array.isArray(myHr?.tlHistory) ? myHr.tlHistory : []);
+              const weekInfo = getMonToSatWeekRange(new Date());
+
+              return (
+                <div style={{
+                  marginBottom: '1.75rem',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%)',
+                  borderRadius: '16px',
+                  padding: '1.15rem 1.5rem',
+                  color: '#ffffff',
+                  boxShadow: '0 8px 24px -4px rgba(30, 58, 138, 0.3)',
+                  border: '1px solid rgba(255, 255, 255, 0.18)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+                      <div style={{
+                        width: '50px',
+                        height: '50px',
+                        borderRadius: '14px',
+                        background: tlPhoto ? '#ffffff' : 'rgba(255, 255, 255, 0.18)',
+                        border: '2px solid rgba(250, 204, 21, 0.7)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '1.4rem',
+                        fontWeight: 800,
+                        color: '#fef08a',
+                        overflow: 'hidden',
+                        flexShrink: 0
+                      }}>
+                        {tlPhoto ? (
+                          <img src={tlPhoto} alt={tlName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          '👑'
+                        )}
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#bfdbfe' }}>
+                            This Week's Team Leader (Mon – Sat)
+                          </span>
+                          {tlBranch && (
+                            <span style={{
+                              background: 'rgba(16, 185, 129, 0.22)',
+                              border: '1px solid rgba(52, 211, 153, 0.5)',
+                              color: '#a7f3d0',
+                              padding: '2px 8px',
+                              borderRadius: '20px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700
+                            }}>
+                              📍 {tlBranch} Team
+                            </span>
+                          )}
+                          <span style={{
+                            background: 'rgba(250, 204, 21, 0.2)',
+                            border: '1px solid rgba(250, 204, 21, 0.45)',
+                            color: '#fef08a',
+                            padding: '2px 8px',
+                            borderRadius: '20px',
+                            fontSize: '0.72rem',
+                            fontWeight: 800
+                          }}>
+                            📅 {weekInfo.label}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '1.22rem', fontWeight: 900, marginTop: '4px', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                          <span>{tlName || 'Not Assigned Yet'}</span>
+                          {tlMobile && (
+                            <a
+                              href={`tel:${tlMobile}`}
+                              style={{
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                color: '#0f172a',
+                                background: '#ffffff',
+                                padding: '3px 10px',
+                                borderRadius: '20px',
+                                textDecoration: 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              📞 {tlMobile}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {tlHistory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTlHistory(prev => !prev)}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.16)',
+                          border: '1px solid rgba(255, 255, 255, 0.3)',
+                          color: '#ffffff',
+                          padding: '7px 14px',
+                          borderRadius: '10px',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        🕒 {showTlHistory ? 'Hide' : 'Past'} Weekly TLs ({tlHistory.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {showTlHistory && tlHistory.length > 0 && (
+                    <div style={{
+                      marginTop: '12px',
+                      paddingTop: '12px',
+                      borderTop: '1px solid rgba(255, 255, 255, 0.18)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '8px'
+                    }}>
+                      {tlHistory.slice(0, 8).map((item, idx) => (
+                        <div key={idx} style={{
+                          background: 'rgba(15, 23, 42, 0.45)',
+                          border: '1px solid rgba(255, 255, 255, 0.18)',
+                          borderRadius: '10px',
+                          padding: '6px 12px',
+                          fontSize: '0.76rem'
+                        }}>
+                          <div style={{ fontWeight: 800, color: '#fef08a' }}>👑 {item.teamLeaderName}</div>
+                          <div style={{ color: '#cbd5e1', fontSize: '0.7rem', marginTop: '2px' }}>
+                            📅 {item.weekRange || getMonToSatWeekRange(item.fromDate).label}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div style={{ background: 'linear-gradient(135deg, #2563eb 0%, #7c3aed 100%)', padding: '1.5rem', borderRadius: '16px', color: 'white', marginBottom: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0' }}>
               <div>
@@ -1281,69 +1668,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               </div>
             )}
 
-            <div className="kpi-grid">
-              <div className="kpi-card" style={{ borderLeft: '4px solid #6366f1', background: '#eef2ff' }}>
-                <div className="kpi-icon" style={{ background: '#c7d2fe', color: '#4f46e5' }}><MousePointerClick size={20} /></div>
-                <div><div className="kpi-val">{stats ? stats.linkClicks : 0}</div><div className="kpi-label">Total Link Clicks</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('All'); }} style={{ borderLeft: '4px solid #10b981', background: '#ecfdf5', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#059669' }}><Users size={20} /></div>
-                <div><div className="kpi-val">{stats ? stats.totalApplications : 0}</div><div className="kpi-label">Candidates Applied</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #3b82f6', background: '#eff6ff', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#bfdbfe', color: '#2563eb' }}><Briefcase size={20} /></div>
-                <div><div className="kpi-val">{stats?.applications?.filter(a => !a.status || ['Applied', 'Shortlisted', 'Follow up'].includes(a.status)).length || 0}</div><div className="kpi-label">Processing</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Interview Scheduled'); }} style={{ borderLeft: '4px solid #f59e0b', background: '#fffbeb', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#fde68a', color: '#d97706' }}><CalendarDays size={20} /></div>
-                <div><div className="kpi-val">{stats?.applications?.filter(a => a.status === 'Interview Scheduled').length || 0}</div><div className="kpi-label">Interview Scheduled</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Document Submission'); }} style={{ borderLeft: '4px solid #06b6d4', background: '#ecfeff', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}><FileCheck size={20} /></div>
-                <div><div className="kpi-val">{docSubmissionCount}</div><div className="kpi-label">Document Submission</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Selected'); }} style={{ borderLeft: '4px solid #059669', background: '#ecfdf5', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#047857' }}><CheckCircle size={20} /></div>
-                <div><div className="kpi-val">{stats?.applications?.filter(a => ['Selected', 'Converted', 'Hired'].includes(a.status)).length || 0}</div><div className="kpi-label">Selected</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Rejected'); }} style={{ borderLeft: '4px solid #ef4444', background: '#fef2f2', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#fecaca', color: '#b91c1c' }}><X size={20} /></div>
-                <div><div className="kpi-val">{stats?.applications?.filter(a => ['Rejected', 'Not Interested'].includes(a.status)).length || 0}</div><div className="kpi-label">Rejected</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('incentives'); }} style={{ borderLeft: '4px solid #8b5cf6', background: '#f5f3ff', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#ddd6fe', color: '#6d28d9' }}><Gift size={20} /></div>
-                <div><div className="kpi-val">₹{totalIncentiveAmount.toLocaleString()}</div><div className="kpi-label">Total Incentive</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #f97316', background: '#fff7ed', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#ffedd5', color: '#c2410c' }}><TrendingUp size={20} /></div>
-                <div>
-                  <div className="kpi-val">₹{upcomingIncentiveAmount.toLocaleString()}</div>
-                  <div className="kpi-label">Upcoming ({upcomingCount} Candidates) Incentives</div>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '2rem' }}>
-              <button 
-                className="btn-primary" 
-                onClick={() => { setActiveTab('applied'); setSidebarOpen && setSidebarOpen(false); }}
-                style={{ padding: '12px 28px', fontSize: '1.05rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', borderRadius: '8px' }}
-              >
-                View Recent Applications ➔
-              </button>
-            </div>
-
             {/* Leaderboards */}
             {(() => {
               const filteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const closedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const validApps = filteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
-                return s !== 'payment pending' && s !== 'unpaid';
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
               const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
-                return s !== 'payment pending' && s !== 'unpaid';
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
               const hrStats = hrs.map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase().trim();
@@ -1378,14 +1713,53 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   totalClosed: closedApps.length
                 };
               });
-              const topClosers = [...hrStats].sort((a,b) => b.totalClosed - a.totalClosed);
-              const topSourcers = [...hrStats].sort((a,b) => b.totalSourced - a.totalSourced);
+              const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
+              const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
               const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, [], closedFilteredByDate);
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               const monthOptions = getRecentMonthOptions(12);
-              
+              const currentWeekInfo = getMonToSatWeekRange(new Date());
+
+              // Group active Team Leaders separately for the dedicated Team Leaders card
+              const tlMap = {};
+              hrStats.forEach(h => {
+                if (!h.teamLeaderId && !h.teamLeaderName) return;
+                const tlKey = h.teamLeaderId || h.teamLeaderName;
+                const rawBranch = String(h.teamLeaderBranch || h.branch || '').trim();
+                const normBranch = /bangalore|bengaluru/i.test(rawBranch)
+                  ? 'Bengaluru'
+                  : (/krishnagiri/i.test(rawBranch) ? 'Krishnagiri' : (rawBranch || 'Branch'));
+                if (!tlMap[tlKey]) {
+                  const tn = String(h.teamLeaderName || '').toLowerCase().trim();
+                  const matchedHrForPhoto = tn ? hrStats.find(x => {
+                    const xn = String(x.name || '').toLowerCase().trim();
+                    return x.profilePhoto && (xn === tn || xn.startsWith(tn + ' ') || tn.startsWith(xn + ' '));
+                  }) : null;
+                  tlMap[tlKey] = {
+                    id: tlKey,
+                    name: h.teamLeaderName || 'Team Leader',
+                    branch: normBranch,
+                    photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
+                    streakWeeks: Number(h.teamLeaderStreak) || 1,
+                    hrCount: 0,
+                    totalSourced: 0,
+                    totalClosed: 0,
+                    isMyTl: String(h.teamLeaderId || '') === String(currentUser?.teamLeaderId || '') ||
+                      (String(h.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase())
+                  };
+                }
+                if (String(h.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase()) {
+                  tlMap[tlKey].isMyTl = true;
+                }
+                tlMap[tlKey].hrCount += 1;
+                tlMap[tlKey].totalSourced += Number(h.totalSourced || 0);
+                tlMap[tlKey].totalClosed += Number(h.totalClosed || 0);
+              });
+              const tlLeaderboardStats = Object.values(tlMap).sort((a, b) => b.totalSourced - a.totalSourced || b.hrCount - a.hrCount);
+
+
               return (
-                <div style={{ marginTop: '2.5rem', marginBottom: '2.5rem' }}>
+                <div style={{ marginTop: '0.5rem', marginBottom: '1.75rem' }}>
                   {/* Period Filter Bar */}
                   <div style={{
                     background: '#ffffff',
@@ -1465,6 +1839,180 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
                   {/* 3 Leaderboard Cards Grid */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+                    {/* Separate Team Leaders Card (This Week: Mon - Sat) */}
+                    {!isAgent && (
+                      <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                          <h3 style={{ fontSize: '1.08rem', fontWeight: '800', color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            👑 Team Leaders
+                          </h3>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{
+                              fontSize: '0.72rem',
+                              background: '#fef3c7',
+                              color: '#92400e',
+                              border: '1px solid #fcd34d',
+                              padding: '2px 8px',
+                              borderRadius: '20px',
+                              fontWeight: 800,
+                              whiteSpace: 'nowrap'
+                            }}>
+                              📅 {currentWeekInfo.shortLabel} (Mon–Sat)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowTlHistoryModal(true)}
+                              style={{
+                                fontSize: '0.72rem',
+                                background: '#1e3a8a',
+                                color: '#ffffff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '20px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 2px 6px rgba(30, 58, 138, 0.25)'
+                              }}
+                            >
+                              🕒 TL History →
+                            </button>
+                          </div>
+                        </div>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1rem' }}>
+                          Active Team Leaders by Branch • {activeRangeSubtext}
+                        </p>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
+                          {tlLeaderboardStats.length === 0 ? (
+                            <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                              No Team Leaders assigned for this week yet.
+                            </div>
+                          ) : (
+                            tlLeaderboardStats.map((tl, idx) => {
+                              const isBlr = /bengaluru|bangalore/i.test(tl.branch);
+                              const tlGradient = idx === 0
+                                ? 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)'
+                                : idx === 1
+                                  ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
+                                  : idx === 2
+                                    ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
+                                    : 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)';
+                              const tlShadow = idx === 0
+                                ? '0 6px 18px rgba(37, 99, 235, 0.3)'
+                                : idx === 1
+                                  ? '0 6px 18px rgba(124, 58, 237, 0.3)'
+                                  : '0 4px 12px rgba(15, 23, 42, 0.25)';
+
+                              return (
+                                <div
+                                  key={tl.id || idx}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '12px 14px',
+                                    background: tlGradient,
+                                    border: tl.isMyTl ? '2px solid #facc15' : '1px solid rgba(255, 255, 255, 0.22)',
+                                    borderRadius: '14px',
+                                    boxShadow: tlShadow,
+                                    color: '#ffffff',
+                                    gap: '10px'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                                    <div style={{
+                                      width: '44px',
+                                      height: '44px',
+                                      borderRadius: '50%',
+                                      background: '#ffffff',
+                                      color: idx === 0 ? '#1e40af' : '#5b21b6',
+                                      border: '2px solid #facc15',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontWeight: '900',
+                                      fontSize: '1.1rem',
+                                      overflow: 'hidden',
+                                      flexShrink: 0,
+                                      boxShadow: '0 3px 8px rgba(0,0,0,0.22)'
+                                    }}>
+                                      {tl.photo ? (
+                                        <img src={tl.photo} alt={tl.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                      ) : (
+                                        (tl.name || 'TL').charAt(0).toUpperCase()
+                                      )}
+                                    </div>
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                        <span style={{ fontWeight: '800', color: '#ffffff', fontSize: '1rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
+                                          {tl.name}
+                                        </span>
+                                        <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
+                                          👑 TL
+                                        </span>
+                                        <span style={{
+                                          fontSize: '0.68rem',
+                                          background: (tl.streakWeeks || 1) >= 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : 'rgba(255,255,255,0.2)',
+                                          color: '#ffffff',
+                                          padding: '2px 8px',
+                                          borderRadius: '10px',
+                                          fontWeight: 900,
+                                          border: (tl.streakWeeks || 1) >= 2 ? '1px solid #fed7aa' : '1px solid rgba(255,255,255,0.35)'
+                                        }}>
+                                          {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
+                                        </span>
+                                        {tl.isMyTl && (
+                                          <span style={{ fontSize: '0.68rem', background: '#10b981', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 900 }}>
+                                            ★ Your TL
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                                        <span style={{
+                                          fontSize: '0.72rem',
+                                          fontWeight: 700,
+                                          padding: '2px 8px',
+                                          borderRadius: '8px',
+                                          background: isBlr ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.22)',
+                                          color: '#ffffff',
+                                          border: '1px solid rgba(255, 255, 255, 0.35)'
+                                        }}>
+                                          📍 {tl.branch}
+                                        </span>
+                                        <span style={{ fontSize: '0.73rem', color: 'rgba(255, 255, 255, 0.95)', fontWeight: 700 }}>
+                                          👥 {tl.hrCount} HRs • 🏆 {tl.totalClosed} Closed
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div style={{
+                                    textAlign: 'center',
+                                    background: 'rgba(255, 255, 255, 0.22)',
+                                    backdropFilter: 'blur(6px)',
+                                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                                    padding: '6px 10px',
+                                    borderRadius: '12px',
+                                    minWidth: '52px',
+                                    flexShrink: 0
+                                  }}>
+                                    <div style={{ fontWeight: 900, fontSize: '1.2rem', color: '#ffffff', lineHeight: 1 }}>
+                                      {tl.totalSourced}
+                                    </div>
+                                    <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', marginTop: '2px' }}>
+                                      APPLIED
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     {/* 1. Branch Top Applications Received Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
@@ -1484,20 +2032,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                           const cardGradient = idx === 0
                             ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' // Top Branch -> Vibrant Green
                             : idx === 1
-                            ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
-                            : idx === 2
-                            ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
-                            : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
+                              ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
+                              : idx === 2
+                                ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
+                                : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
                           const cardShadow = idx === 0
                             ? '0 6px 18px rgba(22, 163, 74, 0.28)'
                             : idx === 1
-                            ? '0 6px 18px rgba(220, 38, 38, 0.28)'
-                            : '0 4px 12px rgba(0, 0, 0, 0.15)';
+                              ? '0 6px 18px rgba(220, 38, 38, 0.28)'
+                              : '0 4px 12px rgba(0, 0, 0, 0.15)';
                           const badgeBg = idx === 0
                             ? 'linear-gradient(135deg, #f59e0b, #d97706)'
                             : idx === 1
-                            ? 'linear-gradient(135deg, #94a3b8, #64748b)'
-                            : 'linear-gradient(135deg, #f97316, #ea580c)';
+                              ? 'linear-gradient(135deg, #94a3b8, #64748b)'
+                              : 'linear-gradient(135deg, #f97316, #ea580c)';
 
                           const branchDisplayName = String(branch.branch || '').replace(/\s*branch\s*$/i, '');
 
@@ -1596,7 +2144,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                   {branch.totalSourced}
                                 </div>
                                 <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
-                                  APPS
+                                  APPLIED
                                 </div>
                               </div>
                             </div>
@@ -1605,6 +2153,155 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                       </div>
                     </div>
 
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="kpi-grid">
+              <div className="kpi-card" style={{ borderLeft: '4px solid #6366f1', background: '#eef2ff' }}>
+                <div className="kpi-icon" style={{ background: '#c7d2fe', color: '#4f46e5' }}><MousePointerClick size={20} /></div>
+                <div><div className="kpi-val">{stats ? stats.linkClicks : 0}</div><div className="kpi-label">Total Link Clicks</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('All'); }} style={{ borderLeft: '4px solid #10b981', background: '#ecfdf5', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#059669' }}><Users size={20} /></div>
+                <div><div className="kpi-val">{stats ? stats.totalApplications : 0}</div><div className="kpi-label">Candidates Applied</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #3b82f6', background: '#eff6ff', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#bfdbfe', color: '#2563eb' }}><Briefcase size={20} /></div>
+                <div><div className="kpi-val">{stats?.applications?.filter(a => !a.status || ['Applied', 'Shortlisted', 'Follow up'].includes(a.status)).length || 0}</div><div className="kpi-label">Processing</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Interview Scheduled'); }} style={{ borderLeft: '4px solid #f59e0b', background: '#fffbeb', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#fde68a', color: '#d97706' }}><CalendarDays size={20} /></div>
+                <div><div className="kpi-val">{stats?.applications?.filter(a => a.status === 'Interview Scheduled').length || 0}</div><div className="kpi-label">Interview Scheduled</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Document Submission'); }} style={{ borderLeft: '4px solid #06b6d4', background: '#ecfeff', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}><FileCheck size={20} /></div>
+                <div><div className="kpi-val">{docSubmissionCount}</div><div className="kpi-label">Document Submission</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Selected'); }} style={{ borderLeft: '4px solid #059669', background: '#ecfdf5', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#047857' }}><CheckCircle size={20} /></div>
+                <div><div className="kpi-val">{stats?.applications?.filter(a => ['Selected', 'Converted', 'Hired'].includes(a.status)).length || 0}</div><div className="kpi-label">Selected</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Rejected'); }} style={{ borderLeft: '4px solid #ef4444', background: '#fef2f2', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#fecaca', color: '#b91c1c' }}><X size={20} /></div>
+                <div><div className="kpi-val">{stats?.applications?.filter(a => ['Rejected', 'Not Interested'].includes(a.status)).length || 0}</div><div className="kpi-label">Rejected</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('incentives'); }} style={{ borderLeft: '4px solid #8b5cf6', background: '#f5f3ff', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#ddd6fe', color: '#6d28d9' }}><Gift size={20} /></div>
+                <div><div className="kpi-val">₹{totalIncentiveAmount.toLocaleString()}</div><div className="kpi-label">Total Incentive</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #f97316', background: '#fff7ed', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#ffedd5', color: '#c2410c' }}><TrendingUp size={20} /></div>
+                <div>
+                  <div className="kpi-val">₹{upcomingIncentiveAmount.toLocaleString()}</div>
+                  <div className="kpi-label">Upcoming ({upcomingCount} Candidates) Incentives</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '2rem' }}>
+              <button
+                className="btn-primary"
+                onClick={() => { setActiveTab('applied'); setSidebarOpen && setSidebarOpen(false); }}
+                style={{ padding: '12px 28px', fontSize: '1.05rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', borderRadius: '8px' }}
+              >
+                View Recent Applications ➔
+              </button>
+            </div>
+
+            {/* Leaderboards */}
+            {(() => {
+              const filteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const closedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const validApps = filteredByDate.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
+              });
+              const validClosedApps = closedFilteredByDate.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
+              });
+              const hrStats = hrs.map(hr => {
+                const hrCode = String(hr.referralCode || '').toLowerCase().trim();
+                const matchCodes = [hrCode].filter(Boolean);
+
+                const hrApps = validApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
+                  if (isAgent) {
+                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
+                  }
+                  return matchCodes.includes(ref);
+                });
+                const hrClosedApps = validClosedApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
+                  if (isAgent) {
+                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
+                  }
+                  return matchCodes.includes(ref);
+                });
+                const closedApps = hrClosedApps.filter(app => {
+                  const s = String(app.status || '').toLowerCase().trim();
+                  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
+                  if (s.includes('l1') || s.includes('l2')) return false;
+                  return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
+                });
+                return {
+                  ...hr,
+                  name: hr.name || 'HR Executive',
+                  totalSourced: hrApps.length,
+                  totalClosed: closedApps.length
+                };
+              });
+              const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
+              const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
+              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, [], closedFilteredByDate);
+              const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
+              const monthOptions = getRecentMonthOptions(12);
+              const currentWeekInfo = getMonToSatWeekRange(new Date());
+
+              // Group active Team Leaders separately for the dedicated Team Leaders card
+              const tlMap = {};
+              hrStats.forEach(h => {
+                if (!h.teamLeaderId && !h.teamLeaderName) return;
+                const tlKey = h.teamLeaderId || h.teamLeaderName;
+                const rawBranch = String(h.teamLeaderBranch || h.branch || '').trim();
+                const normBranch = /bangalore|bengaluru/i.test(rawBranch)
+                  ? 'Bengaluru'
+                  : (/krishnagiri/i.test(rawBranch) ? 'Krishnagiri' : (rawBranch || 'Branch'));
+                if (!tlMap[tlKey]) {
+                  const tn = String(h.teamLeaderName || '').toLowerCase().trim();
+                  const matchedHrForPhoto = tn ? hrStats.find(x => {
+                    const xn = String(x.name || '').toLowerCase().trim();
+                    return x.profilePhoto && (xn === tn || xn.startsWith(tn + ' ') || tn.startsWith(xn + ' '));
+                  }) : null;
+                  tlMap[tlKey] = {
+                    id: tlKey,
+                    name: h.teamLeaderName || 'Team Leader',
+                    branch: normBranch,
+                    photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
+                    streakWeeks: Number(h.teamLeaderStreak) || 1,
+                    hrCount: 0,
+                    totalSourced: 0,
+                    totalClosed: 0,
+                    isMyTl: String(h.teamLeaderId || '') === String(currentUser?.teamLeaderId || '') ||
+                      (String(h.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase())
+                  };
+                }
+                if (String(h.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase()) {
+                  tlMap[tlKey].isMyTl = true;
+                }
+                tlMap[tlKey].hrCount += 1;
+                tlMap[tlKey].totalSourced += Number(h.totalSourced || 0);
+                tlMap[tlKey].totalClosed += Number(h.totalClosed || 0);
+              });
+              const tlLeaderboardStats = Object.values(tlMap).sort((a, b) => b.totalSourced - a.totalSourced || b.hrCount - a.hrCount);
+
+              return (
+                <div style={{ marginTop: '2.5rem', marginBottom: '2.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
                     {/* 2. Top Applications Received Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1788,17 +2485,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   if (!Number(amt)) {
                     let job = jobs.find(j => j.id === app.jobId);
                     if (!job) {
-                      job = jobs.find(j => 
-                        (j.title || '').trim().toLowerCase() === (app.jobTitle || '').trim().toLowerCase() && 
+                      job = jobs.find(j =>
+                        (j.title || '').trim().toLowerCase() === (app.jobTitle || '').trim().toLowerCase() &&
                         (j.companyName || '').trim().toLowerCase() === (app.companyName || '').trim().toLowerCase()
                       );
                     }
                     if (job) {
                       const isPaid = Number(app.paymentAmount) >= 1499 || job.isFicFlow;
                       if (currentUser.role === 'agent') {
-                         amt = isPaid ? (Number(job.partnerIncentivePaid) || 0) : (Number(job.partnerIncentiveFree) || 0);
+                        amt = isPaid ? (Number(job.partnerIncentivePaid) || 0) : (Number(job.partnerIncentiveFree) || 0);
                       } else {
-                         amt = isPaid ? (Number(job.hrIncentivePaid) || 0) : (Number(job.hrIncentiveFree) || 0);
+                        amt = isPaid ? (Number(job.hrIncentivePaid) || 0) : (Number(job.hrIncentiveFree) || 0);
                       }
                       console.log('VERTICAL APP:', app.candidateName, 'JOB:', job?.id, 'IS_PAID:', isPaid, 'FINAL AMT:', amt);
                     }
@@ -1819,22 +2516,22 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                         )}
                       </div>
                       <div style={{ flex: 1, lineHeight: '1.4' }}>
-                        ⚡ Candidate <span style={{ fontWeight: 600 }}>{app.candidateName}</span> just applied for <span style={{ fontWeight: 600 }}>{app.jobTitle || 'a role'}</span> at <span style={{ fontWeight: 600 }}>{app.companyName || 'our partner company'}</span>! 
+                        ⚡ Candidate <span style={{ fontWeight: 600 }}>{app.candidateName}</span> just applied for <span style={{ fontWeight: 600 }}>{app.jobTitle || 'a role'}</span> at <span style={{ fontWeight: 600 }}>{app.companyName || 'our partner company'}</span>!
                         {amt && amt > 0 ? (
-                          <> <br/>Incentive: <span style={{ color: '#059669', fontWeight: 'bold' }}>₹{amt}</span>. {MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
+                          <> <br />Incentive: <span style={{ color: '#059669', fontWeight: 'bold' }}>₹{amt}</span>. {MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
                         ) : (
-                          <> <br/>{MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
+                          <> <br />{MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
                         )}
                       </div>
                     </div>
                   );
                 })}
-                
+
                 {visibleAlertsCount < recentIncentiveApps.length && (
-                  <button 
+                  <button
                     onClick={() => setVisibleAlertsCount(prev => prev + 5)}
                     style={{
-                      background: 'none', border: 'none', color: '#2563eb', fontWeight: 600, 
+                      background: 'none', border: 'none', color: '#2563eb', fontWeight: 600,
                       cursor: 'pointer', padding: '10px', marginTop: '4px', alignSelf: 'center',
                       fontSize: '0.9rem', textDecoration: 'underline'
                     }}
@@ -1846,6 +2543,208 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             )}
           </div>
         )}
+
+        {/* Enquiry Candidates Tab */}
+        {activeTab === 'enquiries' && (
+          <div className="animate-fade">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <h3 className="section-title" style={{ margin: 0 }}>Enquiries ({enquiryApps.length})</h3>
+                <p style={{ color: '#64748b', fontSize: '0.88rem', margin: '4px 0 0' }}>Candidates who submitted Enquiry Now via your QR Code or Enquiry Link.</p>
+              </div>
+            </div>
+            <div className="table-container">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>Candidate</th>
+                    <th>Contact</th>
+                    <th>Bank / Program &amp; Role</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {enquiryApps.map(app => (
+                    <tr key={app.id}>
+                      <td>
+                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName || 'Candidate'}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.candidateDetails?.location || ''}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600, color: '#1e293b' }}>{app.candidateMobile || 'N/A'}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.candidateEmail || ''}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600, color: '#1d4ed8' }}>{app.companyName || app.enquiryCategory || 'General'}</div>
+                        <div style={{ fontSize: '0.8rem', color: '#334155' }}>{app.jobTitle || ''}</div>
+                      </td>
+                      <td style={{ fontSize: '0.82rem', color: '#475569' }}>
+                        {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}
+                      </td>
+                      <td>
+                        <span className="badge" style={{ background: '#fef3c7', color: '#92400e', fontWeight: 700 }}>Enquiry</span>
+                      </td>
+                    </tr>
+                  ))}
+                  {enquiryApps.length === 0 && (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>No enquiries yet.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+
+        {/* QR Code Tab */}
+        {activeTab === 'qr_code' && Boolean(currentUser?.canAccessQrCode || stats?.canAccessQrCode) && (
+          <div className="animate-fade">
+            <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h3 className="section-title" style={{ margin: 0 }}>Enquiry QR Codes</h3>
+                <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0' }}>
+                  Candidates who scan these QR codes will see Enquiry Now only without program or registration fees.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={downloadAllQrPdf}
+                disabled={downloadingAllQrPdf}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontWeight: 700, borderRadius: '10px' }}
+              >
+                <Download size={16} /> {downloadingAllQrPdf ? 'Generating PDF...' : 'Download All QR (PDF)'}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.25rem' }}>
+              {[
+                { key: 'banking', title: 'Banking Job', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
+                { key: 'fic_it', title: 'FIC IT Job', color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe' },
+                { key: 'internship', title: 'Internship', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
+                { key: 'it_course', title: 'IT Course', color: '#c2410c', bg: '#fff7ed', border: '#fed7aa' },
+                { key: 'fic_hr', title: 'FIC HR Hiring', color: '#0f172a', bg: '#f1f5f9', border: '#cbd5e1' },
+                { key: 'videos', title: 'Videos', color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' }
+              ].map((item) => {
+                const targetUrl = `${candidatePortalBaseUrl}?category=${item.key}&mode=enquiry&ref=${currentUser.referralCode}`;
+                const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(targetUrl)}`;
+                return (
+                  <div key={item.key} style={{ background: '#ffffff', border: `1.5px solid ${item.border}`, borderRadius: '14px', padding: '1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                    <span style={{ background: item.bg, color: item.color, padding: '4px 12px', borderRadius: '20px', fontWeight: 800, fontSize: '0.85rem' }}>
+                      {item.title}
+                    </span>
+                    <img src={qrUrl} alt={`${item.title} QR`} style={{ width: '190px', height: '190px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '6px', background: '#fff' }} />
+                    <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ flex: 1, fontSize: '0.82rem', padding: '8px 10px' }}
+                        onClick={() => downloadSingleLabeledQr(qrUrl, item)}
+                      >
+                        Download QR
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{
+                          fontSize: '0.82rem',
+                          padding: '8px 10px',
+                          background: copiedEnqKey === `qr_${item.key}` ? '#10b981' : undefined,
+                          color: copiedEnqKey === `qr_${item.key}` ? '#ffffff' : undefined,
+                          borderColor: copiedEnqKey === `qr_${item.key}` ? '#10b981' : undefined
+                        }}
+                        onClick={() => copyText(targetUrl, `${item.title} Enquiry Link`, `qr_${item.key}`)}
+                      >
+                        {copiedEnqKey === `qr_${item.key}` ? '✓ Copied!' : <><Copy size={14} /> Copy</>}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+
+        {/* Enquiry Link Tab */}
+        {activeTab === 'enquiry_link' && Boolean(currentUser?.canAccessEnquiryLink || stats?.canAccessEnquiryLink) && (
+          <div className="animate-fade">
+            <div style={{ marginBottom: '1.25rem' }}>
+              <h3 className="section-title" style={{ margin: 0 }}>Enquiry Links</h3>
+              <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0' }}>
+                Share these links with candidates — zero program fees, Enquiry Now only!
+              </p>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+              {[
+                { key: 'banking', title: 'Banking Job Enquiry Link', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
+                { key: 'fic_it', title: 'FIC IT Job Enquiry Link', color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe' },
+                { key: 'internship', title: 'Internship Enquiry Link', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
+                { key: 'it_course', title: 'IT Course Enquiry Link', color: '#c2410c', bg: '#fff7ed', border: '#fed7aa' },
+                { key: 'fic_hr', title: 'FIC HR Hiring Enquiry Link', color: '#0f172a', bg: '#f1f5f9', border: '#cbd5e1' },
+                { key: 'videos', title: 'Videos Enquiry Link', color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' }
+              ].map((item) => {
+                const targetUrl = `${candidatePortalBaseUrl}?category=${item.key}&mode=enquiry&ref=${currentUser.referralCode}`;
+                return (
+                  <div key={item.key} style={{ background: item.bg, border: `1.5px solid ${item.border}`, borderRadius: '14px', padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ fontWeight: 800, color: item.color, fontSize: '1rem' }}>{item.title}</div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={targetUrl}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', fontSize: '0.8rem', color: '#334155' }}
+                    />
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{
+                          flex: 1,
+                          fontSize: '0.82rem',
+                          padding: '8px 12px',
+                          background: copiedEnqKey === `link_${item.key}` ? '#10b981' : undefined
+                        }}
+                        onClick={() => copyText(targetUrl, item.title, `link_${item.key}`)}
+                      >
+                        {copiedEnqKey === `link_${item.key}` ? '✓ Copied!' : <><Copy size={14} /> Copy Link</>}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ fontSize: '0.82rem', padding: '8px 12px', background: '#25D366', color: '#fff', border: 'none' }}
+                        onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`${item.title}: ${targetUrl}`)}`, '_blank')}
+                      >
+                        WhatsApp
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Ads & Campaigns Tab (HR) */}
+        {activeTab === 'ads' && !isAgent && (() => {
+          const myHr = hrs.find(h =>
+            (currentUser?.id && String(h.id) === String(currentUser.id)) ||
+            (currentUser?.referralCode && String(h.referralCode || '').toLowerCase() === String(currentUser.referralCode || '').toLowerCase())
+          );
+          const resolvedBranch = myHr?.branch || myHr?.teamLeaderBranch || currentUser?.branch || '';
+          return (
+            <div className="animate-fade">
+              <AdsManager
+                API_URL={API_URL}
+                userRole="hr"
+                currentUser={{ ...currentUser, branch: resolvedBranch }}
+                jobs={jobs}
+              />
+            </div>
+          );
+        })()}
+
 
         {/* Applied Candidates Tab */}
         {activeTab === 'applied' && (
@@ -1863,6 +2762,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Applied">Applied</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Rejected">Rejected</option>
                 </select>
@@ -2013,7 +2913,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                 )}
                               </td>
                               <td>
-                                <div>{getStatusBadge(app.status)}</div>
+                                <div>{getStatusBadge(app.status, app)}</div>
                                 {(app.followUpAssignedName || app.followUpStatus) && (
                                   <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '2px 5px', fontWeight: 600 }}>
                                     🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
@@ -2082,7 +2982,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                               </div>
                             </div>
                             <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                              {getStatusBadge(app.status)}
+                              {isCandidateSelected(app.status) ? (
+                                <FicClosedSeal app={app} isTable={false} />
+                              ) : (
+                                getStatusBadge(app.status, app)
+                              )}
                               {(app.followUpAssignedName || app.followUpStatus) && (
                                 <span style={{ fontSize: '0.7rem', background: 'rgba(255, 255, 255, 0.22)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.35)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                                   🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}
@@ -2173,7 +3077,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         {/* Interviews Tab */}
         {activeTab === 'interviews' && (
           <div className="animate-fade">
-             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
               <h3 style={{ fontSize: '1.3rem', color: '#0f172a', margin: 0 }}>Scheduled Interviews</h3>
             </div>
 
@@ -2199,91 +3103,91 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     {interviews.map(int => {
                       const relatedApp = stats?.applications?.find(a => a.id === int.applicationId);
                       return (
-                      <tr key={int.id}>
-                        <td>
-                          <div style={{ fontWeight: 700, color: '#1e293b' }}>{relatedApp ? relatedApp.candidateName : int.candidateName}</div>
-                          {(relatedApp?.candidateMobile || int.candidateMobile) && (
-                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
-                              📱 {relatedApp?.candidateMobile || int.candidateMobile}
+                        <tr key={int.id}>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#1e293b' }}>{relatedApp ? relatedApp.candidateName : int.candidateName}</div>
+                            {(relatedApp?.candidateMobile || int.candidateMobile) && (
+                              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
+                                📱 {relatedApp?.candidateMobile || int.candidateMobile}
+                              </div>
+                            )}
+                            {(relatedApp?.candidateResumeUrl || int.candidateResumeUrl) && (
+                              <div style={{ marginTop: '4px' }}>
+                                <a
+                                  href={relatedApp?.candidateResumeUrl || int.candidateResumeUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    fontSize: '0.75rem',
+                                    color: '#059669',
+                                    textDecoration: 'none',
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  <FileText size={12} /> View Resume ➔
+                                </a>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.85rem', color: '#0f172a', fontWeight: 600 }}>{relatedApp ? relatedApp.jobTitle : int.jobTitle}</div>
+                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{relatedApp ? relatedApp.companyName : int.companyName}</div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <Calendar size={14} color="#2563eb" /> {new Date(int.date).toLocaleDateString()}
                             </div>
-                          )}
-                          {(relatedApp?.candidateResumeUrl || int.candidateResumeUrl) && (
-                            <div style={{ marginTop: '4px' }}>
-                              <a
-                                href={relatedApp?.candidateResumeUrl || int.candidateResumeUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '3px',
-                                  fontSize: '0.75rem',
-                                  color: '#059669',
-                                  textDecoration: 'none',
-                                  fontWeight: 700
-                                }}
-                              >
-                                <FileText size={12} /> View Resume ➔
-                              </a>
+                            <div style={{ fontSize: '0.85rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
+                              🕒 {int.time}
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ fontSize: '0.85rem', color: '#0f172a', fontWeight: 600 }}>{relatedApp ? relatedApp.jobTitle : int.jobTitle}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{relatedApp ? relatedApp.companyName : int.companyName}</div>
-                        </td>
-                        <td>
-                          <div style={{ fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Calendar size={14} color="#2563eb" /> {new Date(int.date).toLocaleDateString()}
-                          </div>
-                          <div style={{ fontSize: '0.85rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-                            🕒 {int.time}
-                          </div>
-                        </td>
-                        <td>
-                          <span style={{ 
-                            background: int.mode === 'Online' ? '#dbeafe' : '#fef3c7', 
-                            color: int.mode === 'Online' ? '#1d4ed8' : '#b45309',
-                            padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 600
-                          }}>
-                            {int.mode}
-                          </span>
-                          {int.mode === 'Online' && int.meetingLink && (
-                            <a href={int.meetingLink} target="_blank" rel="noreferrer" style={{ display: 'block', fontSize: '0.8rem', color: '#2563eb', marginTop: '6px' }}>Join Link</a>
-                          )}
-                          {int.mode === 'Offline' && int.location && (
-                            <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '6px' }}>{int.location}</div>
-                          )}
-                        </td>
+                          </td>
+                          <td>
+                            <span style={{
+                              background: int.mode === 'Online' ? '#dbeafe' : '#fef3c7',
+                              color: int.mode === 'Online' ? '#1d4ed8' : '#b45309',
+                              padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 600
+                            }}>
+                              {int.mode}
+                            </span>
+                            {int.mode === 'Online' && int.meetingLink && (
+                              <a href={int.meetingLink} target="_blank" rel="noreferrer" style={{ display: 'block', fontSize: '0.8rem', color: '#2563eb', marginTop: '6px' }}>Join Link</a>
+                            )}
+                            {int.mode === 'Offline' && int.location && (
+                              <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '6px' }}>{int.location}</div>
+                            )}
+                          </td>
 
-                        <td>
-                          <select
-                            className="status-dropdown"
-                            value={int.status || 'Scheduled'}
-                            onChange={(e) => handleInterviewStatusChange(int.id || int._id, e.target.value)}
-                            style={{
-                              padding: '6px 10px',
-                              borderRadius: '6px',
-                              border: '1.5px solid #cbd5e1',
-                              fontSize: '0.82rem',
-                              fontWeight: 700,
-                              backgroundColor: '#f8fafc',
-                              color: '#0f172a',
-                              cursor: 'pointer',
-                              outline: 'none'
-                            }}
-                          >
-                            <option value="Scheduled">Scheduled</option>
-                            <option value="Selected">Selected</option>
-                            <option value="Rejected">Rejected</option>
-                            <option value="Document Submitted">Document Submitted</option>
-                            <option value="L1 Selected">L1 Selected</option>
-                            <option value="L2 Selected">L2 Selected</option>
-                            <option value="2 Times re-scheduled interview">2 Times re-scheduled interview</option>
-                            <option value="Enrollment">Enrollment</option>
-                          </select>
-                        </td>
-                      </tr>
+                          <td>
+                            <select
+                              className="status-dropdown"
+                              value={int.status || 'Scheduled'}
+                              onChange={(e) => handleInterviewStatusChange(int.id || int._id, e.target.value)}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #cbd5e1',
+                                fontSize: '0.82rem',
+                                fontWeight: 700,
+                                backgroundColor: '#f8fafc',
+                                color: '#0f172a',
+                                cursor: 'pointer',
+                                outline: 'none'
+                              }}
+                            >
+                              <option value="Scheduled">Scheduled</option>
+                              <option value="Selected">Selected</option>
+                              <option value="Rejected">Rejected</option>
+                              <option value="Document Submitted">Document Submitted</option>
+                              <option value="L1 Selected">L1 Selected</option>
+                              <option value="L2 Selected">L2 Selected</option>
+                              <option value="2 Times re-scheduled interview">2 Times re-scheduled interview</option>
+                              <option value="Enrollment">Enrollment</option>
+                            </select>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
@@ -3121,7 +4025,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 View all active job requirements and the incentive you earn for each successful selection.
               </p>
             </div>
-            
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
               {jobs.map((job, index) => {
                 const compColor = getCompanyColor(job.companyName);
@@ -3139,7 +4043,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                           <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px', fontWeight: 500 }}>{job.companyName}</div>
                         </div>
                       </div>
-                      
+
                       <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.2)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>
                           {isAgent ? 'Partner Incentive per Candidate:' : 'Your Incentive per Candidate:'}
@@ -3226,100 +4130,101 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 }
 
                 return (
-                <div key={job.id} style={{ background: bgGradient, borderRadius: '12px', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', position: 'relative', overflow: 'hidden', transition: 'transform 0.2s', color: 'white' }} onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-4px)'} onMouseLeave={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                    {job.companyLogo ? (
-                      <div style={{ padding: '4px', background: '#ffffff', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.5)', flexShrink: 0, width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <img src={job.companyLogo} alt={job.companyName} style={{ width: '36px', height: '36px', objectFit: 'contain', borderRadius: '6px' }} />
+                  <div key={job.id} style={{ background: bgGradient, borderRadius: '12px', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', position: 'relative', overflow: 'hidden', transition: 'transform 0.2s', color: 'white' }} onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-4px)'} onMouseLeave={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                      {job.companyLogo ? (
+                        <div style={{ padding: '4px', background: '#ffffff', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.5)', flexShrink: 0, width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <img src={job.companyLogo} alt={job.companyName} style={{ width: '36px', height: '36px', objectFit: 'contain', borderRadius: '6px' }} />
+                        </div>
+                      ) : (
+                        <div style={{ width: '44px', height: '44px', background: 'rgba(255,255,255,0.2)', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.3)', flexShrink: 0 }}>
+                          <Briefcase size={24} color="#ffffff" />
+                        </div>
+                      )}
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#ffffff', fontWeight: 800, lineHeight: 1.2 }}>{job.title}</h3>
+                        <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px', fontWeight: 500 }}>{job.companyName}</div>
                       </div>
-                    ) : (
-                      <div style={{ width: '44px', height: '44px', background: 'rgba(255,255,255,0.2)', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.3)', flexShrink: 0 }}>
-                        <Briefcase size={24} color="#ffffff" />
+                    </div>
+
+                    <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.2)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>
+                        {isAgent ? 'Partner Incentive per Candidate:' : 'Your Incentive per Candidate:'}
                       </div>
-                    )}
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#ffffff', fontWeight: 800, lineHeight: 1.2 }}>{job.title}</h3>
-                      <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', marginTop: '2px', fontWeight: 500 }}>{job.companyName}</div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 12px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>Free Job:</span> Rs. {isAgent ? (job.partnerIncentiveFree || 0) : (job.hrIncentiveFree || 0)}
+                        </div>
+                        <div style={{ background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 12px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>Paid Job:</span> Rs. {isAgent ? (job.partnerIncentivePaid || 0) : (job.hrIncentivePaid || 0)}
+                        </div>
+                      </div>
+                      {!isAgent && (
+                        <button
+                          onClick={() => {
+                            setSelectedJobForIncentive(job);
+                            setPartnerIncentiveForm({
+                              freeJobIncentive: (job.partnerIncentiveFree && Number(job.partnerIncentiveFree) > 0) ? job.partnerIncentiveFree : '',
+                              paidJobIncentive: (job.partnerIncentivePaid && Number(job.partnerIncentivePaid) > 0) ? job.partnerIncentivePaid : '',
+                              processIncentives: {}
+                            });
+                            setShowPartnerIncentiveModal(true);
+                          }}
+                          style={{ background: 'white', color: bgGradient.match(/#([0-9a-fA-F]{6})/)?.[1] ? `#${bgGradient.match(/#([0-9a-fA-F]{6})/)[1]}` : '#333', border: 'none', padding: '8px 16px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', marginTop: '4px' }}
+                        >
+                          Set Partner Incentive
+                        </button>
+                      )}
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                        <button
+                          onClick={() => copyJobReferralLink(job.id)}
+                          style={{
+                            flex: 1,
+                            background: copiedJobId === job.id ? '#10b981' : 'rgba(255,255,255,0.22)',
+                            border: '1px solid rgba(255,255,255,0.4)',
+                            color: 'white',
+                            padding: '7px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            backdropFilter: 'blur(4px)',
+                            transition: 'all 0.2s'
+                          }}
+                        >
+                          {copiedJobId === job.id ? <Check size={14} /> : <Copy size={14} />}
+                          {copiedJobId === job.id ? 'Copied!' : 'Copy Job Link'}
+                        </button>
+                        <button
+                          onClick={() => shareJobOnWhatsApp(job)}
+                          style={{
+                            background: '#25D366',
+                            border: 'none',
+                            color: 'white',
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '4px',
+                            boxShadow: '0 2px 8px rgba(37, 211, 102, 0.4)'
+                          }}
+                          title="Share on WhatsApp"
+                        >
+                          <Send size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  
-                  <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.2)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>
-                      {isAgent ? 'Partner Incentive per Candidate:' : 'Your Incentive per Candidate:'}
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <div style={{ background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 12px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span>Free Job:</span> Rs. {isAgent ? (job.partnerIncentiveFree || 0) : (job.hrIncentiveFree || 0)}
-                      </div>
-                      <div style={{ background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 12px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span>Paid Job:</span> Rs. {isAgent ? (job.partnerIncentivePaid || 0) : (job.hrIncentivePaid || 0)}
-                      </div>
-                    </div>
-                    {!isAgent && (
-                      <button
-                        onClick={() => {
-                          setSelectedJobForIncentive(job);
-                          setPartnerIncentiveForm({
-                            freeJobIncentive: (job.partnerIncentiveFree && Number(job.partnerIncentiveFree) > 0) ? job.partnerIncentiveFree : '',
-                            paidJobIncentive: (job.partnerIncentivePaid && Number(job.partnerIncentivePaid) > 0) ? job.partnerIncentivePaid : '',
-                            processIncentives: {}
-                          });
-                          setShowPartnerIncentiveModal(true);
-                        }}
-                        style={{ background: 'white', color: bgGradient.match(/#([0-9a-fA-F]{6})/)?.[1] ? `#${bgGradient.match(/#([0-9a-fA-F]{6})/)[1]}` : '#333', border: 'none', padding: '8px 16px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', marginTop: '4px' }}
-                      >
-                        Set Partner Incentive
-                      </button>
-                    )}
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                      <button
-                        onClick={() => copyJobReferralLink(job.id)}
-                        style={{
-                          flex: 1,
-                          background: copiedJobId === job.id ? '#10b981' : 'rgba(255,255,255,0.22)',
-                          border: '1px solid rgba(255,255,255,0.4)',
-                          color: 'white',
-                          padding: '7px 10px',
-                          borderRadius: '8px',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          backdropFilter: 'blur(4px)',
-                          transition: 'all 0.2s'
-                        }}
-                      >
-                        {copiedJobId === job.id ? <Check size={14} /> : <Copy size={14} />}
-                        {copiedJobId === job.id ? 'Copied!' : 'Copy Job Link'}
-                      </button>
-                      <button
-                        onClick={() => shareJobOnWhatsApp(job)}
-                        style={{
-                          background: '#25D366',
-                          border: 'none',
-                          color: 'white',
-                          padding: '7px 12px',
-                          borderRadius: '8px',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '4px',
-                          boxShadow: '0 2px 8px rgba(37, 211, 102, 0.4)'
-                        }}
-                        title="Share on WhatsApp"
-                      >
-                        <Send size={14} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )})}
+                )
+              })}
               {jobs.length === 0 && (
                 <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '3rem', color: '#64748b', background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                   No active incentive slots found.
@@ -3329,15 +4234,16 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           </div>
         )}
 
+
         {activeTab === 'settings' && (
           <div className="animate-fade" style={{ background: 'white', padding: '2rem', borderRadius: '12px', border: '1px solid #e2e8f0', maxWidth: '600px' }}>
             <h3 style={{ fontSize: '1.4rem', color: '#0f172a', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Settings size={22} color="#3b82f6" /> Profile Settings
             </h3>
-            
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '1rem' }}>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '1rem' }}>
                   <div style={{ width: '70px', height: '70px', borderRadius: '50%', overflow: 'hidden', background: '#f1f5f9', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     {profileData.profilePhoto ? (
                       <img src={profileData.profilePhoto} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -3350,11 +4256,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <div>
                     <label style={{ cursor: photoUploading ? 'not-allowed' : 'pointer', background: '#eef2ff', color: '#4f46e5', padding: '6px 14px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600, border: '1px solid #c7d2fe', display: 'inline-flex', alignItems: 'center', gap: '4px', opacity: photoUploading ? 0.7 : 1 }}>
                       {photoUploading ? '⏳ Uploading to Cloudinary...' : '📷 Change Photo'}
-                      <input 
-                        type="file" 
-                        accept="image/*" 
+                      <input
+                        type="file"
+                        accept="image/*"
                         disabled={photoUploading}
-                        style={{ display: 'none' }} 
+                        style={{ display: 'none' }}
                         onChange={async (e) => {
                           const file = e.target.files[0];
                           if (!file) return;
@@ -3379,203 +4285,204 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   </div>
                 </div>
                 <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Full Name</label>
-                  <input 
-                    type="text" 
-                    value={profileData.name} 
-                    onChange={e => setProfileData({ ...profileData, name: e.target.value })}
-                    className="form-input" 
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Email Address</label>
-                  <input 
-                    type="email" 
-                    defaultValue={currentUser.email} 
-                    readOnly
-                    disabled 
-                    style={{ background: '#f8fafc', width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px dashed #cbd5e1', color: '#64748b', cursor: 'not-allowed', outline: 'none' }} 
-                    title="Email address cannot be changed"
-                  />
-                  <small style={{ color: '#ef4444', display: 'block', marginTop: '4px' }}>* Login email cannot be changed.</small>
-                </div>
+                <input
+                  type="text"
+                  value={profileData.name}
+                  onChange={e => setProfileData({ ...profileData, name: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Email Address</label>
+                <input
+                  type="email"
+                  defaultValue={currentUser.email}
+                  readOnly
+                  disabled
+                  style={{ background: '#f8fafc', width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px dashed #cbd5e1', color: '#64748b', cursor: 'not-allowed', outline: 'none' }}
+                  title="Email address cannot be changed"
+                />
+                <small style={{ color: '#ef4444', display: 'block', marginTop: '4px' }}>* Login email cannot be changed.</small>
+              </div>
 
-                <div style={{ borderTop: '1px solid #e2e8f0', margin: '1rem 0' }}></div>
-                <h4 style={{ fontSize: '1.1rem', color: '#0f172a', margin: '0' }}>Change Password</h4>
-                
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Current Password</label>
-                  <input 
-                    type="password" 
-                    placeholder="Enter current password"
-                    value={passwordData.oldPassword}
-                    onChange={e => setPasswordData({ ...passwordData, oldPassword: e.target.value })}
-                    className="form-input" 
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>New Password</label>
-                  <input 
-                    type="password" 
-                    placeholder="Enter new password"
-                    value={passwordData.newPassword}
-                    onChange={e => setPasswordData({ ...passwordData, newPassword: e.target.value })}
-                    className="form-input" 
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: '12px', marginTop: '0.5rem' }}>
-                  <button 
-                    className="btn-primary" 
-                    onClick={handlePasswordChange}
-                    disabled={passwordSaving || !passwordData.oldPassword || !passwordData.newPassword}
-                    style={{ padding: '8px 20px', opacity: (passwordSaving || !passwordData.oldPassword || !passwordData.newPassword) ? 0.6 : 1 }}
+              <div style={{ borderTop: '1px solid #e2e8f0', margin: '1rem 0' }}></div>
+              <h4 style={{ fontSize: '1.1rem', color: '#0f172a', margin: '0' }}>Change Password</h4>
+
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Current Password</label>
+                <input
+                  type="password"
+                  placeholder="Enter current password"
+                  value={passwordData.oldPassword}
+                  onChange={e => setPasswordData({ ...passwordData, oldPassword: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>New Password</label>
+                <input
+                  type="password"
+                  placeholder="Enter new password"
+                  value={passwordData.newPassword}
+                  onChange={e => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '12px', marginTop: '0.5rem' }}>
+                <button
+                  className="btn-primary"
+                  onClick={handlePasswordChange}
+                  disabled={passwordSaving || !passwordData.oldPassword || !passwordData.newPassword}
+                  style={{ padding: '8px 20px', opacity: (passwordSaving || !passwordData.oldPassword || !passwordData.newPassword) ? 0.6 : 1 }}
+                >
+                  {passwordSaving ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+
+              <div style={{ borderTop: '1px solid #e2e8f0', margin: '1rem 0' }}></div>
+              <h4 style={{ fontSize: '1.1rem', color: '#0f172a', margin: '0' }}>Bank Account Details</h4>
+              <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '-10px' }}>Required for incentive payouts</p>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Account Holder Name</label>
+                <input
+                  type="text"
+                  placeholder="Enter account holder name"
+                  value={profileData.accountHolderName}
+                  onChange={e => setProfileData({ ...profileData, accountHolderName: e.target.value })}
+                  className="form-input"
+                  disabled={!isEditingBankDetails}
+                  style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Bank Name</label>
+                <input
+                  type="text"
+                  placeholder="Enter bank name"
+                  value={profileData.bankName}
+                  onChange={e => setProfileData({ ...profileData, bankName: e.target.value })}
+                  className="form-input"
+                  disabled={!isEditingBankDetails}
+                  style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Account Number</label>
+                <input
+                  type="text"
+                  placeholder="Enter account number"
+                  value={profileData.bankAccountNumber}
+                  onChange={e => setProfileData({ ...profileData, bankAccountNumber: e.target.value })}
+                  className="form-input"
+                  disabled={!isEditingBankDetails}
+                  style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>IFSC Code</label>
+                <input
+                  type="text"
+                  placeholder="Enter IFSC code"
+                  value={profileData.bankIfscCode}
+                  onChange={e => setProfileData({ ...profileData, bankIfscCode: e.target.value })}
+                  className="form-input"
+                  disabled={!isEditingBankDetails}
+                  style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Branch Name</label>
+                <input
+                  type="text"
+                  placeholder="Enter branch name"
+                  value={profileData.bankBranch}
+                  onChange={e => setProfileData({ ...profileData, bankBranch: e.target.value })}
+                  className="form-input"
+                  disabled={!isEditingBankDetails}
+                  style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '12px', marginTop: '1rem' }}>
+                {isEditingBankDetails ? (
+                  <button
+                    className="btn-primary"
+                    onClick={handleProfileSave}
+                    disabled={profileSaving}
+                    style={{ padding: '10px 24px', opacity: profileSaving ? 0.7 : 1 }}
                   >
-                    {passwordSaving ? 'Updating...' : 'Update Password'}
+                    {profileSaving ? 'Saving...' : 'Save Details'}
                   </button>
-                </div>
-
-                <div style={{ borderTop: '1px solid #e2e8f0', margin: '1rem 0' }}></div>
-                <h4 style={{ fontSize: '1.1rem', color: '#0f172a', margin: '0' }}>Bank Account Details</h4>
-                <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '-10px' }}>Required for incentive payouts</p>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Account Holder Name</label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter account holder name" 
-                    value={profileData.accountHolderName}
-                    onChange={e => setProfileData({ ...profileData, accountHolderName: e.target.value })}
-                    className="form-input" 
-                    disabled={!isEditingBankDetails}
-                    style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Bank Name</label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter bank name" 
-                    value={profileData.bankName}
-                    onChange={e => setProfileData({ ...profileData, bankName: e.target.value })}
-                    className="form-input" 
-                    disabled={!isEditingBankDetails}
-                    style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Account Number</label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter account number" 
-                    value={profileData.bankAccountNumber}
-                    onChange={e => setProfileData({ ...profileData, bankAccountNumber: e.target.value })}
-                    className="form-input" 
-                    disabled={!isEditingBankDetails}
-                    style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>IFSC Code</label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter IFSC code" 
-                    value={profileData.bankIfscCode}
-                    onChange={e => setProfileData({ ...profileData, bankIfscCode: e.target.value })}
-                    className="form-input" 
-                    disabled={!isEditingBankDetails}
-                    style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.9rem', fontWeight: 600, color: '#334155' }}>Branch Name</label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter branch name" 
-                    value={profileData.bankBranch}
-                    onChange={e => setProfileData({ ...profileData, bankBranch: e.target.value })}
-                    className="form-input" 
-                    disabled={!isEditingBankDetails}
-                    style={{ background: !isEditingBankDetails ? '#f8fafc' : '#fff', cursor: !isEditingBankDetails ? 'not-allowed' : 'text' }}
-                  />
-                </div>
-                
-                <div style={{ display: 'flex', gap: '12px', marginTop: '1rem' }}>
-                  {isEditingBankDetails ? (
-                    <button 
-                      className="btn-primary" 
-                      onClick={handleProfileSave}
-                      disabled={profileSaving}
-                      style={{ padding: '10px 24px', opacity: profileSaving ? 0.7 : 1 }}
-                    >
-                      {profileSaving ? 'Saving...' : 'Save Details'}
-                    </button>
-                  ) : (
-                    <button 
-                      className="btn-secondary" 
-                      onClick={() => setIsEditingBankDetails(true)}
-                      style={{ padding: '10px 24px' }}
-                    >
-                      Edit Details
-                    </button>
-                  )}
-                </div>
+                ) : (
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setIsEditingBankDetails(true)}
+                    style={{ padding: '10px 24px' }}
+                  >
+                    Edit Details
+                  </button>
+                )}
               </div>
             </div>
+          </div>
         )}
+
 
         {/* Incentives Tab */}
         {activeTab === 'incentives' && (
           <div className="animate-fade">
             {(() => {
               const closedApps = (stats?.applications || []).filter(a => isCandidateClosedForIncentive(a));
-              
+
               const totalEarned = closedApps.reduce((sum, app) => {
-                 const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
-                 return sum + (app.incentiveStatus === 'Paid' ? amt : 0);
+                const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
+                return sum + (app.incentiveStatus === 'Paid' ? amt : 0);
               }, 0);
-              
+
               const totalAvailable = closedApps.reduce((sum, app) => {
-                 const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
-                 return sum + (app.incentiveConfirmed && (!app.incentiveStatus || app.incentiveStatus === 'Pending') && amt > 0 ? amt : 0);
+                const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
+                return sum + (app.incentiveConfirmed && (!app.incentiveStatus || app.incentiveStatus === 'Pending') && amt > 0 ? amt : 0);
               }, 0);
-              
+
               const withdrawableApps = closedApps.filter(app => {
-                 const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
-                 return app.incentiveConfirmed && (!app.incentiveStatus || app.incentiveStatus === 'Pending') && amt > 0;
+                const amt = Number(isAgent ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
+                return app.incentiveConfirmed && (!app.incentiveStatus || app.incentiveStatus === 'Pending') && amt > 0;
               });
 
               // Check if user has withdrawn in the last 30 days
               const hasRecentWithdrawal = closedApps.some(app => {
-                 if (!app.incentiveUpdatedAt || (app.incentiveStatus !== 'Withdraw Requested' && app.incentiveStatus !== 'Paid')) return false;
-                 const updatedAt = new Date(app.incentiveUpdatedAt);
-                 const now = new Date();
-                 const diffDays = Math.floor((now - updatedAt) / (1000 * 60 * 60 * 24));
-                 return diffDays < 30;
+                if (!app.incentiveUpdatedAt || (app.incentiveStatus !== 'Withdraw Requested' && app.incentiveStatus !== 'Paid')) return false;
+                const updatedAt = new Date(app.incentiveUpdatedAt);
+                const now = new Date();
+                const diffDays = Math.floor((now - updatedAt) / (1000 * 60 * 60 * 24));
+                return diffDays < 30;
               });
 
               const handleWithdraw = async () => {
-                 if (hasRecentWithdrawal) {
-                    alert('You have already made a withdrawal within the last 30 days. Please wait for the cooldown period to end.');
-                    return;
-                 }
-                 if(withdrawableApps.length === 0) return;
-                 if(!window.confirm(`Request withdrawal for ₹${totalAvailable.toLocaleString()}?`)) return;
-                 
-                 setLoading(true);
-                 try {
-                    await Promise.all(withdrawableApps.map(app => 
-                       fetch(`${API_URL}/api/applications/${app.id}/incentive-status`, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ status: 'Withdraw Requested' })
-                       })
-                    ));
-                    fetchStats();
-                    alert('Withdrawal request submitted. It will be received in your bank within 24 to 48 hours.');
-                 } catch(e) {
-                    console.error(e);
-                    alert('Failed to request withdrawal');
-                 } finally {
-                    setLoading(false);
-                 }
+                if (hasRecentWithdrawal) {
+                  alert('You have already made a withdrawal within the last 30 days. Please wait for the cooldown period to end.');
+                  return;
+                }
+                if (withdrawableApps.length === 0) return;
+                if (!window.confirm(`Request withdrawal for ₹${totalAvailable.toLocaleString()}?`)) return;
+
+                setLoading(true);
+                try {
+                  await Promise.all(withdrawableApps.map(app =>
+                    fetch(`${API_URL}/api/applications/${app.id}/incentive-status`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ status: 'Withdraw Requested' })
+                    })
+                  ));
+                  fetchStats();
+                  alert('Withdrawal request submitted. It will be received in your bank within 24 to 48 hours.');
+                } catch (e) {
+                  console.error(e);
+                  alert('Failed to request withdrawal');
+                } finally {
+                  setLoading(false);
+                }
               };
 
               const withdrawalHistory = [];
@@ -3610,7 +4517,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                         <div style={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 500 }}>Available Wallet Balance</div>
                         <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#0f172a' }}>₹{totalAvailable.toLocaleString()}</div>
                       </div>
-                      <button 
+                      <button
                         onClick={handleWithdraw}
                         disabled={totalAvailable === 0 || hasRecentWithdrawal}
                         style={{ background: (totalAvailable > 0 && !hasRecentWithdrawal) ? '#10b981' : '#cbd5e1', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, cursor: (totalAvailable > 0 && !hasRecentWithdrawal) ? 'pointer' : 'not-allowed', fontSize: '0.8rem' }}
@@ -3628,131 +4535,131 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     </div>
                   </div>
 
-                <div className="table-container" style={{ marginTop: '1.5rem' }}>
-                  <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '1.05rem', color: '#0f172a', margin: 0 }}>Candidate-wise Incentives</h3>
-                    <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{closedApps.length} closed candidate{closedApps.length === 1 ? '' : 's'}</span>
-                  </div>
-                  <table className="custom-table">
-                    <thead>
-                      <tr>
-                        <th>Candidate</th>
-                        <th>Company / Job</th>
-                        <th>Status</th>
-                        {!isAgent && <th>Referrer</th>}
-                        <th style={{ textAlign: 'right' }}>{isAgent ? 'Your Incentive' : 'Admin Incentive (To HR)'}</th>
-                        {!isAgent && <th style={{ textAlign: 'right' }}>Partner Incentive</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {closedApps.map(app => {
-                        const isReferredByAgent = String(app.referredBy || '').toLowerCase() !== String(currentUser.referralCode || '').toLowerCase();
-                        
-                        return (
-                          <tr key={app.id}>
-                            <td style={{ fontWeight: 700 }}>
-                              {app.candidateName}
-                              {app.candidateMobile && <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>{app.candidateMobile}</div>}
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: 600 }}>{app.companyName}</div>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.jobTitle}</div>
-                            </td>
-                            <td>{getStatusBadge(app.status)}</td>
-                            {!isAgent && (
+                  <div className="table-container" style={{ marginTop: '1.5rem' }}>
+                    <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 style={{ fontSize: '1.05rem', color: '#0f172a', margin: 0 }}>Candidate-wise Incentives</h3>
+                      <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{closedApps.length} closed candidate{closedApps.length === 1 ? '' : 's'}</span>
+                    </div>
+                    <table className="custom-table">
+                      <thead>
+                        <tr>
+                          <th>Candidate</th>
+                          <th>Company / Job</th>
+                          <th>Status</th>
+                          {!isAgent && <th>Referrer</th>}
+                          <th style={{ textAlign: 'right' }}>{isAgent ? 'Your Incentive' : 'Admin Incentive (To HR)'}</th>
+                          {!isAgent && <th style={{ textAlign: 'right' }}>Partner Incentive</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {closedApps.map(app => {
+                          const isReferredByAgent = String(app.referredBy || '').toLowerCase() !== String(currentUser.referralCode || '').toLowerCase();
+
+                          return (
+                            <tr key={app.id}>
+                              <td style={{ fontWeight: 700 }}>
+                                {app.candidateName}
+                                {app.candidateMobile && <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>{app.candidateMobile}</div>}
+                              </td>
                               <td>
-                                {isReferredByAgent ? (
-                                  <span style={{ fontSize: '0.75rem', fontWeight: 'bold', background: '#e0e7ff', color: '#4f46e5', padding: '2px 6px', borderRadius: '4px' }}>
-                                    Partner ({app.referredBy})
-                                  </span>
+                                <div style={{ fontWeight: 600 }}>{app.companyName}</div>
+                                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{app.jobTitle}</div>
+                              </td>
+                              <td>{getStatusBadge(app.status)}</td>
+                              {!isAgent && (
+                                <td>
+                                  {isReferredByAgent ? (
+                                    <span style={{ fontSize: '0.75rem', fontWeight: 'bold', background: '#e0e7ff', color: '#4f46e5', padding: '2px 6px', borderRadius: '4px' }}>
+                                      Partner ({app.referredBy})
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '0.75rem', fontWeight: 'bold', background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px' }}>
+                                      Self
+                                    </span>
+                                  )}
+                                </td>
+                              )}
+                              <td style={{ textAlign: 'right', fontWeight: 800, color: (isAgent ? Number(app.agentIncentiveAmount) : Number(app.incentiveAmount)) > 0 ? '#059669' : '#94a3b8' }}>
+                                {app.incentiveConfirmed ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                                    <span>₹{(isAgent ? Number(app.agentIncentiveAmount) : Number(app.incentiveAmount)).toLocaleString()}</span>
+                                    {app.incentiveStatus === 'Paid' && <span style={{ fontSize: '0.65rem', background: '#10b981', color: 'white', padding: '2px 6px', borderRadius: '4px' }}>Paid ✓</span>}
+                                    {app.incentiveStatus === 'Withdraw Requested' && <span style={{ fontSize: '0.65rem', background: '#3b82f6', color: 'white', padding: '2px 6px', borderRadius: '4px' }}>Processing</span>}
+                                  </div>
                                 ) : (
-                                  <span style={{ fontSize: '0.75rem', fontWeight: 'bold', background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px' }}>
-                                    Self
-                                  </span>
+                                  <span style={{ color: '#f59e0b', fontSize: '0.8rem' }}>Pending Admin Setup</span>
                                 )}
                               </td>
-                            )}
-                            <td style={{ textAlign: 'right', fontWeight: 800, color: (isAgent ? Number(app.agentIncentiveAmount) : Number(app.incentiveAmount)) > 0 ? '#059669' : '#94a3b8' }}>
-                              {app.incentiveConfirmed ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                                  <span>₹{(isAgent ? Number(app.agentIncentiveAmount) : Number(app.incentiveAmount)).toLocaleString()}</span>
-                                  {app.incentiveStatus === 'Paid' && <span style={{ fontSize: '0.65rem', background: '#10b981', color: 'white', padding: '2px 6px', borderRadius: '4px' }}>Paid ✓</span>}
-                                  {app.incentiveStatus === 'Withdraw Requested' && <span style={{ fontSize: '0.65rem', background: '#3b82f6', color: 'white', padding: '2px 6px', borderRadius: '4px' }}>Processing</span>}
-                                </div>
+                              {!isAgent && (
+                                <td style={{ textAlign: 'right' }}>
+                                  {isReferredByAgent ? (
+                                    <button
+                                      className="btn-secondary"
+                                      style={{ fontSize: '0.75rem', padding: '4px 8px' }}
+                                      onClick={() => setAgentIncentiveModalApp(app)}
+                                    >
+                                      {Number(app.agentIncentiveAmount) > 0 ? `₹${Number(app.agentIncentiveAmount).toLocaleString()}` : 'Assign'}
+                                    </button>
+                                  ) : (
+                                    <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>N/A</span>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                        {closedApps.length === 0 && (
+                          <tr>
+                            <td colSpan={isAgent ? 4 : 6} style={{ textAlign: 'center', color: '#64748b', padding: '2rem' }}>
+                              No closed candidates yet. Incentives appear here once your candidates are Selected / Converted.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="table-container" style={{ marginTop: '2.5rem' }}>
+                    <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 style={{ fontSize: '1.05rem', color: '#0f172a', margin: 0 }}>Withdrawal History</h3>
+                    </div>
+                    <table className="custom-table">
+                      <thead>
+                        <tr>
+                          <th>Date Requested</th>
+                          <th>Total Amount</th>
+                          <th>Status</th>
+                          <th>Candidates Included</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {withdrawalHistory.map(w => (
+                          <tr key={w.id}>
+                            <td style={{ fontWeight: 600 }}>{w.date}</td>
+                            <td style={{ fontWeight: 800, color: '#059669' }}>₹{w.amount.toLocaleString()}</td>
+                            <td>
+                              {w.paidCount === w.apps.length ? (
+                                <span style={{ background: '#10b981', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Paid ✓</span>
                               ) : (
-                                <span style={{ color: '#f59e0b', fontSize: '0.8rem' }}>Pending Admin Setup</span>
+                                <span style={{ background: '#3b82f6', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Processing</span>
                               )}
                             </td>
-                            {!isAgent && (
-                              <td style={{ textAlign: 'right' }}>
-                                {isReferredByAgent ? (
-                                  <button
-                                    className="btn-secondary"
-                                    style={{ fontSize: '0.75rem', padding: '4px 8px' }}
-                                    onClick={() => setAgentIncentiveModalApp(app)}
-                                  >
-                                    {Number(app.agentIncentiveAmount) > 0 ? `₹${Number(app.agentIncentiveAmount).toLocaleString()}` : 'Assign'}
-                                  </button>
-                                ) : (
-                                  <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>N/A</span>
-                                )}
-                              </td>
-                            )}
+                            <td style={{ color: '#64748b', fontSize: '0.85rem' }}>
+                              {w.apps.map(a => a.candidateName).join(', ')}
+                            </td>
                           </tr>
-                        );
-                      })}
-                      {closedApps.length === 0 && (
-                        <tr>
-                          <td colSpan={isAgent ? 4 : 6} style={{ textAlign: 'center', color: '#64748b', padding: '2rem' }}>
-                            No closed candidates yet. Incentives appear here once your candidates are Selected / Converted.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="table-container" style={{ marginTop: '2.5rem' }}>
-                  <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '1.05rem', color: '#0f172a', margin: 0 }}>Withdrawal History</h3>
+                        ))}
+                        {withdrawalHistory.length === 0 && (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', color: '#64748b', padding: '2rem' }}>
+                              No withdrawals made yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
-                  <table className="custom-table">
-                    <thead>
-                      <tr>
-                        <th>Date Requested</th>
-                        <th>Total Amount</th>
-                        <th>Status</th>
-                        <th>Candidates Included</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {withdrawalHistory.map(w => (
-                        <tr key={w.id}>
-                          <td style={{ fontWeight: 600 }}>{w.date}</td>
-                          <td style={{ fontWeight: 800, color: '#059669' }}>₹{w.amount.toLocaleString()}</td>
-                          <td>
-                            {w.paidCount === w.apps.length ? (
-                              <span style={{ background: '#10b981', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Paid ✓</span>
-                            ) : (
-                              <span style={{ background: '#3b82f6', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Processing</span>
-                            )}
-                          </td>
-                          <td style={{ color: '#64748b', fontSize: '0.85rem' }}>
-                            {w.apps.map(a => a.candidateName).join(', ')}
-                          </td>
-                        </tr>
-                      ))}
-                      {withdrawalHistory.length === 0 && (
-                        <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', color: '#64748b', padding: '2rem' }}>
-                            No withdrawals made yet.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </>
+                </>
               );
             })()}
           </div>
@@ -3777,6 +4684,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed">🔒 Closed</option>
                   <option value="Joined Manipal">🎓 Joined Manipal</option>
@@ -3870,15 +4778,15 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Referred By: <b>{agentIncentiveModalApp.referredBy}</b></div>
                 <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Admin Incentive (Yours): <b>₹{(Number(agentIncentiveModalApp.incentiveAmount) || 0).toLocaleString()}</b></div>
               </div>
-              
+
               <div className="form-group">
                 <label className="form-label">Amount for Partner (₹)</label>
-                <input 
-                  type="number" 
-                  className="form-input" 
-                  value={agentIncentiveInput} 
-                  onChange={e => setAgentIncentiveInput(e.target.value)} 
-                  required 
+                <input
+                  type="number"
+                  className="form-input"
+                  value={agentIncentiveInput}
+                  onChange={e => setAgentIncentiveInput(e.target.value)}
+                  required
                   min="0"
                   max={Number(agentIncentiveModalApp.incentiveAmount) || 0}
                   placeholder={`Max: ₹${Number(agentIncentiveModalApp.incentiveAmount) || 0}`}
@@ -3911,7 +4819,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 <div style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>{selectedJobForIncentive.title}</div>
                 <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{selectedJobForIncentive.companyName}</div>
               </div>
-              
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {selectedJobForIncentive.isCombinedItTraining ? (
                   <>
@@ -3951,7 +4859,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                         className="form-input"
                         value={partnerIncentiveForm.freeJobIncentive ?? ''}
                         placeholder="Enter incentive amount (Rs.)"
-                        onChange={(e) => setPartnerIncentiveForm({...partnerIncentiveForm, freeJobIncentive: e.target.value === '' ? '' : e.target.value})}
+                        onChange={(e) => setPartnerIncentiveForm({ ...partnerIncentiveForm, freeJobIncentive: e.target.value === '' ? '' : e.target.value })}
                         min="0"
                       />
                     </div>
@@ -3965,7 +4873,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                         className="form-input"
                         value={partnerIncentiveForm.paidJobIncentive ?? ''}
                         placeholder="Enter incentive amount (Rs.)"
-                        onChange={(e) => setPartnerIncentiveForm({...partnerIncentiveForm, paidJobIncentive: e.target.value === '' ? '' : e.target.value})}
+                        onChange={(e) => setPartnerIncentiveForm({ ...partnerIncentiveForm, paidJobIncentive: e.target.value === '' ? '' : e.target.value })}
                         min="0"
                       />
                     </div>
@@ -4000,6 +4908,252 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           {toast.message}
         </div>
       )}
+      {/* Weekly TL History Modal (Last Week + All Past TLs) */}
+      {showTlHistoryModal && (() => {
+        const lastWeekDate = new Date();
+        lastWeekDate.setDate(lastWeekDate.getDate() - 7);
+        const lastWeekInfo = getMonToSatWeekRange(lastWeekDate);
+        const thisWeekInfo = getMonToSatWeekRange(new Date());
+
+        const fallbackLastWeek = [
+          {
+            id: 'tlh_lastweek_blr_dhanush',
+            teamLeaderName: 'Dhanush',
+            branch: 'Bengaluru',
+            photo: 'https://res.cloudinary.com/giteeaam/image/upload/v1794899566/offer_letters/xqc64ozix6oj7gcfhxhl.jpg',
+            weekRange: lastWeekInfo.label
+          },
+          {
+            id: 'tlh_lastweek_kg_priya',
+            teamLeaderName: 'Priyadharshini',
+            branch: 'Krishnagiri',
+            photo: 'https://res.cloudinary.com/giteeaam/image/upload/v1791957544/ykmcj9ctroy3lou4qb2n.jpg',
+            weekRange: lastWeekInfo.label
+          }
+        ];
+
+        const rawHistory = globalTlHistory.length > 0 ? globalTlHistory : fallbackLastWeek;
+        const filteredHist = rawHistory.filter(item => {
+          if (tlHistoryBranchFilter === 'all') return true;
+          return String(item.branch || '').toLowerCase().includes(tlHistoryBranchFilter.toLowerCase());
+        });
+
+        const lastWeekItems = filteredHist.filter(item => item.weekRange === lastWeekInfo.label);
+        const olderItems = filteredHist.filter(item => item.weekRange !== lastWeekInfo.label);
+
+        // Current active TLs grouped from hrs
+        const curTlMap = {};
+        hrs.forEach(h => {
+          if (!h.teamLeaderName) return;
+          const k = h.teamLeaderId || h.teamLeaderName;
+          const rawB = String(h.teamLeaderBranch || h.branch || '');
+          const normB = /bengaluru|bangalore/i.test(rawB) ? 'Bengaluru' : 'Krishnagiri';
+          if (tlHistoryBranchFilter !== 'all' && !normB.toLowerCase().includes(tlHistoryBranchFilter.toLowerCase())) return;
+          if (!curTlMap[k]) {
+            const tn = String(h.teamLeaderName || '').toLowerCase().trim();
+            const matchedHr = hrs.find(x => x.profilePhoto && String(x.name || '').toLowerCase().trim().startsWith(tn.split(' ')[0]));
+            curTlMap[k] = {
+              teamLeaderName: h.teamLeaderName,
+              branch: normB,
+              photo: h.teamLeaderPhoto || matchedHr?.profilePhoto || '',
+              weekRange: thisWeekInfo.label
+            };
+          }
+        });
+        const currentWeekItems = Object.values(curTlMap);
+
+        const renderHistRow = (item, idx, isCurrent = false) => {
+          const isBlr = /bengaluru|bangalore/i.test(item.branch || '');
+          return (
+            <div key={item.id || idx} style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '10px 14px',
+              background: isCurrent
+                ? 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)'
+                : isBlr
+                  ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
+                  : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+              borderRadius: '12px',
+              color: '#ffffff',
+              gap: '12px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.12)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '50%',
+                  background: '#ffffff',
+                  border: '2px solid #facc15',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 900,
+                  color: '#1e3a8a',
+                  flexShrink: 0
+                }}>
+                  {item.photo ? (
+                    <img src={item.photo} alt={item.teamLeaderName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    (item.teamLeaderName || 'TL').charAt(0).toUpperCase()
+                  )}
+                </div>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>👑 {item.teamLeaderName}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontSize: '0.7rem',
+                      background: 'rgba(255,255,255,0.22)',
+                      padding: '1px 7px',
+                      borderRadius: '8px',
+                      fontWeight: 700
+                    }}>
+                      📍 {item.branch || 'Branch'}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', color: '#fef08a', fontWeight: 700 }}>
+                      📅 {item.weekRange} (Mon–Sat)
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <span style={{
+                fontSize: '0.7rem',
+                fontWeight: 800,
+                background: isCurrent ? '#facc15' : 'rgba(255,255,255,0.2)',
+                color: isCurrent ? '#0f172a' : '#ffffff',
+                padding: '3px 9px',
+                borderRadius: '20px',
+                whiteSpace: 'nowrap'
+              }}>
+                {isCurrent ? 'ACTIVE NOW' : 'COMPLETED'}
+              </span>
+            </div>
+          );
+        };
+
+        return (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }} onClick={() => setShowTlHistoryModal(false)}>
+            <div style={{
+              background: '#ffffff',
+              borderRadius: '18px',
+              width: '100%',
+              maxWidth: '580px',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              padding: '20px 24px'
+            }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, color: '#0f172a' }}>
+                    🕒 Team Leaders History (Mon – Sat)
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                    Last week &amp; past weekly Team Leaders across Bengaluru &amp; Krishnagiri
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTlHistoryModal(false)}
+                  style={{
+                    background: '#f1f5f9',
+                    border: 'none',
+                    borderRadius: '10px',
+                    width: '34px',
+                    height: '34px',
+                    cursor: 'pointer',
+                    fontWeight: 800,
+                    color: '#475569'
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Branch Filter */}
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                {[
+                  { id: 'all', label: '🌐 All Branches' },
+                  { id: 'Bengaluru', label: '📍 Bengaluru' },
+                  { id: 'Krishnagiri', label: '📍 Krishnagiri' }
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTlHistoryBranchFilter(tab.id)}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: '20px',
+                      border: tlHistoryBranchFilter === tab.id ? 'none' : '1px solid #cbd5e1',
+                      background: tlHistoryBranchFilter === tab.id ? '#1e3a8a' : '#f8fafc',
+                      color: tlHistoryBranchFilter === tab.id ? '#ffffff' : '#334155',
+                      fontSize: '0.78rem',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Current Week */}
+              {currentWeekItems.length > 0 && (
+                <div style={{ marginBottom: '16px' }}>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+                    ⚡ This Week ({thisWeekInfo.label})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {currentWeekItems.map((it, i) => renderHistRow(it, i, true))}
+                  </div>
+                </div>
+              )}
+
+              {/* Last Week */}
+              <div style={{ marginBottom: '16px' }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+                  🔥 Last Week Team Leaders ({lastWeekInfo.label})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {lastWeekItems.length > 0 ? (
+                    lastWeekItems.map((it, i) => renderHistRow(it, i, false))
+                  ) : (
+                    <div style={{ padding: '12px', background: '#f8fafc', borderRadius: '10px', color: '#64748b', fontSize: '0.82rem', textAlign: 'center' }}>
+                      No records for Last Week in this branch.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Older Weeks */}
+              {olderItems.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+                    📜 Earlier Weeks History
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {olderItems.map((it, i) => renderHistRow(it, i, false))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Offers & Targets Modal */}
       <OffersAndTargetsModal
         isOpen={offersModalOpen}

@@ -125,10 +125,32 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
       if (searchQuery.trim()) params.append('q', searchQuery.trim());
       if (effectiveBranch) params.append('branch', effectiveBranch);
 
-      const res = await fetch(`${API_URL}/api/bank-proofs/admin/all?${params.toString()}`);
+      const [res, hrRes] = await Promise.all([
+        fetch(`${API_URL}/api/bank-proofs/admin/all?${params.toString()}`),
+        fetch(`${API_URL}/api/users/hr`).catch(() => null)
+      ]);
+      const hrList = hrRes && hrRes.ok ? await hrRes.json().catch(() => []) : [];
+      const hrBranchById = {};
+      const hrBranchByCode = {};
+      if (Array.isArray(hrList)) {
+        hrList.forEach(h => {
+          const b = h.teamLeaderBranch || h.branch || '';
+          if (b) {
+            const norm = /(bengaluru|bangalore)/i.test(b) ? 'Bengaluru' : 'Krishnagiri';
+            if (h.id) hrBranchById[h.id] = norm;
+            if (h.referralCode) hrBranchByCode[String(h.referralCode).toLowerCase()] = norm;
+          }
+        });
+      }
+
       if (res.ok) {
         const data = await res.json();
-        setProofs(data.proofs || []);
+        const enrichedProofs = (data.proofs || []).map(p => {
+          if (p.branch) return p;
+          const resolved = (p.hrId && hrBranchById[p.hrId]) || (p.hrCode && hrBranchByCode[String(p.hrCode).toLowerCase()]) || '';
+          return resolved ? { ...p, branch: resolved } : p;
+        });
+        setProofs(enrichedProofs);
         setStats(data.stats || { total: 0, pending: 0, approved: 0, rejected: 0, approvedAmount: 0, pendingAmount: 0 });
         setTodayBranchStats(data.todayBranchStats || null);
       } else {

@@ -72,7 +72,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
 
   // HR Modal
   const [hrModalOpen, setHrModalOpen] = useState(false);
-  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', teamLeaderId: '' });
+  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', teamLeaderId: '', role: 'hr' });
   const [hrSaving, setHrSaving] = useState(false);
   const [hrError, setHrError] = useState('');
   const [hrSuccessMsg, setHrSuccessMsg] = useState('');
@@ -206,7 +206,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       const resData = await res.json();
       if (res.ok) {
         setHrSuccessMsg(`HR "${resData.name}" added successfully! Referral code: ${resData.referralCode}`);
-        setHrForm({ name: '', email: '', password: '', mobile: '', teamLeaderId: '' });
+        setHrForm({ name: '', email: '', password: '', mobile: '', teamLeaderId: '', role: 'hr' });
         setHrModalOpen(false);
         fetchOverview();
       } else {
@@ -3028,6 +3028,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
@@ -3108,6 +3109,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   onChange={e => setHrForm({ ...hrForm, mobile: e.target.value })}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', outline: 'none' }}
                 />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>HR Work Type</label>
+                <select
+                  value={hrForm.role || 'hr'}
+                  onChange={e => setHrForm({ ...hrForm, role: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', background: '#fff' }}
+                >
+                  <option value="hr">🏢 Office HR (Regular)</option>
+                  <option value="wfh_hr">🏠 Work From HR (WFH)</option>
+                </select>
               </div>
 
               <div style={{ marginBottom: '1.25rem' }}>

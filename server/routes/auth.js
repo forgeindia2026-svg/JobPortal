@@ -136,6 +136,9 @@ router.post('/login', async (req, res) => {
       if (user.approvalStatus === 'rejected') {
         return res.status(403).json({ error: 'Your Team Leader account has been rejected by Admin.' });
       }
+      if (user.approvalStatus === 'deactivated' || user.isActive === false) {
+        return res.status(403).json({ error: 'Your Team Leader account has been deactivated by Admin.' });
+      }
     }
 
     const candProfile = await CandidateModel.findOne({
@@ -161,7 +164,11 @@ router.post('/login', async (req, res) => {
         branch: user.branch || '',
         branchManagerId: user.branchManagerId || null,
         teamLeaderId: user.teamLeaderId || null,
+        tlAssignedAt: user.tlAssignedAt || null,
+        tlHistory: Array.isArray(user.tlHistory) ? user.tlHistory : [],
         canAccessManipalPayout: Boolean(user.canAccessManipalPayout || false),
+        canAccessQrCode: Boolean(user.canAccessQrCode || false),
+        canAccessEnquiryLink: Boolean(user.canAccessEnquiryLink || false),
         allowedBanks: Array.isArray(user.allowedBanks) ? user.allowedBanks : [],
         allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
         isFollowUpHr: Boolean(user.isFollowUpHr || false),

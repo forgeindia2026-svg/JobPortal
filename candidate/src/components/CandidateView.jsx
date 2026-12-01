@@ -169,10 +169,56 @@ const FALLBACK_JOBS = Array.isArray(fallbackJobsData) && fallbackJobsData.length
     trainingPeriod: 'Phase 1: 10 Days Training / Phase 2: 10 Days Field Immersion',
     description: 'Handle vehicle financing, tractor loans, and rural customer relationship management.',
     status: 'Active'
+  },
+  {
+    id: 'job_fic_hr_wfo',
+    title: 'FIC HR Executive (Work From Office)',
+    companyId: 'comp_fic_hr',
+    companyName: 'FIC HR Hiring',
+    companyLogo: '/logo.png',
+    categoryId: 'cat_nonit',
+    categoryName: 'Non-IT & Operations',
+    location: 'Bangalore',
+    salary: '₹30,000 - ₹35,000 / Month',
+    salarySubtext: 'From 7th Month Onwards | Full Salary ₹30,000 - ₹35,000/month',
+    jobType: 'Full Time',
+    qualification: 'Any Graduate / Postgraduate',
+    experience: 'Fresher & Experienced',
+    trainingPeriod: '6 Months',
+    trainingTitle: '6 Months Training',
+    trainingSubtext: '6 Months Paid Training Period',
+    stipendTitle: 'STIPEND ₹15,000',
+    stipendSubtext: '₹15,000 per month during 6-month training',
+    bondPeriod: '2 Years Agreement',
+    originalsRequired: 'Original Documents + 2 Cheque Leaves Must Submit',
+    description: 'FIC HR Hiring (Work From Office): 6 Months Training with ₹15,000/month stipend. From 7th month onwards full salary ₹30,000 - ₹35,000/month. 2 Years Agreement, Original Documents & 2 Cheque Leaves submission required.',
+    status: 'Active'
+  },
+  {
+    id: 'job_fic_hr_wfh',
+    title: 'FIC HR Executive (Work From Home)',
+    companyId: 'comp_fic_hr',
+    companyName: 'FIC HR Hiring',
+    companyLogo: '/logo.png',
+    categoryId: 'cat_nonit',
+    categoryName: 'Non-IT & Operations',
+    location: 'Work From Home',
+    salary: '₹12,000 / Month',
+    salarySubtext: 'From 7th Month Onwards | Full Salary ₹12,000/month',
+    jobType: 'Work From Home',
+    qualification: 'Any Graduate / Postgraduate',
+    experience: 'Fresher & Experienced',
+    trainingPeriod: '6 Months',
+    trainingTitle: '6 Months Training',
+    trainingSubtext: '6 Months Paid Training Period',
+    stipendTitle: 'STIPEND ₹8,000',
+    stipendSubtext: '₹8,000 per month during 6-month training',
+    description: 'FIC HR Hiring (Work From Home): 6 Months Training with ₹8,000/month stipend. From 7th month onwards full salary ₹12,000/month.',
+    status: 'Active'
   }
 ];
 
-export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob, targetCategory, onClearTargetCategory }) {
+export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob, targetCategory, onClearTargetCategory, isEnquiryMode = false }) {
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'my_apps'
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [companies, setCompanies] = useState(FALLBACK_COMPANIES);
@@ -191,7 +237,19 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     }
     return null;
   });
-  const [selectedCompany, setSelectedCompany] = useState(null);
+  const [selectedCompany, setSelectedCompany] = useState(() => {
+    const q = String(targetCategory || '').toLowerCase().trim();
+    if (q === 'fic_hr' || q === 'fic_hr_hiring') {
+      return {
+        id: 'comp_fic_hr',
+        categoryId: 'cat_nonit',
+        name: 'FIC HR Hiring',
+        logo: '/logo.png',
+        description: 'Forge India Connect HR Recruitment — Work From Office & Work From Home opportunities with 6-month paid training.'
+      };
+    }
+    return null;
+  });
   const [loading, setLoading] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -200,9 +258,15 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
   const [viewingJob, setViewingJob] = useState(null);
   const [applyingJob, setApplyingJob] = useState(null);
   const [userApplications, setUserApplications] = useState([]);
+  const [enquiryVideos, setEnquiryVideos] = useState([]);
+  const [videosLoading, setVideosLoading] = useState(false);
 
   // FIC Training dedicated view state ('bank_selection', 'fic_details', 'it_training', or null)
   const [ficView, setFicView] = useState(() => {
+    const q = String(targetCategory || '').toLowerCase().trim();
+    if (['fic_it', 'it_placement', 'internship', 'fic_it_internship', 'it_course', 'course', 'fic_it_course'].includes(q)) {
+      return 'it_training';
+    }
     const hash = window.location.hash.replace('#', '');
     return hash || null;
   });
@@ -222,18 +286,35 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
   useEffect(() => {
     const handlePopState = () => {
       const hash = window.location.hash.replace('#', '');
+      const q = String(targetCategory || '').toLowerCase().trim();
+      if (!hash && isEnquiryMode && ['fic_it', 'it_placement', 'internship', 'fic_it_internship', 'it_course', 'course', 'fic_it_course'].includes(q)) {
+        return;
+      }
       setFicView(hash || null);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [isEnquiryMode, targetCategory]);
   const [selectedFicBank, setSelectedFicBank] = useState(null);
   const [itProcesses, setItProcesses] = useState(Array.isArray(fallbackItProcessesData) && fallbackItProcessesData.length > 0 ? fallbackItProcessesData : []);
   const [selectedItProcessId, setSelectedItProcessId] = useState(null);
-  const [selectedItCategory, setSelectedItCategory] = useState('Placement'); // 'Placement', 'Course', 'Internship'
+  const [selectedItCategory, setSelectedItCategory] = useState(() => {
+    const q = String(targetCategory || '').toLowerCase().trim();
+    if (q === 'internship' || q === 'fic_it_internship') return 'Internship';
+    if (q === 'it_course' || q === 'course' || q === 'fic_it_course') return 'Course';
+    return 'Placement';
+  }); // 'Placement', 'Course', 'Internship'
 
   useEffect(() => {
     fetchInitialData();
+    if (isEnquiryMode && String(targetCategory || '').toLowerCase().trim() === 'videos') {
+      setVideosLoading(true);
+      fetch(`${API_URL}/api/videos`)
+        .then(r => r.ok ? r.json() : [])
+        .then(data => { if (Array.isArray(data)) setEnquiryVideos(data); })
+        .catch(() => {})
+        .finally(() => setVideosLoading(false));
+    }
   }, []);
 
   // Scroll to top when views change
@@ -250,14 +331,23 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
           setViewingJob(null);
         }
       } else if (ficView) {
+        if (isEnquiryMode && targetCategory && ['fic_it', 'it_placement', 'internship', 'fic_it_internship', 'it_course', 'course', 'fic_it_course'].includes(String(targetCategory).toLowerCase())) {
+          return;
+        }
         if (!state || (state.page !== 'fic_banks' && state.page !== 'fic_details' && state.page !== 'it_training')) {
           setFicView(null);
         }
       } else if (selectedCompany) {
+        if (isEnquiryMode && ['fic_hr', 'fic_hr_hiring'].includes(String(targetCategory || '').toLowerCase().trim())) {
+          return;
+        }
         if (!state || state.page !== 'company') {
           setSelectedCompany(null);
         }
       } else if (selectedCategory) {
+        if (isEnquiryMode && targetCategory) {
+          return;
+        }
         if (!state || state.page !== 'category') {
           setSelectedCategory(null);
           if (onClearTargetCategory) onClearTargetCategory();
@@ -355,6 +445,19 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
             if (itData.length > 0) {
               setSelectedItProcessId(itData[0].id);
             }
+            if (targetCategory) {
+              const q = String(targetCategory).toLowerCase().trim();
+              if (q === 'fic_it' || q === 'it_placement') {
+                setSelectedItCategory('Placement');
+                setFicView('it_training');
+              } else if (q === 'internship' || q === 'fic_it_internship') {
+                setSelectedItCategory('Internship');
+                setFicView('it_training');
+              } else if (q === 'it_course' || q === 'course' || q === 'fic_it_course') {
+                setSelectedItCategory('Course');
+                setFicView('it_training');
+              }
+            }
           }
         })
         .catch(err => console.error('IT processes fetch error:', err));
@@ -371,7 +474,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
               });
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       await Promise.allSettled([fetchCategories, fetchCompanies, fetchJobs, fetchIt, fetchTarget]);
@@ -407,13 +510,13 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     feeRefundDetails: '100% money back guarantee upon successful training completion',
     bondPeriod: proc.bondPeriod || '1 Year Bond',
     originalsRequired: proc.originalsRequired || 'Originals Need to Submit',
-    description: proc.description || (proc.itCategory === 'Course' 
+    description: proc.description || (proc.itCategory === 'Course'
       ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC IT Training Courses'} | Training Duration: ${proc.trainingPeriod || '3 Months'}.`
       : proc.itCategory === 'Internship'
-      ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Free IT Internship'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '0'}.`
-      : proc.itCategory === 'Fast Track'
-      ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Fast Track IT Training'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`
-      : `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC IT Training'} | Training Duration: ${proc.trainingPeriod || '6 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`),
+        ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Free IT Internship'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '0'}.`
+        : proc.itCategory === 'Fast Track'
+          ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Fast Track IT Training'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`
+          : `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC IT Training'} | Training Duration: ${proc.trainingPeriod || '6 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`),
     responsibilities: [
       'Complete comprehensive software development and full stack curriculum.',
       'Work on live enterprise projects under guidance of senior technical leads.',
@@ -458,25 +561,25 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     itProcesses
       .filter(proc => (proc.itCategory || 'Placement') === selectedItCategory)
       .forEach(proc => {
-      const rawRole = (proc.role || 'Software Developer Trainee').trim();
-      const normKey = rawRole.toLowerCase()
-        .replace(/\btrainee\b/gi, '')
-        .replace(/\bengineer\b/gi, 'developer')
-        .replace(/[^a-z0-9]/g, '')
-        .trim() || 'softwaredeveloper';
+        const rawRole = (proc.role || 'Software Developer Trainee').trim();
+        const normKey = rawRole.toLowerCase()
+          .replace(/\btrainee\b/gi, '')
+          .replace(/\bengineer\b/gi, 'developer')
+          .replace(/[^a-z0-9]/g, '')
+          .trim() || 'softwaredeveloper';
 
-      let group = groups.find(g => g.normKey === normKey);
-      if (!group) {
-        group = {
-          role: rawRole,
-          normKey: normKey,
-          processes: [],
-          primaryProcess: proc
-        };
-        groups.push(group);
-      }
-      group.processes.push(proc);
-    });
+        let group = groups.find(g => g.normKey === normKey);
+        if (!group) {
+          group = {
+            role: rawRole,
+            normKey: normKey,
+            processes: [],
+            primaryProcess: proc
+          };
+          groups.push(group);
+        }
+        group.processes.push(proc);
+      });
 
     // Ensure all processes in each group are sorted strictly by process number (PROCESS 1, PROCESS 2, PROCESS 3)
     groups.forEach(g => {
@@ -533,8 +636,8 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
             {[1, 2].map(group => (
               <div key={group} style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', paddingRight: '1.5rem' }}>
                 {tickerData.map((item, i) => (
-                  <div 
-                    key={i} 
+                  <div
+                    key={i}
                     onClick={handleOpenItTraining}
                     style={{
                       display: 'inline-flex',
@@ -618,6 +721,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
       'Hero Housing Finance': '/logos/hero_housing_finance.webp',
       'FIC IT Training & Placement': '/logo.png',
       'FIC IT Training': '/logo.png',
+      'FIC HR Hiring': '/logo.png',
       'FIC': '/logo.png'
     };
 
@@ -820,7 +924,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     return userApplications.some(a => a.jobId === jobId && a.status !== 'Payment Pending');
   };
 
-  
+
   const handleLandingCardSelect = (cardKey) => {
     if (cardKey === 'banking') {
       const bankCat = categories.find(c => c.id === 'cat_banking' || (c.name || '').toLowerCase().includes('banking')) || { id: 'cat_banking', name: 'Banking & Financial Services' };
@@ -838,6 +942,16 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
       handleOpenItTraining('Course');
     } else if (cardKey === 'fic_it_internship') {
       handleOpenItTraining('Internship');
+    } else if (cardKey === 'fic_hr_hiring') {
+      const hrComp = companies.find(c => c.id === 'comp_fic_hr') || {
+        id: 'comp_fic_hr',
+        categoryId: 'cat_nonit',
+        name: 'FIC HR Hiring',
+        logo: '/logo.png',
+        description: 'Forge India Connect HR Recruitment — Work From Office & Work From Home opportunities with 6-month paid training.'
+      };
+      window.history.pushState({ page: 'company', companyId: hrComp.id }, '');
+      setSelectedCompany(hrComp);
     }
   };
 
@@ -861,6 +975,53 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
       {activeTab === 'my_apps' ? (
         <CandidateDashboard candidate={currentUser} API_URL={API_URL} onBrowseJobs={() => setActiveTab('browse')} />
+      ) : (isEnquiryMode && String(targetCategory || '').toLowerCase().trim() === 'videos') ? (
+        <div className="section-container animate-fade" style={{ paddingBottom: '3rem' }}>
+          <div className="section-header" style={{ marginBottom: '1.5rem' }}>
+            <div>
+              <h2 className="section-title">FIC Informational Videos</h2>
+              <p className="section-subtitle">Watch the videos below to learn more about our programs and career opportunities.</p>
+            </div>
+          </div>
+
+          {videosLoading ? (
+            <div className="portal-loading-card">
+              <div className="spinner"></div>
+              <span>Loading videos...</span>
+            </div>
+          ) : enquiryVideos.length === 0 ? (
+            <div className="empty-state-card">
+              <h4>No Videos Available</h4>
+              <p>Please check back shortly or contact your HR representative.</p>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
+              {enquiryVideos.map((v) => {
+                const ytMatch = String(v.videoUrl || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+                return (
+                  <div key={v.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)', display: 'flex', flexDirection: 'column' }}>
+                    {ytMatch ? (
+                      <iframe
+                        src={`https://www.youtube.com/embed/${ytMatch[1]}`}
+                        title={v.title}
+                        style={{ width: '100%', height: '220px', border: 'none' }}
+                        allowFullScreen
+                      />
+                    ) : (
+                      <video src={v.videoUrl} controls style={{ width: '100%', height: '220px', background: '#000' }} />
+                    )}
+                    <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+                      <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#0f172a' }}>{v.title}</h3>
+                      {v.description && (
+                        <p style={{ margin: 0, fontSize: '0.88rem', color: '#475569', lineHeight: 1.5 }}>{v.description}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : viewingJob ? (
         <div className="section-container animate-fade" style={{ paddingBottom: '3rem' }}>
           <JobDetailModal
@@ -873,6 +1034,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
             onSelectItProcess={(proc) => handleViewJobDetails(convertItProcToJob(proc, viewingJob.itProcessList && viewingJob.itProcessList.length > 0 ? viewingJob.itProcessList : []))}
             isDirectJobLink={Boolean(targetJobId)}
             onExploreAll={onClearTargetJob}
+            isEnquiryMode={isEnquiryMode}
           />
         </div>
       ) : targetJobId ? (
@@ -1039,7 +1201,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                         gap: '6px'
                       }}
                     >
-                      {applied ? 'Already Applied' : 'Apply Now'}
+                      {applied ? (isEnquiryMode ? 'Already Enquired' : 'Already Applied') : (isEnquiryMode ? 'Enquiry Now' : 'Apply Now')}
                     </button>
                   </div>
                 </div>
@@ -1051,7 +1213,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
         /* DEDICATED FULL PAGE 1: FIC TRAINING BANK SELECTION */
         <div className="section-container animate-fade" style={{ paddingBottom: '3rem' }}>
           <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)', maxWidth: '640px', margin: '0 auto' }}>
-            
+
             {/* HEADER MATCHING USER REFERENCE */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1138,15 +1300,15 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                           flexShrink: 0,
                           overflow: 'hidden'
                         }}>
-                          <img 
-                            src={getLogoUrl(comp.name, comp.logo)} 
-                            alt={comp.name} 
-                            style={{ 
-                              width: '100%', 
-                              height: '100%', 
+                          <img
+                            src={getLogoUrl(comp.name, comp.logo)}
+                            alt={comp.name}
+                            style={{
+                              width: '100%',
+                              height: '100%',
                               objectFit: 'contain',
                               transform: (comp.name || '').toLowerCase().includes('suryoday') ? 'scale(1.22)' : 'scale(1.05)'
-                            }} 
+                            }}
                           />
                         </div>
                       ) : (
@@ -1194,7 +1356,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
         /* DEDICATED FULL PAGE 2: FIC TRAINING ROADMAP DETAILS FOR SELECTED BANK */
         <div className="section-container animate-fade" style={{ paddingBottom: '3rem' }}>
           <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)', maxWidth: '640px', margin: '0 auto' }}>
-            
+
             {/* TOP BLUE BUTTON MATCHING REFERENCE */}
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1.25rem' }}>
               <button
@@ -1242,7 +1404,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
             {/* DETAILS BODY */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              
+
               {/* SUMMARY CARDS: COST & PERIOD (PER ROLE) */}
               {(() => {
                 const cn = selectedFicBank.name.toLowerCase();
@@ -1260,14 +1422,16 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                           )}
                           <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#334155', margin: 0 }}>Role: {job.title}</h4>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
-                            <div style={{ background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '10px', padding: '0.85rem 1rem' }}>
-                              <span style={{ fontSize: '0.7rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
-                                💰 FIC TRAINING COST
-                              </span>
-                              <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}>
-                                {job.interviewCrackFee || job.trainingFee || selectedFicBank.trainingFee || '2,20,000'}
-                              </span>
-                            </div>
+                            {!isEnquiryMode && (
+                              <div style={{ background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                                <span style={{ fontSize: '0.7rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
+                                  💰 FIC TRAINING COST
+                                </span>
+                                <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}>
+                                  {job.interviewCrackFee || job.trainingFee || selectedFicBank.trainingFee || '2,20,000'}
+                                </span>
+                              </div>
+                            )}
                             <div style={{ background: '#ecfdf5', border: '1.5px solid #a7f3d0', borderRadius: '10px', padding: '0.85rem 1rem' }}>
                               <span style={{ fontSize: '0.7rem', color: '#047857', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
                                 ⏱️ FIC TRAINING PERIOD
@@ -1286,14 +1450,16 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                 // Fallback if no specific jobs found
                 return (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-                    <div style={{ background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '1.1rem 1.25rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
-                        💰 FIC TRAINING COST
-                      </span>
-                      <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}>
-                        {selectedFicBank.trainingFee || selectedFicBank.interviewCrackFee || '2,20,000'}
-                      </span>
-                    </div>
+                    {!isEnquiryMode && (
+                      <div style={{ background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '1.1rem 1.25rem' }}>
+                        <span style={{ fontSize: '0.75rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
+                          💰 FIC TRAINING COST
+                        </span>
+                        <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}>
+                          {selectedFicBank.trainingFee || selectedFicBank.interviewCrackFee || '2,20,000'}
+                        </span>
+                      </div>
+                    )}
 
                     <div style={{ background: '#ecfdf5', border: '1.5px solid #a7f3d0', borderRadius: '12px', padding: '1.1rem 1.25rem' }}>
                       <span style={{ fontSize: '0.75rem', color: '#047857', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
@@ -1312,7 +1478,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                 <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   🗺️ 4-STEP PAYMENT ROADMAP
                 </span>
-                
+
                 <div style={{ background: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                   <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
                     <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#2563eb', display: 'block' }}>
@@ -1397,19 +1563,21 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
         /* DEDICATED VIEW: IT TRAINING PROGRAM OPENINGS (EXACT SAME AS BANK OPENINGS PAGE IN IMAGE 3) */
         <div className="section-container animate-fade">
           <div style={{ marginBottom: '1.25rem' }}>
-            <button
-              className="btn-secondary"
-              onClick={() => {
-                if (window.history.state && window.history.state.page === 'it_training') {
-                  window.history.back();
-                } else {
-                  setFicView(null);
-                }
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer' }}
-            >
-              <ArrowLeft size={16} /> Back to Categories
-            </button>
+            {!(isEnquiryMode && targetCategory) && (
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  if (window.history.state && window.history.state.page === 'it_training') {
+                    window.history.back();
+                  } else {
+                    setFicView(null);
+                  }
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer' }}
+              >
+                <ArrowLeft size={16} /> Back to Categories
+              </button>
+            )}
           </div>
 
           {/* RUNNING IT ADVERTISEMENT MARQUEE BANNER INSIDE IT OPENINGS */}
@@ -1419,13 +1587,30 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
             <div>
               <h2 className="section-title">
                 {selectedItCategory === 'Placement' ? 'Openings at FIC IT Training & Placement' :
-                 selectedItCategory === 'Fast Track' ? 'Openings at FIC Fast Track IT Training' :
-                 selectedItCategory === 'Course' ? 'FIC IT Training Courses' : 'FIC Free IT Internship'}
+                  selectedItCategory === 'Fast Track' ? 'Openings at FIC Fast Track IT Training' :
+                    selectedItCategory === 'Course' ? 'FIC IT Training Courses' : 'FIC Free IT Internship'}
               </h2>
               <p className="section-subtitle">
-                Showing {getGroupedItRoles().length} career training role{getGroupedItRoles().length > 1 ? 's' : ''} 
+                Showing {getGroupedItRoles().length} career training role{getGroupedItRoles().length > 1 ? 's' : ''}
                 {selectedItCategory === 'Placement' ? ' with 100% placement guarantee' : selectedItCategory === 'Fast Track' ? ' with 3-month fast track placement guarantee' : ''}
               </p>
+              {isEnquiryMode && selectedItCategory === 'Course' && (
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginTop: '8px',
+                  padding: '8px 14px',
+                  borderRadius: '10px',
+                  background: '#ecfdf5',
+                  border: '1.5px solid #86efac',
+                  color: '#166534',
+                  fontWeight: 800,
+                  fontSize: '0.92rem'
+                }}>
+                  🎁 1 Week Basic Training Free
+                </div>
+              )}
             </div>
           </div>
 
@@ -1495,8 +1680,8 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                       )}
                     </div>
 
-                    {/* PROCESS SELECTOR BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3) */}
-                    {group.processes && group.processes.length > 1 && (
+                    {/* PROCESS SELECTOR BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3) - hidden in Enquiry Mode */}
+                    {!isEnquiryMode && group.processes && group.processes.length > 1 && (
                       <div style={{ display: 'flex', gap: '8px', margin: '12px 0 6px 0', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
                         {group.processes.map(proc => {
                           const pNum = (String(proc.processName || '').match(/\d+/) || [''])[0];
@@ -1531,7 +1716,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                     )}
 
                     <p className="job-snippet">
-                      ROLE: {group.role} | Location: {primaryProc.location || 'PAN INDIA'} | Stipend: ₹{primaryProc.stipend || '12,000'} | Program Fees: {feeText} | {primaryProc.originalsRequired || 'Originals Need to Submit'}.
+                      ROLE: {group.role} | Location: {primaryProc.location || 'PAN INDIA'} | Stipend: ₹{primaryProc.stipend || '12,000'}{(!isEnquiryMode || selectedItCategory === 'Course') ? ` | ${selectedItCategory === 'Course' ? 'Course Fees' : 'Program Fees'}: ${feeText}` : ''} | {primaryProc.originalsRequired || 'Originals Need to Submit'}.
                     </p>
                   </div>
 
@@ -1564,7 +1749,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                           handleApplyClick(jobObj);
                         }}
                       >
-                        Apply Now
+                        {isEnquiryMode ? 'Enquiry Now' : 'Apply Now'}
                       </button>
                     )}
                   </div>
@@ -1665,7 +1850,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                               </button>
                             ) : (
                               <button className="btn-primary-gradient" onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}>
-                                Apply Now
+                                {isEnquiryMode ? 'Enquiry Now' : 'Apply Now'}
                               </button>
                             )}
                           </div>
@@ -1718,8 +1903,8 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                             { name: 'Axis Bank', tag: '💼 Active Drive', color: '#f472b6' },
                             { name: 'Suryoday Small Finance Bank', tag: '🌟 1 Opening', color: '#fdba74' }
                           ].map((bank, i) => (
-                            <div 
-                              key={i} 
+                            <div
+                              key={i}
                               onClick={() => {
                                 const foundComp = filteredCompanies.find(c => c.name.toLowerCase().includes(bank.name.toLowerCase().split(' ')[0]));
                                 if (foundComp) handleCompanyClick({ ...foundComp, isFicFlow: true });
@@ -1756,28 +1941,30 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
               <div className="section-header">
                 <div>
                   <div style={{ marginBottom: '1.25rem' }}>
-                <button
-                  className="btn-secondary"
-                  onClick={goToCategoriesPage}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 18px',
-                    borderRadius: '24px',
-                    fontWeight: 700,
-                    fontSize: '0.9rem',
-                    background: '#f8fafc',
-                    border: '1.5px solid #cbd5e1',
-                    color: '#1e293b',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
-                  }}
-                >
-                  <ArrowLeft size={16} /> ← Back to Categories
-                </button>
-              </div>
-              <h2 className="section-title">{selectedCategory.name} Companies</h2>
+                    {!(isEnquiryMode && targetCategory) && (
+                      <button
+                        className="btn-secondary"
+                        onClick={goToCategoriesPage}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '8px 18px',
+                          borderRadius: '24px',
+                          fontWeight: 700,
+                          fontSize: '0.9rem',
+                          background: '#f8fafc',
+                          border: '1.5px solid #cbd5e1',
+                          color: '#1e293b',
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                        }}
+                      >
+                        <ArrowLeft size={16} /> ← Back to Categories
+                      </button>
+                    )}
+                  </div>
+                  <h2 className="section-title">{selectedCategory.name} Companies</h2>
                   <p className="section-subtitle">Select a bank or hiring company below to view active job roles</p>
                 </div>
               </div>
@@ -1798,7 +1985,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                         key={comp.id}
                         className="company-visual-card-vibrant"
                         onClick={() => handleCompanyClick(comp)}
-                        style={{ 
+                        style={{
                           background: `linear-gradient(135deg, ${getCompanyColor(comp.name)} 0%, ${getCompanyColor(comp.name)}dd 100%)`,
                           border: `1.5px solid rgba(255,255,255,0.18)`,
                           borderRadius: '20px',
@@ -1834,9 +2021,9 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                               flexShrink: 0,
                               overflow: 'hidden'
                             }}>
-                              <img 
-                                src={getLogoUrl(comp.name, comp.logo)} 
-                                alt={comp.name} 
+                              <img
+                                src={getLogoUrl(comp.name, comp.logo)}
+                                alt={comp.name}
                                 style={{
                                   width: '100%',
                                   height: '100%',
@@ -1874,7 +2061,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                 )}
               </div>
 
-                          </div>
+            </div>
           )}
 
           {/* PAGE 3: JOB OPENINGS VIEW (e.g. Axis Bank Jobs) */}
@@ -1883,60 +2070,71 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
               <div className="section-header">
                 <div>
+                  {!(isEnquiryMode && ['fic_hr', 'fic_hr_hiring'].includes(String(targetCategory || '').toLowerCase().trim())) && (
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
-                <button
-                  className="btn-secondary"
-                  onClick={goToCompaniesPage}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 16px',
-                    borderRadius: '24px',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    background: '#f8fafc',
-                    border: '1.5px solid #cbd5e1',
-                    color: '#1e293b',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <ArrowLeft size={15} /> Back to {selectedCategory ? selectedCategory.name : 'Companies'}
-                </button>
-                <button
-                  className="btn-secondary"
-                  onClick={goToCategoriesPage}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 16px',
-                    borderRadius: '24px',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    background: '#f8fafc',
-                    border: '1.5px solid #cbd5e1',
-                    color: '#64748b',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Categories Home
-                </button>
-              </div>
-              <h2 className="section-title">Openings at {selectedCompany.name}</h2>
+                    <button
+                      className="btn-secondary"
+                      onClick={goToCompaniesPage}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '8px 16px',
+                        borderRadius: '24px',
+                        fontWeight: 700,
+                        fontSize: '0.85rem',
+                        background: '#f8fafc',
+                        border: '1.5px solid #cbd5e1',
+                        color: '#1e293b',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <ArrowLeft size={15} /> Back to {selectedCategory ? selectedCategory.name : 'Companies'}
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      onClick={goToCategoriesPage}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 16px',
+                        borderRadius: '24px',
+                        fontWeight: 700,
+                        fontSize: '0.85rem',
+                        background: '#f8fafc',
+                        border: '1.5px solid #cbd5e1',
+                        color: '#64748b',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Categories Home
+                    </button>
+                  </div>
+                  )}
+                  <h2 className="section-title">Openings at {selectedCompany.name}</h2>
                   <p className="section-subtitle">Showing {filteredJobs.length} available openings</p>
                 </div>
               </div>
 
               {filteredJobs.length === 0 ? (
+                isInitialLoading ? (
+                  <div className="portal-loading-card">
+                    <div className="spinner"></div>
+                    <span>Loading openings...</span>
+                  </div>
+                ) : (
                 <div className="empty-state-card">
                   <Briefcase size={44} color="#94a3b8" />
                   <h4>No Active Jobs Found</h4>
                   <p>There are no open job roles listed for {selectedCompany.name} right now.</p>
-                  <button className="btn-secondary" onClick={goToCompaniesPage} style={{ marginTop: '1rem' }}>
-                    Choose Another Company
-                  </button>
+                  {!(isEnquiryMode && targetCategory) && (
+                    <button className="btn-secondary" onClick={goToCompaniesPage} style={{ marginTop: '1rem' }}>
+                      Choose Another Company
+                    </button>
+                  )}
                 </div>
+                )
               ) : (
                 <div className="job-grid">
                   {filteredJobs.map(job => {
@@ -1945,7 +2143,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                     const compColor = getCompanyColor(compName);
 
                     return (
-                      <div key={job.id} className="job-card-vibrant" style={{ 
+                      <div key={job.id} className="job-card-vibrant" style={{
                         cursor: 'pointer',
                         background: `linear-gradient(135deg, ${compColor} 0%, ${compColor}dd 100%)`,
                         border: `1.5px solid rgba(255,255,255,0.18)`,
@@ -1954,14 +2152,14 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                         position: 'relative',
                         overflow: 'hidden'
                       }} onClick={() => handleViewJobDetails(job)}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.transform = 'translateY(-4px) scale(1.015)';
-                        e.currentTarget.style.boxShadow = `0 14px 25px ${compColor}80, 0 4px 10px ${compColor}66, inset 0 1px 0 rgba(255,255,255,0.22)`;
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.transform = 'translateY(0) scale(1)';
-                        e.currentTarget.style.boxShadow = `0 8px 32px ${compColor}66, 0 2px 8px ${compColor}4d, inset 0 1px 0 rgba(255,255,255,0.18)`;
-                      }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.transform = 'translateY(-4px) scale(1.015)';
+                          e.currentTarget.style.boxShadow = `0 14px 25px ${compColor}80, 0 4px 10px ${compColor}66, inset 0 1px 0 rgba(255,255,255,0.22)`;
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.transform = 'translateY(0) scale(1)';
+                          e.currentTarget.style.boxShadow = `0 8px 32px ${compColor}66, 0 2px 8px ${compColor}4d, inset 0 1px 0 rgba(255,255,255,0.18)`;
+                        }}
                       >
                         <div style={{ position: 'absolute', top: '-30px', right: '-30px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
                         <div style={{ position: 'relative', zIndex: 1 }}>
@@ -2012,11 +2210,11 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                             <span className="tag-pill tag-salary-vibrant" style={{ background: 'rgba(167, 243, 208, 0.2)', color: '#a7f3d0', border: '1px solid rgba(167, 243, 208, 0.3)' }}>
                               {job.salary}
                             </span>
-                             {job.trainingPeriod && (
-                               <span className="tag-pill tag-training" title={job.trainingPeriod} style={{ background: 'rgba(253, 230, 138, 0.2)', color: '#fde047', border: '1px solid rgba(253, 230, 138, 0.3)' }}>
-                                 {formatTrainingSummaryTag(job.trainingPeriod)}
-                               </span>
-                             )}
+                            {job.trainingPeriod && (
+                              <span className="tag-pill tag-training" title={job.trainingPeriod} style={{ background: 'rgba(253, 230, 138, 0.2)', color: '#fde047', border: '1px solid rgba(253, 230, 138, 0.3)' }}>
+                                {formatTrainingSummaryTag(job.trainingPeriod)}
+                              </span>
+                            )}
                           </div>
 
                           {job.description && (
@@ -2058,7 +2256,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                             </button>
                           ) : (
                             <button className="btn-primary-gradient" style={{ background: '#ffffff', color: compColor, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }} onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}>
-                              Apply Now
+                              {isEnquiryMode ? 'Enquiry Now' : 'Apply Now'}
                             </button>
                           )}
                         </div>
@@ -2083,6 +2281,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
           fetchUserApplications();
         }}
         API_URL={API_URL}
+        isEnquiryMode={isEnquiryMode}
       />
     </div>
   );

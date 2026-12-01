@@ -34,13 +34,13 @@ export function isApplicationClosed(app) {
 export function computeBranchLeaderboardStats(hrs = [], applications = [], branchManagers = [], closedApplications = null) {
   const validApps = (applications || []).filter(a => {
     const s = String(a.status || '').toLowerCase().trim();
-    return s !== 'payment pending' && s !== 'unpaid';
+    return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !a.isEnquiry;
   });
 
   const validClosedApps = closedApplications
     ? (closedApplications || []).filter(a => {
         const s = String(a.status || '').toLowerCase().trim();
-        return s !== 'payment pending' && s !== 'unpaid';
+        return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !a.isEnquiry;
       })
     : validApps;
 

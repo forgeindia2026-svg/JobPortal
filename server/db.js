@@ -26,12 +26,22 @@ const userSchema = new mongoose.Schema({
   branch: String, // Branch name / location
   branchManagerId: String, // for TL: which Branch Manager added them
   teamLeaderId: String, // for HR: which Team Leader they are assigned to
+  tlAssignedAt: String, // when the current TL was assigned
+  tlHistory: [mongoose.Schema.Types.Mixed], // past weekly TL history [{ teamLeaderId, teamLeaderName, branch, fromDate, toDate, weekRange }]
+  tlStreakWeeks: { type: Number, default: 1 },
+  tlStreakUpdatedAt: String,
   approvalStatus: { type: String, default: 'approved' }, // 'pending' | 'approved' | 'rejected'
   approvedBy: String,
   approvedAt: String,
   bankAccountNumber: String,
   bankIfscCode: String,
+  upiId: String,
+  walletBalance: { type: Number, default: 0 },
+  totalEarned: { type: Number, default: 0 },
+  totalWithdrawn: { type: Number, default: 0 },
   canAccessManipalPayout: { type: Boolean, default: false },
+  canAccessQrCode: { type: Boolean, default: false },
+  canAccessEnquiryLink: { type: Boolean, default: false },
   allowedBanks: [String],
   allowedJobs: [String],
   createdAt: { type: String, default: () => new Date().toISOString() }
@@ -537,7 +547,7 @@ const adCampaignSchema = new mongoose.Schema({
   },
   createdBy: { type: String },
   createdByName: { type: String },
-  createdByRole: { type: String, enum: ['admin', 'branch_manager'] },
+  createdByRole: { type: String, enum: ['admin', 'branch_manager', 'hr', 'wfh_hr'] },
   notes: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() },
   updatedAt: { type: String, default: () => new Date().toISOString() }
@@ -575,6 +585,38 @@ adSuggestionSchema.index({ targetBranch: 1 });
 adSuggestionSchema.index({ status: 1 });
 
 const AdSuggestionModel = mongoose.model('AdSuggestion', adSuggestionSchema);
+
+// TL Daily Report Schema (WhatsApp-style daily team report submitted by TLs for Admin)
+const tlDailyReportSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  date: { type: String, required: true }, // 'YYYY-MM-DD'
+  branch: { type: String, required: true }, // 'Krishnagiri' | 'Bengaluru'
+  teamLeaderId: { type: String, required: true },
+  teamLeaderName: { type: String, required: true },
+  totalApplied: { type: Number, default: 0 },
+  totalClosers: { type: Number, default: 0 },
+  members: [
+    {
+      hrId: String,
+      name: String,
+      appliedCount: { type: Number, default: 0 },
+      status: { type: String, default: 'Present' } // 'Present' | 'Absent'
+    }
+  ],
+  interviewScheduleLabel: { type: String, default: 'Interview Scheduled Tomorrow' },
+  interviewSchedules: [
+    {
+      name: String,
+      count: { type: Number, default: 0 }
+    }
+  ],
+  notes: { type: String, default: '' },
+  submittedAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+tlDailyReportSchema.index({ date: -1, branch: 1 });
+tlDailyReportSchema.index({ teamLeaderId: 1, date: -1 });
+const TlDailyReportModel = mongoose.model('TlDailyReport', tlDailyReportSchema);
 
 // Bank Proof Schema (Candidates transferring fee directly to FIC Bank Account)
 const bankProofSchema = new mongoose.Schema({
@@ -616,6 +658,16 @@ bankProofSchema.index({ amount: 1 });
 bankProofSchema.index({ utrNumber: 1 });
 
 const BankProofModel = mongoose.model('BankProof', bankProofSchema);
+
+const videoSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  title: String,
+  description: String,
+  videoUrl: String,
+  isActive: { type: Boolean, default: true },
+  createdAt: { type: String, default: () => new Date().toISOString() }
+});
+const VideoModel = mongoose.model('Video', videoSchema);
 
 const initialData = {
   users: [
@@ -1293,6 +1345,8 @@ module.exports = {
   OfferProgramModel,
   AdCampaignModel,
   AdSuggestionModel,
-  BankProofModel
+  TlDailyReportModel,
+  BankProofModel,
+  VideoModel
 };
 

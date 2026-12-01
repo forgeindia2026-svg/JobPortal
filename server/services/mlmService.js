@@ -78,17 +78,14 @@ async function creditUserWallet({
 }) {
   if (!userId || amount <= 0) return null;
 
-  const user = await UserModel.findOne({ $or: [{ id: userId }, { _id: userId.length === 24 ? userId : null }] });
+  const user = await UserModel.findOneAndUpdate(
+    { $or: [{ id: userId }, { _id: userId.length === 24 ? userId : null }] },
+    { $inc: { walletBalance: amount, totalEarned: amount } },
+    { new: true }
+  ).lean();
   if (!user) return null;
 
-  const currentBal = Number(user.walletBalance) || 0;
-  const currentEarned = Number(user.totalEarned) || 0;
-  const newBal = currentBal + amount;
-  const newEarned = currentEarned + amount;
-
-  user.walletBalance = newBal;
-  user.totalEarned = newEarned;
-  await user.save();
+  const newBal = Number(user.walletBalance) || 0;
 
   const txId = 'tx_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const tx = await WalletTransactionModel.create({

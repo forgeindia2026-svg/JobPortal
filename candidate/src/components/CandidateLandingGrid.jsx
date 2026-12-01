@@ -158,6 +158,37 @@ export default function CandidateLandingGrid({ onSelectCard, jobsCount, companie
           </div>
         </div>
       </div>
+
+      {/* 6th (Last): FIC HR Hiring (Work From Office & Work From Home) */}
+      <div
+        className="kpi-landing-card"
+        onClick={() => onSelectCard('fic_hr_hiring')}
+        style={{
+          background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #2563eb 100%)',
+          boxShadow: '0 8px 24px rgba(30, 58, 138, 0.38), 0 2px 6px rgba(15, 23, 42, 0.25)',
+        }}
+      >
+        <div style={{ position: 'absolute', top: '-25px', right: '-25px', width: '100px', height: '100px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.2) 0%, transparent 70%)', pointerEvents: 'none' }} />
+        <div className="kpi-card-header-flex">
+          <div className="kpi-card-icon-wrap">
+            <img src="/logo.png" alt="FIC Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          </div>
+          <div>
+            <h3 className="kpi-card-title-text">
+              FIC HR Hiring
+            </h3>
+          </div>
+        </div>
+
+        <div className="kpi-card-footer-bar">
+          <span className="kpi-card-action-text">
+            💼 Office &amp; Work From Home
+          </span>
+          <div className="kpi-card-arrow-circle">
+            <ChevronRight size={16} color="#ffffff" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

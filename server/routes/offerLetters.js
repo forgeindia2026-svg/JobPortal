@@ -94,7 +94,7 @@ router.get('/', async (req, res) => {
         const matchUser = userId && (String(a.agentId) === String(userId) || String(a.partnerId) === String(userId) || candUserId === String(userId));
         return matchCode || matchUser;
       });
-    } else if (role === 'hr') {
+    } else if (role === 'hr' || role === 'wfh_hr') {
       const code = String(referralCode || '').toLowerCase();
       filtered = populated.filter(a => 
         (code && String(a.referredBy || '').toLowerCase() === code) ||
@@ -105,7 +105,7 @@ router.get('/', async (req, res) => {
       const tlId = teamLeaderId || userId;
       // Get all HR IDs under this TL
       const teamHrCodes = allUsers
-        .filter(u => u.role === 'hr' && String(u.teamLeaderId) === String(tlId))
+        .filter(u => ['hr', 'wfh_hr'].includes(u.role) && String(u.teamLeaderId) === String(tlId))
         .map(u => String(u.referralCode || '').toLowerCase());
       
       filtered = populated.filter(a => 
@@ -121,7 +121,7 @@ router.get('/', async (req, res) => {
         .filter(u => u.role === 'team_leader' && (String(u.branchManagerId) === String(bmId) || (isBlr && /(bengaluru|bangalore)/i.test(u.branch || ''))))
         .map(u => String(u.id));
       const branchHrCodes = allUsers
-        .filter(u => u.role === 'hr' && (
+        .filter(u => ['hr', 'wfh_hr'].includes(u.role) && (
           String(u.branchManagerId) === String(bmId) ||
           branchTlIds.includes(String(u.teamLeaderId)) ||
           (isBlr ? /(bengaluru|bangalore)/i.test(u.branch || '') : (branch && String(u.branch || '').toLowerCase() === bmBranch))

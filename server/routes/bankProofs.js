@@ -71,7 +71,15 @@ router.post('/submit', async (req, res) => {
     let finalBmId = req.body.branchManagerId || '';
     let finalBmName = req.body.branchManagerName || '';
 
-    const hrUser = await UserModel.findOne({ id: hrId }).lean();
+    const hrOrConditions = [];
+    if (hrId) {
+      hrOrConditions.push({ id: hrId });
+      if (mongoose.Types.ObjectId.isValid(hrId)) hrOrConditions.push({ _id: hrId });
+    }
+    if (hrCode) {
+      hrOrConditions.push({ referralCode: new RegExp(`^${hrCode.trim()}$`, 'i') });
+    }
+    const hrUser = hrOrConditions.length > 0 ? await UserModel.findOne({ $or: hrOrConditions }).lean() : null;
     if (hrUser) {
       finalHrName = finalHrName || hrUser.name;
       finalHrCode = finalHrCode || hrUser.referralCode || hrUser.employeeId || hrUser.id;
@@ -196,10 +204,35 @@ router.get('/admin/all', async (req, res) => {
       filter.$or = orConditions;
     }
 
-    const [proofs, allProofs] = await Promise.all([
+    const [rawProofs, rawAllProofs, hrUsers] = await Promise.all([
       BankProofModel.find(filter).sort({ createdAt: -1 }).lean(),
-      BankProofModel.find({}).lean()
+      BankProofModel.find({}).lean(),
+      UserModel.find({ role: { $in: ['hr', 'wfh_hr', 'team_leader', 'agent'] } }, { id: 1, referralCode: 1, branch: 1, teamLeaderId: 1 }).lean()
     ]);
+
+    const userById = {};
+    const userByCode = {};
+    (hrUsers || []).forEach(u => {
+      if (u.id) userById[u.id] = u;
+      if (u.referralCode) userByCode[String(u.referralCode).toLowerCase()] = u;
+    });
+
+    const enrichBranch = (p) => {
+      if (p.branch) return p;
+      const hr = (p.hrId && userById[p.hrId]) || (p.hrCode && userByCode[String(p.hrCode).toLowerCase()]);
+      let rawB = hr?.branch || '';
+      if (!rawB && hr?.teamLeaderId && userById[hr.teamLeaderId]) {
+        rawB = userById[hr.teamLeaderId].branch || '';
+      }
+      if (!rawB) return p;
+      return {
+        ...p,
+        branch: /(bengaluru|bangalore)/i.test(rawB) ? 'Bengaluru' : 'Krishnagiri'
+      };
+    };
+
+    const proofs = (rawProofs || []).map(enrichBranch);
+    const allProofs = (rawAllProofs || []).map(enrichBranch);
 
     // Calculate Today's Date in IST (Asia/Kolkata)
     const now = new Date();

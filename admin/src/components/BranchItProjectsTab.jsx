@@ -41,6 +41,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
     memberRole: 'Frontend Developer',
     projectName: '',
     description: '',
+    projectLink: '',
     deadline: '',
     status: 'In Progress',
     emailProofImage: '',
@@ -236,6 +237,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
       memberRole: proj.memberRole || 'Developer',
       projectName: proj.projectName || '',
       description: proj.description || '',
+      projectLink: proj.projectLink || '',
       deadline: proj.deadline || '',
       status: proj.status || 'In Progress',
       emailProofImage: '',
@@ -1144,6 +1146,30 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                                   {ep.deadline && ` • Deadline: ${ep.deadline}`}
                                   {ep.description && ` • ${ep.description}`}
                                 </div>
+                                {ep.projectLink && (
+                                  <div style={{ marginTop: '6px' }}>
+                                    <a
+                                      href={/^https?:\/\//i.test(ep.projectLink) ? ep.projectLink : `https://${ep.projectLink}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        border: '1px solid #bfdbfe',
+                                        padding: '3px 10px',
+                                        borderRadius: '6px',
+                                        fontSize: '0.76rem',
+                                        fontWeight: 700,
+                                        textDecoration: 'none'
+                                      }}
+                                    >
+                                      <ExternalLink size={12} /> {ep.projectLink}
+                                    </a>
+                                  </div>
+                                )}
                               </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1649,6 +1675,20 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                   value={form.description}
                   onChange={e => setForm({ ...form, description: e.target.value })}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', resize: 'vertical' }}
+                />
+              </div>
+
+              {/* Project Link */}
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                  🔗 Project Link (Live Website / GitHub / Demo URL)
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://example.com or https://github.com/..."
+                  value={form.projectLink || ''}
+                  onChange={e => setForm({ ...form, projectLink: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none' }}
                 />
               </div>
 

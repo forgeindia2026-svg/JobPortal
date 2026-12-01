@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Send, CheckCircle } from 'lucide-react';
 
-export default function ApplicationModal({ job, candidate, isOpen, onClose, onSubmitSuccess, API_URL }) {
+export default function ApplicationModal({ job, candidate, isOpen, onClose, onSubmitSuccess, API_URL, isEnquiryMode = false }) {
   const [activeJob, setActiveJob] = useState(job);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -99,8 +99,20 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
   const today = new Date();
   const maxDate = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate()).toISOString().split('T')[0];
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isEnquiryMode) {
+      setSubmitting(true);
+      setError('');
+      try {
+        await submitApplicationToDb('ENQUIRY_' + Date.now(), 'Enquiry', false);
+      } catch (err) {
+        setError(err.message || 'Failed to submit enquiry.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     if (!showPayment) {
       setShowPayment(true);
       return;
@@ -204,9 +216,11 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
         jobId: effectiveJob ? effectiveJob.id : job.id,
         resumeUrl,
         coverNotes,
-        status,
+        status: isEnquiryMode ? 'Enquiry' : status,
+        isEnquiry: Boolean(isEnquiryMode),
+        enquiryCategory: effectiveJob?.itCategory || effectiveJob?.categoryName || '',
         paymentId: paymentId || 'FREE_TEST_' + Date.now(),
-        paymentAmount: feeAmount,
+        paymentAmount: isEnquiryMode ? 0 : feeAmount,
         processName: effectiveJob?.processName || null,
         candidateDetails: {
           userId: candidate ? candidate.id : null,
@@ -448,8 +462,8 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
                 <button type="button" className="btn-secondary" onClick={onClose}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary">
-                  <Send size={16} /> Continue to Payment
+                <button type="submit" className="btn-primary" disabled={submitting}>
+                  <Send size={16} /> {isEnquiryMode ? (submitting ? 'Submitting...' : 'Submit Enquiry') : 'Continue to Payment'}
                 </button>
               </div>
             </form>

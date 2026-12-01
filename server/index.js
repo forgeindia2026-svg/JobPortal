@@ -71,6 +71,8 @@ app.use('/api/follow-ups', require('./routes/followUps'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/ads', require('./routes/ads'));
 app.use('/api/bank-proofs', require('./routes/bankProofs'));
+app.use('/api/videos', require('./routes/videos'));
+app.use('/api/tl-reports', require('./routes/tlReports'));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
