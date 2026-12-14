@@ -42,16 +42,15 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
     }
   };
 
-  const handleUpdateStreak = async (tlId, action, currentWeeks) => {
+  const handleToggleTopPerformer = async (tlId, nextTop) => {
     if (!API_URL || !tlId) return;
-    const optimistic = action === 'decrement' ? Math.max(1, (currentWeeks || 1) - 1) : (currentWeeks || 1) + 1;
     setBusyTlId(tlId);
-    setLocalOverrides((prev) => ({ ...prev, [tlId]: { ...(prev[tlId] || {}), streakWeeks: optimistic } }));
+    setLocalOverrides((prev) => ({ ...prev, [tlId]: { ...(prev[tlId] || {}), showTopPerformerBadge: nextTop } }));
     try {
-      const res = await fetch(`${API_URL}/api/users/team-leaders/${tlId}/streak`, {
+      const res = await fetch(`${API_URL}/api/users/team-leaders/${tlId}/badge`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
+        body: JSON.stringify({ showTopPerformerBadge: nextTop })
       });
       if (res.ok && typeof onRefresh === 'function') {
         onRefresh();
@@ -96,7 +95,7 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
       const realTlId = matchedTlDoc?.id || (String(tlKey).startsWith('tl_') ? tlKey : '');
       const override = realTlId ? localOverrides[realTlId] : null;
       const baseShowBadge = matchedTlDoc ? (matchedTlDoc.showTlBadge !== false) : (h.teamLeaderShowBadge !== false);
-      const baseStreak = Number(matchedTlDoc?.tlStreakWeeks || h.teamLeaderStreak) || 1;
+      const baseTopPerformer = matchedTlDoc ? Boolean(matchedTlDoc.showTopPerformerBadge) : Boolean(h.teamLeaderTopPerformer);
       tlMap[tlKey] = {
         id: tlKey,
         realTlId,
@@ -104,8 +103,8 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
         branch: normBranch,
         processType: tlProcessType,
         photo: h.teamLeaderPhoto || matchedTlDoc?.profilePhoto || matchedHrForPhoto?.profilePhoto || '',
-        streakWeeks: override?.streakWeeks !== undefined ? override.streakWeeks : baseStreak,
         showTlBadge: override?.showTlBadge !== undefined ? override.showTlBadge : baseShowBadge,
+        showTopPerformerBadge: override?.showTopPerformerBadge !== undefined ? override.showTopPerformerBadge : baseTopPerformer,
         hrCount: 0,
         totalSourced: 0,
         totalClosed: 0,
@@ -241,22 +240,14 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
                           {tl.name}
                         </span>
                         {tl.showTlBadge !== false && (
-                          <>
-                            <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
-                              👑 TL
-                            </span>
-                            <span style={{
-                              fontSize: '0.68rem',
-                              background: (tl.streakWeeks || 1) >= 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : 'rgba(255,255,255,0.2)',
-                              color: '#ffffff',
-                              padding: '2px 8px',
-                              borderRadius: '10px',
-                              fontWeight: 900,
-                              border: (tl.streakWeeks || 1) >= 2 ? '1px solid #fed7aa' : '1px solid rgba(255,255,255,0.35)'
-                            }}>
-                              {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
-                            </span>
-                          </>
+                          <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
+                            👑 TL
+                          </span>
+                        )}
+                        {tl.showTopPerformerBadge && (
+                          <span style={{ fontSize: '0.68rem', background: 'linear-gradient(135deg, #fde047, #f59e0b)', color: '#451a03', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 4px rgba(0,0,0,0.25)', border: '1px solid #fef08a' }}>
+                            🌟 Top Performer
+                          </span>
                         )}
                         {tl.isMyTl && (
                           <span style={{ fontSize: '0.68rem', background: '#10b981', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 900 }}>
@@ -284,51 +275,24 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
                           >
                             {tl.showTlBadge !== false ? '👑 TL Badge: ON' : 'TL Badge: OFF'}
                           </button>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'rgba(15, 23, 42, 0.4)', borderRadius: '8px', padding: '2px 4px', border: '1px solid rgba(255,255,255,0.22)' }}>
-                            <button
-                              type="button"
-                              disabled={busyTlId === tl.realTlId || (tl.streakWeeks || 1) <= 1}
-                              onClick={() => handleUpdateStreak(tl.realTlId, 'decrement', tl.streakWeeks)}
-                              title="Reduce Continuous TL Weeks (-1)"
-                              style={{
-                                width: '20px',
-                                height: '20px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: (tl.streakWeeks || 1) <= 1 ? 'rgba(255,255,255,0.1)' : '#ef4444',
-                                color: '#ffffff',
-                                fontWeight: 900,
-                                fontSize: '0.78rem',
-                                cursor: (tl.streakWeeks || 1) <= 1 ? 'not-allowed' : 'pointer',
-                                lineHeight: 1
-                              }}
-                            >
-                              −
-                            </button>
-                            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#ffffff', padding: '0 4px' }}>
-                              Wk {tl.streakWeeks || 1}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={busyTlId === tl.realTlId}
-                              onClick={() => handleUpdateStreak(tl.realTlId, 'increment', tl.streakWeeks)}
-                              title="Increase Continuous TL Weeks (+1)"
-                              style={{
-                                width: '20px',
-                                height: '20px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: '#10b981',
-                                color: '#ffffff',
-                                fontWeight: 900,
-                                fontSize: '0.78rem',
-                                cursor: 'pointer',
-                                lineHeight: 1
-                              }}
-                            >
-                              +
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            disabled={busyTlId === tl.realTlId}
+                            onClick={() => handleToggleTopPerformer(tl.realTlId, !tl.showTopPerformerBadge)}
+                            title="Admin Approval: Enable or Hide Top Performer Badge for this Team Leader"
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '8px',
+                              border: tl.showTopPerformerBadge ? '1px solid #fbbf24' : '1px solid rgba(255,255,255,0.35)',
+                              background: tl.showTopPerformerBadge ? 'rgba(245, 158, 11, 0.32)' : 'rgba(15, 23, 42, 0.45)',
+                              color: tl.showTopPerformerBadge ? '#fef3c7' : '#cbd5e1',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {tl.showTopPerformerBadge ? '🌟 Top Performer: ON' : '🌟 Top Performer: OFF'}
+                          </button>
                         </div>
                       )}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>

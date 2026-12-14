@@ -64,6 +64,7 @@ router.get('/hr', async (req, res) => {
       teamLeaderPhoto: tlMap[hr.teamLeaderId]?.profilePhoto || '',
       teamLeaderStreak: Number(tlMap[hr.teamLeaderId]?.tlStreakWeeks) || 1,
       teamLeaderShowBadge: tlMap[hr.teamLeaderId]?.showTlBadge !== false,
+      teamLeaderTopPerformer: Boolean(tlMap[hr.teamLeaderId]?.showTopPerformerBadge),
       tlAssignedAt: hr.tlAssignedAt || hr.updatedAt || hr.createdAt || null,
       tlHistory: Array.isArray(hr.tlHistory) ? hr.tlHistory : []
     }));
@@ -1361,6 +1362,7 @@ router.get('/team-leaders', async (req, res) => {
         processType: tl.processType === 'training' ? 'training' : 'regular',
         tlStreakWeeks: Number(tl.tlStreakWeeks) || 1,
         showTlBadge: tl.showTlBadge !== false,
+        showTopPerformerBadge: Boolean(tl.showTopPerformerBadge),
         branchManagerName: bm ? bm.name : (tl.branch || 'Unassigned'),
         branchManagerEmail: bm ? bm.email : '',
         branch: tl.branch || (bm ? bm.branch : ''),
@@ -1450,25 +1452,42 @@ router.put('/team-leaders/:id/streak', async (req, res) => {
   }
 });
 
-// PUT Admin toggle whether Team Leader displays the TL badge
+// PUT Admin toggle whether Team Leader displays the TL badge and/or Top Performer badge (Admin Approval)
 router.put('/team-leaders/:id/badge', async (req, res) => {
   try {
     const { id } = req.params;
-    const { showTlBadge } = req.body || {};
+    const { showTlBadge, showTopPerformerBadge } = req.body || {};
     const tl = await UserModel.findOne({ id, role: 'team_leader' }).lean();
     if (!tl) {
       return res.status(404).json({ error: 'Team Leader not found.' });
     }
-    const nextShow = showTlBadge !== undefined ? Boolean(showTlBadge) : !(tl.showTlBadge !== false);
+    const updates = { updatedAt: new Date().toISOString() };
+    let nextShow = tl.showTlBadge !== false;
+    let nextTopPerformer = Boolean(tl.showTopPerformerBadge);
+
+    if (showTlBadge !== undefined) {
+      nextShow = Boolean(showTlBadge);
+      updates.showTlBadge = nextShow;
+    }
+    if (showTopPerformerBadge !== undefined) {
+      nextTopPerformer = Boolean(showTopPerformerBadge);
+      updates.showTopPerformerBadge = nextTopPerformer;
+    }
+    if (showTlBadge === undefined && showTopPerformerBadge === undefined) {
+      nextShow = !(tl.showTlBadge !== false);
+      updates.showTlBadge = nextShow;
+    }
+
     const updatedTl = await UserModel.findOneAndUpdate(
       { id, role: 'team_leader' },
-      { $set: { showTlBadge: nextShow, updatedAt: new Date().toISOString() } },
+      { $set: updates },
       { returnDocument: 'after' }
     ).lean();
     const { passwordHash, ...safe } = updatedTl;
     res.json({
-      message: `TL badge ${nextShow ? 'enabled' : 'disabled'} for ${safe.name}.`,
-      showTlBadge: nextShow,
+      message: `Team Leader badges updated for ${safe.name}.`,
+      showTlBadge: safe.showTlBadge !== false,
+      showTopPerformerBadge: Boolean(safe.showTopPerformerBadge),
       teamLeader: safe
     });
   } catch (error) {

@@ -2034,8 +2034,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     name: h.teamLeaderName || 'Team Leader',
                     branch: normBranch,
                     photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
-                    streakWeeks: Number(h.teamLeaderStreak) || 1,
                     showTlBadge: h.teamLeaderShowBadge !== false,
+                    showTopPerformerBadge: Boolean(h.teamLeaderTopPerformer),
                     hrCount: 0,
                     totalSourced: 0,
                     totalClosed: 0,
@@ -2291,22 +2291,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                           {tl.name}
                                         </span>
                                         {tl.showTlBadge !== false && (
-                                          <>
-                                            <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
-                                              👑 TL
-                                            </span>
-                                            <span style={{
-                                              fontSize: '0.68rem',
-                                              background: (tl.streakWeeks || 1) >= 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : 'rgba(255,255,255,0.2)',
-                                              color: '#ffffff',
-                                              padding: '2px 8px',
-                                              borderRadius: '10px',
-                                              fontWeight: 900,
-                                              border: (tl.streakWeeks || 1) >= 2 ? '1px solid #fed7aa' : '1px solid rgba(255,255,255,0.35)'
-                                            }}>
-                                              {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
-                                            </span>
-                                          </>
+                                          <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
+                                            👑 TL
+                                          </span>
+                                        )}
+                                        {tl.showTopPerformerBadge && (
+                                          <span style={{ fontSize: '0.68rem', background: 'linear-gradient(135deg, #fde047, #f59e0b)', color: '#451a03', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 4px rgba(0,0,0,0.25)', border: '1px solid #fef08a' }}>
+                                            🌟 Top Performer
+                                          </span>
                                         )}
                                         {tl.isMyTl && (
                                           <span style={{ fontSize: '0.68rem', background: '#10b981', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 900 }}>
@@ -2647,8 +2639,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     name: h.teamLeaderName || 'Team Leader',
                     branch: normBranch,
                     photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
-                    streakWeeks: Number(h.teamLeaderStreak) || 1,
                     showTlBadge: h.teamLeaderShowBadge !== false,
+                    showTopPerformerBadge: Boolean(h.teamLeaderTopPerformer),
                     hrCount: 0,
                     totalSourced: 0,
                     totalClosed: 0,

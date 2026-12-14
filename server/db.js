@@ -31,6 +31,8 @@ const userSchema = new mongoose.Schema({
   tlHistory: [mongoose.Schema.Types.Mixed], // past weekly TL history [{ teamLeaderId, teamLeaderName, branch, fromDate, toDate, weekRange }]
   tlStreakWeeks: { type: Number, default: 1 },
   tlStreakUpdatedAt: String,
+  showTlBadge: { type: Boolean, default: true },
+  showTopPerformerBadge: { type: Boolean, default: false },
   approvalStatus: { type: String, default: 'approved' }, // 'pending' | 'approved' | 'rejected'
   approvedBy: String,
   approvedAt: String,

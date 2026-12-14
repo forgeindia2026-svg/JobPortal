@@ -1151,59 +1151,43 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                   >
                                     👑 TL: {tl.showTlBadge !== false ? 'ON' : 'OFF'}
                                   </button>
-                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '2px 4px' }}>
-                                    <button
-                                      onClick={async () => {
-                                        setActionLoading(tl.id);
-                                        try {
-                                          const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
-                                            method: 'PUT',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ action: 'decrement' })
-                                          });
-                                          if (r.ok) {
-                                            showSuccess(`Team Leader "${tl.name}" streak reduced!`);
-                                            fetchHierarchy();
-                                            if (onRefresh) onRefresh();
-                                          }
-                                        } finally {
-                                          setActionLoading(null);
+                                  <button
+                                    onClick={async () => {
+                                      setActionLoading(tl.id);
+                                      try {
+                                        const nextTop = !tl.showTopPerformerBadge;
+                                        const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/badge`, {
+                                          method: 'PUT',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({ showTopPerformerBadge: nextTop })
+                                        });
+                                        if (r.ok) {
+                                          showSuccess(`Top Performer Badge ${nextTop ? 'Approved (ON)' : 'Removed (OFF)'} for "${tl.name}"!`);
+                                          fetchHierarchy();
+                                          if (onRefresh) onRefresh();
                                         }
-                                      }}
-                                      disabled={actionLoading === tl.id || (tl.tlStreakWeeks || 1) <= 1}
-                                      style={{ width: '24px', height: '24px', background: (tl.tlStreakWeeks || 1) <= 1 ? '#e2e8f0' : '#ef4444', color: (tl.tlStreakWeeks || 1) <= 1 ? '#94a3b8' : '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: (tl.tlStreakWeeks || 1) <= 1 ? 'not-allowed' : 'pointer' }}
-                                      title="Reduce Continuous TL Weeks (-1)"
-                                    >
-                                      −
-                                    </button>
-                                    <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#92400e', padding: '0 4px' }}>
-                                      🔥 Wk {tl.tlStreakWeeks || 1}
-                                    </span>
-                                    <button
-                                      onClick={async () => {
-                                        setActionLoading(tl.id);
-                                        try {
-                                          const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
-                                            method: 'PUT',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ action: 'increment' })
-                                          });
-                                          if (r.ok) {
-                                            showSuccess(`Team Leader "${tl.name}" streak updated!`);
-                                            fetchHierarchy();
-                                            if (onRefresh) onRefresh();
-                                          }
-                                        } finally {
-                                          setActionLoading(null);
-                                        }
-                                      }}
-                                      disabled={actionLoading === tl.id}
-                                      style={{ width: '24px', height: '24px', background: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: 'pointer' }}
-                                      title="Increase Continuous TL Weeks (+1)"
-                                    >
-                                      +
-                                    </button>
-                                  </div>
+                                      } finally {
+                                        setActionLoading(null);
+                                      }
+                                    }}
+                                    disabled={actionLoading === tl.id}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '6px 10px',
+                                      background: tl.showTopPerformerBadge ? '#fef3c7' : '#f1f5f9',
+                                      color: tl.showTopPerformerBadge ? '#b45309' : '#64748b',
+                                      border: tl.showTopPerformerBadge ? '1px solid #f59e0b' : '1px solid #cbd5e1',
+                                      borderRadius: '6px',
+                                      fontWeight: 800,
+                                      fontSize: '0.78rem',
+                                      cursor: 'pointer'
+                                    }}
+                                    title="Admin Approval: Enable or Hide Top Performer Badge on Leaderboard"
+                                  >
+                                    🌟 Top Performer: {tl.showTopPerformerBadge ? 'ON' : 'OFF'}
+                                  </button>
                                   <button
                                     onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
                                     disabled={actionLoading === tl.id}
@@ -1406,57 +1390,39 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                               >
                                 👑 TL: {tl.showTlBadge !== false ? 'ON' : 'OFF'}
                               </button>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 6px' }}>
-                                <button
-                                  onClick={async () => {
-                                    setActionLoading(tl.id);
-                                    try {
-                                      const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
-                                        method: 'PUT',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ action: 'decrement' })
-                                      });
-                                      if (r.ok) {
-                                        showSuccess(`Team Leader "${tl.name}" streak reduced!`);
-                                        fetchHierarchy();
-                                        if (onRefresh) onRefresh();
-                                      }
-                                    } finally {
-                                      setActionLoading(null);
+                              <button
+                                onClick={async () => {
+                                  setActionLoading(tl.id);
+                                  try {
+                                    const nextTop = !tl.showTopPerformerBadge;
+                                    const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/badge`, {
+                                      method: 'PUT',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ showTopPerformerBadge: nextTop })
+                                    });
+                                    if (r.ok) {
+                                      showSuccess(`Top Performer Badge ${nextTop ? 'Approved (ON)' : 'Removed (OFF)'} for "${tl.name}"!`);
+                                      fetchHierarchy();
+                                      if (onRefresh) onRefresh();
                                     }
-                                  }}
-                                  disabled={actionLoading === tl.id || (tl.tlStreakWeeks || 1) <= 1}
-                                  style={{ width: '24px', height: '24px', background: (tl.tlStreakWeeks || 1) <= 1 ? '#e2e8f0' : '#ef4444', color: (tl.tlStreakWeeks || 1) <= 1 ? '#94a3b8' : '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: (tl.tlStreakWeeks || 1) <= 1 ? 'not-allowed' : 'pointer' }}
-                                >
-                                  −
-                                </button>
-                                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#92400e', padding: '0 4px' }}>
-                                  🔥 Wk {tl.tlStreakWeeks || 1}
-                                </span>
-                                <button
-                                  onClick={async () => {
-                                    setActionLoading(tl.id);
-                                    try {
-                                      const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
-                                        method: 'PUT',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ action: 'increment' })
-                                      });
-                                      if (r.ok) {
-                                        showSuccess(`Team Leader "${tl.name}" streak updated!`);
-                                        fetchHierarchy();
-                                        if (onRefresh) onRefresh();
-                                      }
-                                    } finally {
-                                      setActionLoading(null);
-                                    }
-                                  }}
-                                  disabled={actionLoading === tl.id}
-                                  style={{ width: '24px', height: '24px', background: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: 'pointer' }}
-                                >
-                                  +
-                                </button>
-                              </div>
+                                  } finally {
+                                    setActionLoading(null);
+                                  }
+                                }}
+                                disabled={actionLoading === tl.id}
+                                style={{
+                                  padding: '8px 10px',
+                                  background: tl.showTopPerformerBadge ? '#fef3c7' : '#f1f5f9',
+                                  color: tl.showTopPerformerBadge ? '#b45309' : '#64748b',
+                                  border: tl.showTopPerformerBadge ? '1px solid #f59e0b' : '1px solid #cbd5e1',
+                                  borderRadius: '6px',
+                                  fontWeight: 800,
+                                  fontSize: '0.78rem',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                🌟 Top Performer: {tl.showTopPerformerBadge ? 'ON' : 'OFF'}
+                              </button>
                               <button
                                 onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
                                 disabled={actionLoading === tl.id}
