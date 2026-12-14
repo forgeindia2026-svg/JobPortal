@@ -173,6 +173,8 @@ router.post('/login', async (req, res) => {
         allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
         isFollowUpHr: Boolean(user.isFollowUpHr || false),
         followUpAssignedSources: Array.isArray(user.followUpAssignedSources) ? user.followUpAssignedSources : [],
+        designation: user.designation || '',
+        baseSalary: Number(user.baseSalary) || 0,
         approvalStatus: user.approvalStatus || 'approved'
       }
     });

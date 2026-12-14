@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Razorpay = require('razorpay');
 const { ApplicationModel } = require('../db');
+const { notifyAdminNewApplication } = require('../services/fcmService');
 
 const getRazorpayInstance = () => {
   return new Razorpay({
@@ -179,9 +180,10 @@ async function syncRazorpayPayments() {
       return { success: true, count: 0, synced: [] };
     }
 
+    // Sort newest first so latest pending application is always prioritized
     const pendingApps = await ApplicationModel.find({
       status: { $regex: /^payment pending$/i }
-    });
+    }).sort({ appliedAt: -1, createdAt: -1 });
 
     if (!pendingApps || pendingApps.length === 0) {
       return { success: true, count: 0, synced: [] };
@@ -194,46 +196,68 @@ async function syncRazorpayPayments() {
     const usedPaymentIds = new Set(existingPaidApps.map(a => a.paymentId).filter(Boolean));
 
     const synced = [];
+    const promotedAppIds = new Set();
+    const nowMs = Date.now();
+    const GRACE_PERIOD_MS = 2 * 60 * 1000; // Wait 2 minutes before phone/email fallback so browser redirect finishes first
 
+    const promoteApp = async (app, matchedPayment) => {
+      usedPaymentIds.add(matchedPayment.id);
+      promotedAppIds.add(String(app.id || app._id));
+      const paidAt = new Date(matchedPayment.created_at * 1000).toISOString();
+      app.status = 'Applied';
+      app.paymentId = matchedPayment.id;
+      app.paymentAmount = matchedPayment.amount ? (matchedPayment.amount / 100) : (app.paymentAmount || 49);
+      app.appliedAt = paidAt;
+      app.updatedAt = new Date().toISOString();
+      await app.save();
+      notifyAdminNewApplication(app.toObject ? app.toObject() : app).catch(() => {});
+
+      synced.push({
+        id: app.id,
+        applicationNumber: app.applicationNumber,
+        candidateName: app.candidateName || app.candidateDetails?.name,
+        paymentId: matchedPayment.id,
+        amount: matchedPayment.amount / 100,
+        paidAt
+      });
+      console.log(`✅ [Razorpay Auto-Sync] Promoted ${app.applicationNumber || app.id} (${app.candidateName || app.candidateDetails?.name}) to 'Applied' with ${matchedPayment.id}`);
+    };
+
+    // PASS 1: Exact Order ID / Payment Link ID match (safe at any time)
     for (const app of pendingApps) {
+      const matchedPayment = capturedPayments.find(p => {
+        if (usedPaymentIds.has(p.id)) return false;
+        const orderMatch = Boolean(app.razorpayOrderId && p.order_id && app.razorpayOrderId === p.order_id);
+        const linkMatch = Boolean(app.paymentLinkId && p.notes && Object.values(p.notes).includes(app.paymentLinkId));
+        return orderMatch || linkMatch;
+      });
+      if (matchedPayment) {
+        await promoteApp(app, matchedPayment);
+      }
+    }
+
+    // PASS 2: Fallback Phone / Email match (ONLY for payments older than 2 minutes so live browser redirect isn't stolen)
+    for (const app of pendingApps) {
+      if (promotedAppIds.has(String(app.id || app._id))) continue;
       const rawMob = app.candidateMobile || app.candidateDetails?.mobile || '';
       const cleanMob = String(rawMob).replace(/\D/g, '').slice(-10);
       const email = (app.candidateEmail || app.candidateDetails?.email || '').trim().toLowerCase();
 
-      // Find captured payment in Razorpay matching this candidate that has NOT yet been claimed
       const matchedPayment = capturedPayments.find(p => {
         if (usedPaymentIds.has(p.id)) return false;
+        const payTimeMs = (p.created_at || 0) * 1000;
+        if (nowMs - payTimeMs < GRACE_PERIOD_MS) return false;
 
         const pContact = String(p.contact || '').replace(/\D/g, '').slice(-10);
         const pEmail = String(p.email || '').trim().toLowerCase();
 
         const phoneMatch = Boolean(cleanMob && cleanMob.length === 10 && pContact && pContact.length === 10 && pContact === cleanMob);
         const emailMatch = Boolean(email && email.includes('@') && !email.includes('example.com') && pEmail === email);
-        const orderMatch = Boolean(app.razorpayOrderId && p.order_id && app.razorpayOrderId === p.order_id);
-        const linkMatch = Boolean(app.paymentLinkId && p.notes && Object.values(p.notes).includes(app.paymentLinkId));
-
-        return phoneMatch || emailMatch || orderMatch || linkMatch;
+        return phoneMatch || emailMatch;
       });
 
       if (matchedPayment) {
-        usedPaymentIds.add(matchedPayment.id);
-        const paidAt = new Date(matchedPayment.created_at * 1000).toISOString();
-        app.status = 'Applied';
-        app.paymentId = matchedPayment.id;
-        app.paymentAmount = matchedPayment.amount ? (matchedPayment.amount / 100) : (app.paymentAmount || 49);
-        app.appliedAt = paidAt;
-        app.updatedAt = new Date().toISOString();
-        await app.save();
-
-        synced.push({
-          id: app.id,
-          applicationNumber: app.applicationNumber,
-          candidateName: app.candidateName || app.candidateDetails?.name,
-          paymentId: matchedPayment.id,
-          amount: matchedPayment.amount / 100,
-          paidAt
-        });
-        console.log(`✅ [Razorpay Auto-Sync] Promoted ${app.applicationNumber || app.id} (${app.candidateName || app.candidateDetails?.name}) to 'Applied' with ${matchedPayment.id}`);
+        await promoteApp(app, matchedPayment);
       }
     }
 
@@ -299,6 +323,7 @@ router.post('/webhook', async (req, res) => {
             app.appliedAt = new Date(payment.created_at * 1000).toISOString();
             app.updatedAt = new Date().toISOString();
             await app.save();
+            notifyAdminNewApplication(app.toObject ? app.toObject() : app).catch(() => {});
             console.log(`⚡ [Razorpay Webhook] Auto-promoted ${app.applicationNumber || app.id} to 'Applied'!`);
           }
         }

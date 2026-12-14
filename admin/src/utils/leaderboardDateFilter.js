@@ -39,50 +39,65 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
 
   const validClosedApps = closedApplications
     ? (closedApplications || []).filter(a => {
-        const s = String(a.status || '').toLowerCase().trim();
-        return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !a.isEnquiry;
-      })
+      const s = String(a.status || '').toLowerCase().trim();
+      return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !a.isEnquiry;
+    })
     : validApps;
 
   const normalizeToRealBranch = (str) => {
-    const s = String(str || '').toLowerCase().trim();
-    if (s.includes('bengaluru') || s.includes('bangalore')) return 'Bengaluru';
-    return 'Krishnagiri';
+    const raw = String(str || '').trim();
+    const s = raw.toLowerCase();
+    if (!s || ['head office', 'main', 'all', 'other', 'krishnagiri'].includes(s) || s.includes('krishnagiri')) {
+      return 'Krishnagiri';
+    }
+    if (s.includes('bengaluru') || s.includes('bangalore') || s.includes('bangaluru')) {
+      return 'Bengaluru';
+    }
+    return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   };
+
+  const makeBranchEntry = (name) => ({
+    branch: name,
+    totalSourced: 0,
+    totalClosed: 0,
+    hrCount: 0,
+    applications: [],
+    earliestAppTime: Infinity,
+    earliestClosedTime: Infinity,
+  });
+
+  const branchMap = {
+    Krishnagiri: makeBranchEntry('Krishnagiri'),
+    Bengaluru: makeBranchEntry('Bengaluru'),
+  };
+
+  const ensureBranch = (name) => {
+    const norm = normalizeToRealBranch(name);
+    if (!branchMap[norm]) {
+      branchMap[norm] = makeBranchEntry(norm);
+    }
+    return norm;
+  };
+
+  // Register every dynamic branch from branchManagers
+  (branchManagers || []).forEach(bm => {
+    const raw = String(bm?.branch || bm?.location || '').trim();
+    if (raw) ensureBranch(raw);
+  });
 
   const hrBranchMap = {};
   (hrs || []).forEach(h => {
     const code = String(h.referralCode || '').toLowerCase().trim();
     const rawBranch = String(h.branch || h.teamLeaderBranch || '').trim();
+    const normBranch = ensureBranch(rawBranch);
     if (code) {
-      hrBranchMap[code] = normalizeToRealBranch(rawBranch);
+      hrBranchMap[code] = normBranch;
     }
   });
 
-  const branchMap = {
-    Krishnagiri: {
-      branch: 'Krishnagiri',
-      totalSourced: 0,
-      totalClosed: 0,
-      hrCount: 0,
-      applications: [],
-      earliestAppTime: Infinity,
-      earliestClosedTime: Infinity,
-    },
-    Bengaluru: {
-      branch: 'Bengaluru',
-      totalSourced: 0,
-      totalClosed: 0,
-      hrCount: 0,
-      applications: [],
-      earliestAppTime: Infinity,
-      earliestClosedTime: Infinity,
-    },
-  };
-
   (hrs || []).forEach(h => {
     if (h && h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_')) {
-      const b = normalizeToRealBranch(h.branch || h.teamLeaderBranch);
+      const b = ensureBranch(h.branch || h.teamLeaderBranch);
       if (branchMap[b]) {
         branchMap[b].hrCount += 1;
       }
@@ -101,7 +116,7 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
       }
     }
 
-    const branchName = normalizeToRealBranch(b);
+    const branchName = ensureBranch(b);
     branchMap[branchName].totalSourced += 1;
     branchMap[branchName].applications.push(app);
 
@@ -127,7 +142,7 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
         }
       }
 
-      const branchName = normalizeToRealBranch(b);
+      const branchName = ensureBranch(b);
       branchMap[branchName].totalClosed += 1;
 
       const closedDate = getApplicationClosedDate(app);
@@ -140,7 +155,7 @@ export function computeBranchLeaderboardStats(hrs = [], applications = [], branc
     }
   });
 
-  return [branchMap.Krishnagiri, branchMap.Bengaluru].sort((a, b) => {
+  return Object.values(branchMap).sort((a, b) => {
     if (b.totalSourced !== a.totalSourced) {
       return b.totalSourced - a.totalSourced;
     }
@@ -370,4 +385,22 @@ export function getActiveDateRangeSubtext(filterId = 'overall', selectedMonthYea
     default:
       return 'Overall (All-Time)';
   }
+}
+
+export function isTrainingProcessApp(app) {
+  if (!app) return false;
+  if (Number(app.paymentAmount || 0) >= 1499) return true;
+  if (app.isFicFlow === true) return true;
+  const comp = String(app.companyName || '').toLowerCase();
+  const title = String(app.jobTitle || '').toLowerCase();
+  if (comp.includes('fic it') || comp.includes('fic training') || title.includes('fic training')) return true;
+  return false;
+}
+
+export function filterApplicationsByProcess(applications = [], processFilter = 'all') {
+  if (!Array.isArray(applications)) return [];
+  if (!processFilter || processFilter === 'all') return applications;
+  if (processFilter === 'training') return applications.filter(isTrainingProcessApp);
+  if (processFilter === 'regular') return applications.filter((a) => !isTrainingProcessApp(a));
+  return applications;
 }

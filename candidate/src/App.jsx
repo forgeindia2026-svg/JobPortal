@@ -24,6 +24,15 @@ export default function App() {
     }
   });
 
+  const [targetFicBank, setTargetFicBank] = useState(() => {
+    try {
+      const match = window.location.href.match(/[?&](?:bank|fic_bank)=([^&#]+)/i);
+      return match ? decodeURIComponent(match[1]).trim() : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [isEnquiryMode] = useState(() => {
     try {
       const match = window.location.href.match(/[?&]mode=([A-Za-z0-9_-]+)/i);
@@ -50,10 +59,25 @@ export default function App() {
 
   const handleClearTargetCategory = () => {
     setTargetCategory(null);
+    setTargetFicBank(null);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('category');
       url.searchParams.delete('cat');
+      url.searchParams.delete('bank');
+      url.searchParams.delete('fic_bank');
+      window.history.pushState({}, '', url.pathname + (url.search ? url.search : '') + (url.hash || ''));
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleClearTargetFicBank = () => {
+    setTargetFicBank(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('bank');
+      url.searchParams.delete('fic_bank');
       window.history.pushState({}, '', url.pathname + (url.search ? url.search : '') + (url.hash || ''));
     } catch {
       // fallback
@@ -108,6 +132,8 @@ export default function App() {
           onClearTargetJob={handleClearTargetJob}
           targetCategory={targetCategory}
           onClearTargetCategory={handleClearTargetCategory}
+          targetFicBank={targetFicBank}
+          onClearTargetFicBank={handleClearTargetFicBank}
           isEnquiryMode={isEnquiryMode}
         />
       </main>

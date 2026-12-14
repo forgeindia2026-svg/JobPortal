@@ -73,6 +73,11 @@ app.use('/api/ads', require('./routes/ads'));
 app.use('/api/bank-proofs', require('./routes/bankProofs'));
 app.use('/api/videos', require('./routes/videos'));
 app.use('/api/tl-reports', require('./routes/tlReports'));
+app.use('/api/advertisements', require('./routes/advertisements'));
+app.use('/api/monthly-targets', require('./routes/monthlyTargets'));
+app.use('/api/assets', require('./routes/assets'));
+app.use('/api/hr-ops', require('./routes/hrOperations'));
+app.use('/api/it-team', require('./routes/itTeam'));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

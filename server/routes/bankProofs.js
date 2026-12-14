@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
+const mongoose = require('mongoose');
 const { BankProofModel, UserModel, ApplicationModel } = require('../db');
 
 const uploadsDir = path.join(__dirname, '..', 'uploads');
@@ -55,7 +56,9 @@ router.post('/submit', async (req, res) => {
       paymentDate,
       paymentMode,
       screenshotUrl,
-      screenshotBase64
+      screenshotBase64,
+      screenshotUrls,
+      screenshotBase64List
     } = req.body;
 
     if (!hrId) return res.status(400).json({ error: 'HR ID is required.' });
@@ -99,12 +102,25 @@ router.post('/submit', async (req, res) => {
     }
 
     // Process screenshot
-    let finalScreenshot = '';
-    if (screenshotBase64) {
-      finalScreenshot = saveBase64Image(screenshotBase64);
-    } else if (screenshotUrl) {
-      finalScreenshot = saveBase64Image(screenshotUrl);
+    const rawImages = [];
+    if (Array.isArray(screenshotBase64List)) rawImages.push(...screenshotBase64List);
+    if (Array.isArray(screenshotUrls)) rawImages.push(...screenshotUrls);
+    if (screenshotBase64) rawImages.push(screenshotBase64);
+    if (screenshotUrl) rawImages.push(screenshotUrl);
+
+    const seenInputs = new Set();
+    const finalScreenshots = [];
+    for (const item of rawImages) {
+      if (!item || typeof item !== 'string') continue;
+      if (seenInputs.has(item)) continue;
+      seenInputs.add(item);
+      const saved = item.startsWith('data:') ? saveBase64Image(item) : item;
+      if (saved && !finalScreenshots.includes(saved)) {
+        finalScreenshots.push(saved);
+      }
+      if (finalScreenshots.length >= 10) break;
     }
+    const finalScreenshot = finalScreenshots[0] || '';
 
     const newProof = new BankProofModel({
       id: `bp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -125,6 +141,7 @@ router.post('/submit', async (req, res) => {
       paymentDate: paymentDate || new Date().toISOString().split('T')[0],
       paymentMode: paymentMode || 'UPI/GPay',
       screenshotUrl: finalScreenshot,
+      screenshotUrls: finalScreenshots,
       status: 'pending',
       adminNote: '',
       createdAt: new Date().toISOString(),

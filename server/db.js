@@ -24,6 +24,7 @@ const userSchema = new mongoose.Schema({
   parentHrId: String, // for role 'agent' — the HR who owns this agent's network
   parentAgentId: String, // for role 'agent' — the immediate Partner who referred them (for MLM)
   branch: String, // Branch name / location
+  processType: { type: String, default: 'regular' }, // 'regular' | 'training'
   branchManagerId: String, // for TL: which Branch Manager added them
   teamLeaderId: String, // for HR: which Team Leader they are assigned to
   tlAssignedAt: String, // when the current TL was assigned
@@ -44,6 +45,9 @@ const userSchema = new mongoose.Schema({
   canAccessEnquiryLink: { type: Boolean, default: false },
   allowedBanks: [String],
   allowedJobs: [String],
+  baseSalary: { type: Number, default: 0 },
+  monthlyWorkingDays: { type: Number, default: 26 },
+  designation: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { strict: false });
 
@@ -537,6 +541,8 @@ const adCampaignSchema = new mongoose.Schema({
     enum: ['Meta (FB/Insta)', 'Google Ads', 'Instagram', 'WhatsApp Ads', 'LinkedIn', 'Other']
   },
   adSpend: { type: Number, default: 0 },
+  totalAmount: { type: Number, default: 0 },
+  balanceAmount: { type: Number, default: 0 },
   leadsCount: { type: Number, default: 0 },
   applicationsCount: { type: Number, default: 0 },
   conversionsCount: { type: Number, default: 0 },
@@ -635,6 +641,7 @@ const bankProofSchema = new mongoose.Schema({
   paymentDate: { type: String, default: () => new Date().toISOString().split('T')[0] },
   paymentMode: { type: String, default: 'UPI/GPay' },
   screenshotUrl: { type: String, default: '' },
+  screenshotUrls: { type: [String], default: [] },
   status: {
     type: String,
     enum: ['pending', 'approved', 'rejected'],
@@ -668,6 +675,196 @@ const videoSchema = new mongoose.Schema({
   createdAt: { type: String, default: () => new Date().toISOString() }
 });
 const VideoModel = mongoose.model('Video', videoSchema);
+
+// HR Portal Advertisement Banner & Daily Morning Popup Schema
+const advertisementSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  title: { type: String, required: true },
+  description: { type: String, default: '' },
+  badgeText: { type: String, default: 'ANNOUNCEMENT' },
+  mediaType: { type: String, default: 'image' }, // 'image' | 'video'
+  imageUrl: { type: String, default: '' },
+  videoUrl: { type: String, default: '' },
+  ctaText: { type: String, default: '' },
+  ctaLink: { type: String, default: '' },
+  isActive: { type: Boolean, default: true, index: true },
+  startDate: { type: String, default: '' }, // optional 'YYYY-MM-DD'
+  endDate: { type: String, default: '' },   // optional 'YYYY-MM-DD'
+  targetBranches: { type: [String], default: [] }, // empty = All Branches; e.g. ['Krishnagiri', 'Bengaluru']
+  priority: { type: Number, default: 1 },
+  createdBy: { type: String, default: 'Admin' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const AdvertisementModel = mongoose.model('Advertisement', advertisementSchema);
+
+// Company & Branch Assets Management Schema
+const assetSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  assetName: { type: String, required: true },
+  assetCode: { type: String, default: '' },
+  category: { type: String, default: 'Laptop' },
+  serialNumber: { type: String, default: '' },
+  branch: { type: String, default: 'Krishnagiri', index: true },
+  assignedToName: { type: String, default: '' },
+  assignedToRole: { type: String, default: 'Office / Common' },
+  quantity: { type: Number, default: 1 },
+  purchaseDate: { type: String, default: '' },
+  purchaseValue: { type: Number, default: 0 },
+  condition: { type: String, default: 'Good' },
+  status: { type: String, default: 'In Use', index: true },
+  notes: { type: String, default: '' },
+  photoUrl: { type: String, default: '' },
+  createdBy: { type: String, default: '' },
+  createdByName: { type: String, default: '' },
+  createdByRole: { type: String, default: 'admin' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const AssetModel = mongoose.model('Asset', assetSchema);
+
+// HR Daily Login / Logout Attendance Schema
+const attendanceSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  hrId: { type: String, required: true, index: true },
+  hrName: { type: String, default: '' },
+  hrRole: { type: String, default: 'hr' },
+  referralCode: { type: String, default: '' },
+  branch: { type: String, default: '' },
+  date: { type: String, required: true, index: true }, // YYYY-MM-DD (IST)
+  month: { type: String, required: true, index: true }, // YYYY-MM
+  checkInAt: { type: String, default: '' },
+  checkInPhotoUrl: { type: String, default: '' },
+  checkInLat: { type: Number, default: null },
+  checkInLng: { type: Number, default: null },
+  checkInAddress: { type: String, default: '' },
+  checkOutAt: { type: String, default: '' },
+  checkOutPhotoUrl: { type: String, default: '' },
+  checkOutLat: { type: Number, default: null },
+  checkOutLng: { type: Number, default: null },
+  checkOutAddress: { type: String, default: '' },
+  totalMinutes: { type: Number, default: 0 },
+  totalBreakMinutes: { type: Number, default: 0 },
+  activeBreak: {
+    type: { type: String, default: '' }, // 'Break' | 'Lunch'
+    startAt: { type: String, default: '' }
+  },
+  breaks: [{
+    type: { type: String, default: 'Break' }, // 'Break' | 'Lunch'
+    startAt: String,
+    endAt: String,
+    durationMinutes: Number
+  }],
+  status: { type: String, default: 'Present' }, // 'Present' | 'Half Day' | 'Absent' | 'Leave'
+  workMode: { type: String, default: 'Office' }, // 'Office' | 'Work From Home'
+  note: { type: String, default: '' },
+  sessions: [{
+    checkInAt: String,
+    checkOutAt: String,
+    durationMinutes: Number,
+    workMode: String,
+    note: String,
+    photoUrl: String,
+    lat: Number,
+    lng: Number,
+    address: String,
+    checkOutPhotoUrl: String,
+    checkOutLat: Number,
+    checkOutLng: Number,
+    checkOutAddress: String
+  }],
+  updatedBy: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const AttendanceModel = mongoose.model('Attendance', attendanceSchema);
+
+// Monthly HR Salary Record Schema
+const salaryRecordSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  hrId: { type: String, required: true, index: true },
+  hrName: { type: String, default: '' },
+  hrRole: { type: String, default: 'hr' },
+  referralCode: { type: String, default: '' },
+  branch: { type: String, default: '' },
+  month: { type: String, required: true, index: true }, // YYYY-MM
+  baseSalary: { type: Number, default: 0 },
+  workingDays: { type: Number, default: 26 },
+  presentDays: { type: Number, default: 0 },
+  halfDays: { type: Number, default: 0 },
+  earnedIncentives: { type: Number, default: 0 },
+  bonus: { type: Number, default: 0 },
+  deductions: { type: Number, default: 0 },
+  deductionReason: { type: String, default: '' },
+  proratedBaseSalary: { type: Number, default: 0 },
+  netSalary: { type: Number, default: 0 },
+  status: { type: String, default: 'Pending', index: true }, // 'Pending' | 'Approved' | 'Paid'
+  paidAt: { type: String, default: '' },
+  paymentMode: { type: String, default: '' },
+  paymentRef: { type: String, default: '' },
+  notes: { type: String, default: '' },
+  updatedBy: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const SalaryRecordModel = mongoose.model('SalaryRecord', salaryRecordSchema);
+
+// Office & HR Expenses Schema
+const expenseSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  title: { type: String, required: true },
+  category: { type: String, default: 'Office Supplies' },
+  amount: { type: Number, required: true, default: 0 },
+  expenseDate: { type: String, required: true, index: true }, // YYYY-MM-DD
+  month: { type: String, required: true, index: true }, // YYYY-MM
+  branch: { type: String, default: 'Krishnagiri', index: true },
+  paymentMode: { type: String, default: 'Cash' },
+  description: { type: String, default: '' },
+  receiptUrl: { type: String, default: '' },
+  addedById: { type: String, default: '', index: true },
+  addedByName: { type: String, default: '' },
+  addedByRole: { type: String, default: 'hr' },
+  status: { type: String, default: 'Pending', index: true }, // 'Pending' | 'Approved' | 'Rejected' | 'Paid'
+  reviewedBy: { type: String, default: '' },
+  reviewedAt: { type: String, default: '' },
+  rejectionReason: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const ExpenseModel = mongoose.model('Expense', expenseSchema);
+
+// IT Team Daily Work Report Schema
+const itDailyReportSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  itUserId: { type: String, required: true, index: true },
+  itUserName: { type: String, default: '' },
+  designation: { type: String, default: '' },
+  employeeCode: { type: String, default: '' },
+  branch: { type: String, default: 'Krishnagiri', index: true },
+  date: { type: String, required: true, index: true }, // YYYY-MM-DD (IST)
+  month: { type: String, required: true, index: true }, // YYYY-MM
+  projectName: { type: String, required: true },
+  taskStatus: { type: String, default: 'In Progress' }, // 'In Progress' | 'Testing' | 'Completed' | 'Blocked'
+  tasksCompleted: { type: String, required: true },
+  tomorrowPlan: { type: String, default: '' },
+  blockers: { type: String, default: '' },
+  hoursWorked: { type: Number, default: 8 },
+  demoOrCommitLink: { type: String, default: '' },
+  proofImageUrl: { type: String, default: '' },
+  reviewStatus: { type: String, default: 'Submitted', index: true }, // 'Submitted' | 'Reviewed' | 'Needs Changes'
+  adminFeedback: { type: String, default: '' },
+  reviewedBy: { type: String, default: '' },
+  reviewedAt: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const ItDailyReportModel = mongoose.model('ItDailyReport', itDailyReportSchema);
 
 const initialData = {
   users: [
@@ -1203,7 +1400,7 @@ const initialData = {
 async function seedMongoIfEmpty() {
   try {
     console.log('✨ Synchronizing MongoDB Atlas Cloud Database state...');
-    
+
     // Seed admin if not present
     const adminExists = await UserModel.findOne({ id: 'usr_admin' });
     if (!adminExists) {
@@ -1347,6 +1544,12 @@ module.exports = {
   AdSuggestionModel,
   TlDailyReportModel,
   BankProofModel,
-  VideoModel
+  VideoModel,
+  AdvertisementModel,
+  AssetModel,
+  AttendanceModel,
+  SalaryRecordModel,
+  ExpenseModel,
+  ItDailyReportModel
 };
 

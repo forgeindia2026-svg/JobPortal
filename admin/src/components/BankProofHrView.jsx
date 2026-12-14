@@ -13,6 +13,24 @@ export default function BankProofHrView({ API_URL, currentUser }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImages, setSelectedImages] = useState([]);
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+
+  const getProofScreenshots = (p) => {
+    if (Array.isArray(p?.screenshotUrls) && p.screenshotUrls.length > 0) {
+      return p.screenshotUrls.filter(Boolean);
+    }
+    return p?.screenshotUrl ? [p.screenshotUrl] : [];
+  };
+
+  const openReceiptModal = (p) => {
+    const imgs = getProofScreenshots(p);
+    if (imgs.length > 0) {
+      setSelectedImages(imgs);
+      setSelectedImageIdx(0);
+      setSelectedImage(imgs[0]);
+    }
+  };
   const [copiedUtr, setCopiedUtr] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -37,7 +55,8 @@ export default function BankProofHrView({ API_URL, currentUser }) {
     utrNumber: '',
     paymentDate: new Date().toISOString().split('T')[0],
     paymentMode: 'Google Pay / UPI',
-    screenshotBase64: ''
+    screenshotBase64: '',
+    screenshotBase64List: []
   });
 
   const loadProofs = async () => {
@@ -63,19 +82,51 @@ export default function BankProofHrView({ API_URL, currentUser }) {
   }, [API_URL, currentUser]);
 
   const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      setErrorMsg('Image size must be less than 8MB');
-      return;
+    const validFiles = [];
+    for (const file of files) {
+      if (file.size > 8 * 1024 * 1024) {
+        setErrorMsg(`"${file.name}" exceeds 8MB limit and was skipped.`);
+        continue;
+      }
+      validFiles.push(file);
     }
+    if (validFiles.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setFormData(prev => ({ ...prev, screenshotBase64: reader.result }));
-    };
-    reader.readAsDataURL(file);
+    Promise.all(
+      validFiles.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((results) => {
+      const cleanResults = results.filter(Boolean);
+      setFormData((prev) => {
+        const combined = [...(prev.screenshotBase64List || []), ...cleanResults].slice(0, 10);
+        return {
+          ...prev,
+          screenshotBase64List: combined,
+          screenshotBase64: combined[0] || ''
+        };
+      });
+    });
+    e.target.value = '';
+  };
+
+  const removeScreenshot = (idxToRemove) => {
+    setFormData((prev) => {
+      const updated = (prev.screenshotBase64List || []).filter((_, i) => i !== idxToRemove);
+      return {
+        ...prev,
+        screenshotBase64List: updated,
+        screenshotBase64: updated[0] || ''
+      };
+    });
   };
 
   const handleSubmit = async (e) => {
@@ -128,7 +179,8 @@ export default function BankProofHrView({ API_URL, currentUser }) {
           utrNumber: '',
           paymentDate: new Date().toISOString().split('T')[0],
           paymentMode: 'Google Pay / UPI',
-          screenshotBase64: ''
+          screenshotBase64: '',
+          screenshotBase64List: []
         });
         loadProofs();
       } else {
@@ -432,10 +484,10 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                     </button>
                   </div>
 
-                  {p.screenshotUrl ? (
+                  {getProofScreenshots(p).length > 0 ? (
                     <button
                       type="button"
-                      onClick={() => setSelectedImage(p.screenshotUrl)}
+                      onClick={() => openReceiptModal(p)}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -451,7 +503,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                       }}
                     >
                       <Eye size={13} />
-                      <span>View Receipt</span>
+                      <span>{getProofScreenshots(p).length > 1 ? `View Receipts (${getProofScreenshots(p).length})` : 'View Receipt'}</span>
                     </button>
                   ) : (
                     <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>No receipt</span>
@@ -528,10 +580,10 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                       </div>
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      {p.screenshotUrl ? (
+                      {getProofScreenshots(p).length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setSelectedImage(p.screenshotUrl)}
+                          onClick={() => openReceiptModal(p)}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -547,7 +599,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                           }}
                         >
                           <Eye size={13} />
-                          <span>View Proof</span>
+                          <span>{getProofScreenshots(p).length > 1 ? `View Proofs (${getProofScreenshots(p).length})` : 'View Proof'}</span>
                         </button>
                       ) : (
                         <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>No receipt</span>
@@ -774,15 +826,60 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                 </div>
               </div>
 
-              {/* Screenshot Upload */}
+              {/* Screenshot Upload (Multiple) */}
               <div style={{ marginBottom: '1.5rem' }}>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
-                  Payment Screenshot / Receipt (Image)
+                  Payment Screenshots / Receipts (Multiple Photos Supported)
                 </label>
+
+                {(formData.screenshotBase64List || []).length > 0 && (
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))',
+                    gap: '10px',
+                    marginBottom: '10px'
+                  }}>
+                    {(formData.screenshotBase64List || []).map((imgSrc, idx) => (
+                      <div key={idx} style={{ position: 'relative', borderRadius: '8px', border: '1px solid #cbd5e1', overflow: 'hidden', background: '#f8fafc', height: '84px' }}>
+                        <img
+                          src={imgSrc}
+                          alt={`Screenshot ${idx + 1}`}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeScreenshot(idx)}
+                          title="Remove photo"
+                          style={{
+                            position: 'absolute',
+                            top: '4px',
+                            right: '4px',
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'rgba(15, 23, 42, 0.85)',
+                            color: '#ffffff',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 0
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div style={{
                   border: '2px dashed #cbd5e1',
                   borderRadius: '12px',
-                  padding: '1.25rem',
+                  padding: (formData.screenshotBase64List || []).length > 0 ? '0.85rem' : '1.25rem',
                   textAlign: 'center',
                   background: '#f8fafc',
                   cursor: 'pointer',
@@ -791,6 +888,7 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                   <input
                     type="file"
                     accept="image/*,.pdf"
+                    multiple
                     onChange={handleImageUpload}
                     style={{
                       position: 'absolute',
@@ -804,28 +902,17 @@ export default function BankProofHrView({ API_URL, currentUser }) {
                       height: '100%'
                     }}
                   />
-                  {formData.screenshotBase64 ? (
-                    <div>
-                      <img
-                        src={formData.screenshotBase64}
-                        alt="Preview"
-                        style={{ maxHeight: '140px', borderRadius: '8px', border: '1px solid #cbd5e1', margin: '0 auto 8px', display: 'block' }}
-                      />
-                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#059669' }}>
-                        ✓ Screenshot Loaded (Click to change)
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      <Upload size={28} color="#94a3b8" style={{ margin: '0 auto 6px' }} />
-                      <p style={{ margin: '0 0 4px', fontSize: '0.85rem', fontWeight: 700, color: '#475569' }}>
-                        Upload Screenshot or Receipt
-                      </p>
-                      <p style={{ margin: 0, fontSize: '0.72rem', color: '#94a3b8' }}>
-                        PNG, JPG or PDF up to 8MB
-                      </p>
-                    </div>
-                  )}
+                  <div>
+                    <Upload size={24} color="#0284c7" style={{ margin: '0 auto 6px' }} />
+                    <p style={{ margin: '0 0 4px', fontSize: '0.85rem', fontWeight: 700, color: '#0369a1' }}>
+                      {(formData.screenshotBase64List || []).length > 0
+                        ? `+ Add More Screenshots (${formData.screenshotBase64List.length}/10 uploaded)`
+                        : 'Upload Multiple Screenshots or Receipts'}
+                    </p>
+                    <p style={{ margin: 0, fontSize: '0.72rem', color: '#64748b' }}>
+                      Select 1 or more PNG, JPG or PDF files (max 8MB each, up to 10 photos)
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -869,27 +956,28 @@ export default function BankProofHrView({ API_URL, currentUser }) {
         </div>
       )}
 
-      {/* FULL IMAGE LIGHTBOX MODAL */}
+      {/* FULL IMAGE LIGHTBOX MODAL (Supports Multiple Photos) */}
       {selectedImage && (
         <div
-          onClick={() => setSelectedImage(null)}
+          onClick={() => { setSelectedImage(null); setSelectedImages([]); }}
           style={{
             position: 'fixed',
             top: 0,
             left: 0,
             right: 0,
             bottom: 0,
-            background: 'rgba(0,0,0,0.85)',
+            background: 'rgba(0,0,0,0.88)',
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 10000,
             padding: '2rem'
           }}
         >
-          <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ position: 'relative', maxWidth: '90vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
             <button
-              onClick={() => setSelectedImage(null)}
+              onClick={() => { setSelectedImage(null); setSelectedImages([]); }}
               style={{
                 position: 'absolute',
                 top: '-40px',
@@ -905,11 +993,36 @@ export default function BankProofHrView({ API_URL, currentUser }) {
             >
               ✕
             </button>
+            {selectedImages.length > 1 && (
+              <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '0.85rem', background: 'rgba(255,255,255,0.16)', padding: '4px 12px', borderRadius: '999px' }}>
+                Photo {selectedImageIdx + 1} of {selectedImages.length}
+              </div>
+            )}
             <img
-              src={selectedImage.startsWith('http') ? selectedImage : `${API_URL}${selectedImage}`}
+              src={(selectedImages[selectedImageIdx] || selectedImage).startsWith('http') ? (selectedImages[selectedImageIdx] || selectedImage) : `${API_URL}${selectedImages[selectedImageIdx] || selectedImage}`}
               alt="Payment Receipt"
-              style={{ maxWidth: '100%', maxHeight: '85vh', borderRadius: '12px', border: '2px solid #ffffff' }}
+              style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '12px', border: '2px solid #ffffff' }}
             />
+            {selectedImages.length > 1 && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                {selectedImages.map((img, idx) => (
+                  <img
+                    key={idx}
+                    src={img.startsWith('http') ? img : `${API_URL}${img}`}
+                    alt={`Thumb ${idx + 1}`}
+                    onClick={() => setSelectedImageIdx(idx)}
+                    style={{
+                      width: '54px',
+                      height: '54px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      border: idx === selectedImageIdx ? '3px solid #38bdf8' : '2px solid rgba(255,255,255,0.4)'
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

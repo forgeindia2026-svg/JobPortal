@@ -7,10 +7,10 @@ const formatItProcessAsJob = (itProc) => {
   const compName = itProc.itCategory === 'Course'
     ? 'FIC IT Courses'
     : itProc.itCategory === 'Internship'
-    ? 'FIC Free IT Internship'
-    : itProc.itCategory === 'Fast Track'
-    ? 'FIC Fast Track IT Training'
-    : 'FIC IT Training & Placement';
+      ? 'FIC Free IT Internship'
+      : itProc.itCategory === 'Fast Track'
+        ? 'FIC Fast Track IT Training'
+        : 'FIC IT Training & Placement';
   const procTag = itProc.processName ? ` (${itProc.processName.toUpperCase()})` : '';
   return {
     id: itProc.id,
@@ -38,7 +38,7 @@ router.get('/hr', async (req, res) => {
     const hrs = await UserModel.find({ role: hrRoleFilter }).lean();
     const agents = await UserModel.find({ role: 'agent' }).lean();
     const tls = await UserModel.find({ role: 'team_leader' }).lean();
-    
+
     const tlMap = {};
     tls.forEach(tl => {
       tlMap[tl.id] = tl;
@@ -55,12 +55,15 @@ router.get('/hr', async (req, res) => {
 
     const populatedHrs = hrs.map(hr => ({
       ...hr,
+      processType: hr.processType === 'training' ? 'training' : 'regular',
       agentCodes: hrAgentsMap[hr.id] || [],
       teamLeaderName: tlMap[hr.teamLeaderId]?.name || '',
       teamLeaderBranch: tlMap[hr.teamLeaderId]?.branch || '',
+      teamLeaderProcessType: tlMap[hr.teamLeaderId]?.processType === 'training' ? 'training' : (hr.processType === 'training' ? 'training' : 'regular'),
       teamLeaderMobile: tlMap[hr.teamLeaderId]?.mobile || '',
       teamLeaderPhoto: tlMap[hr.teamLeaderId]?.profilePhoto || '',
       teamLeaderStreak: Number(tlMap[hr.teamLeaderId]?.tlStreakWeeks) || 1,
+      teamLeaderShowBadge: tlMap[hr.teamLeaderId]?.showTlBadge !== false,
       tlAssignedAt: hr.tlAssignedAt || hr.updatedAt || hr.createdAt || null,
       tlHistory: Array.isArray(hr.tlHistory) ? hr.tlHistory : []
     }));
@@ -119,10 +122,13 @@ router.post('/hr', async (req, res) => {
       teamLeaderId: assignedTlId,
       branchManagerId: assignedBmId,
       branch: assignedBranch,
+      processType: req.body.processType === 'training' ? 'training' : 'regular',
       referralCode,
       linkClicks: 0,
       canAccessQrCode: Boolean(req.body.canAccessQrCode || false),
       canAccessEnquiryLink: Boolean(req.body.canAccessEnquiryLink || false),
+      baseSalary: Number(req.body.baseSalary) || 0,
+      monthlyWorkingDays: Number(req.body.monthlyWorkingDays) || 26,
       approvalStatus: 'approved',
       createdAt: new Date().toISOString()
     };
@@ -175,10 +181,13 @@ router.put('/hr/:id', async (req, res) => {
     if (mobile !== undefined) hrUser.mobile = mobile;
     if (profilePhoto !== undefined) hrUser.profilePhoto = profilePhoto;
     if (branch !== undefined) hrUser.branch = branch;
+    if (req.body.processType !== undefined) hrUser.processType = req.body.processType === 'training' ? 'training' : 'regular';
     if (req.body.isFollowUpHr !== undefined) hrUser.isFollowUpHr = Boolean(req.body.isFollowUpHr);
     if (req.body.followUpAssignedSources !== undefined) hrUser.followUpAssignedSources = req.body.followUpAssignedSources;
     if (req.body.canAccessQrCode !== undefined) hrUser.canAccessQrCode = Boolean(req.body.canAccessQrCode);
     if (req.body.canAccessEnquiryLink !== undefined) hrUser.canAccessEnquiryLink = Boolean(req.body.canAccessEnquiryLink);
+    if (req.body.baseSalary !== undefined && req.body.baseSalary !== '') hrUser.baseSalary = Math.max(0, Number(req.body.baseSalary) || 0);
+    if (req.body.monthlyWorkingDays !== undefined && req.body.monthlyWorkingDays !== '') hrUser.monthlyWorkingDays = Math.max(1, Number(req.body.monthlyWorkingDays) || 26);
     if (password && password.trim()) {
       hrUser.passwordHash = 'dummy_hash_' + password;
     }
@@ -411,7 +420,7 @@ router.put('/:id/password', async (req, res) => {
       { id },
       { $set: { passwordHash: 'dummy_hash_' + newPassword } }
     );
-    
+
     res.json({ success: true, message: 'Password updated successfully' });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update password' });
@@ -535,9 +544,9 @@ router.get('/hr/:hrId/agents', async (req, res) => {
     const codes = agents.map(a => a.referralCode).filter(Boolean);
     const counts = codes.length
       ? await ApplicationModel.aggregate([
-          { $match: { referredBy: { $in: codes } } },
-          { $group: { _id: '$referredBy', count: { $sum: 1 } } }
-        ])
+        { $match: { referredBy: { $in: codes } } },
+        { $group: { _id: '$referredBy', count: { $sum: 1 } } }
+      ])
       : [];
     const countMap = Object.fromEntries(counts.map(c => [String(c._id).toUpperCase(), c.count]));
     res.json(agents.map(a => {
@@ -671,9 +680,9 @@ router.get('/agents/:agentId/subagents', async (req, res) => {
     const codes = subagents.map(a => a.referralCode).filter(Boolean);
     const counts = codes.length
       ? await ApplicationModel.aggregate([
-          { $match: { referredBy: { $in: codes } } },
-          { $group: { _id: '$referredBy', count: { $sum: 1 } } }
-        ])
+        { $match: { referredBy: { $in: codes } } },
+        { $group: { _id: '$referredBy', count: { $sum: 1 } } }
+      ])
       : [];
     const countMap = Object.fromEntries(counts.map(c => [String(c._id).toUpperCase(), c.count]));
     res.json(subagents.map(a => {
@@ -777,7 +786,7 @@ router.put('/:id/profile', async (req, res) => {
   try {
     const { id } = req.params;
     const { name, email, mobile, bankAccountNumber, bankIfscCode, bankName, bankBranch, accountHolderName, profilePhoto } = req.body;
-    
+
     const updateObj = {};
     if (name !== undefined) updateObj.name = name;
     if (mobile !== undefined) updateObj.mobile = mobile;
@@ -916,7 +925,7 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
 
     // Get HR user for click count
     const hrUser = await UserModel.findOne({ referralCode: new RegExp('^' + referralCode + '$', 'i'), role: { $in: ['hr', 'wfh_hr', 'agent'] } }).lean();
-    
+
     let codesRegex = [new RegExp('^' + referralCode + '$', 'i')];
     let agents = [];
     if (hrUser) {
@@ -974,9 +983,9 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       // Fix for old applications saved with the bug
       let actualHrIncentive = app.incentiveAmount;
       if (actualHrIncentive > 0 && Number(app.paymentAmount || app.feeAmount || 49) < 1499 && !job?.isFicFlow) {
-         if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
-             actualHrIncentive = fallbackHrIncentive;
-         }
+        if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
+          actualHrIncentive = fallbackHrIncentive;
+        }
       }
 
       const refAgent = (agents || []).find(a => a.referralCode && String(a.referralCode).toLowerCase() === String(app.referredBy).toLowerCase());
@@ -1094,12 +1103,12 @@ router.get('/branch-managers/:id/overview', async (req, res) => {
     const tlMap = Object.fromEntries(tls.map(t => [t.id, t]));
 
     // 2. All HRs under these TLs or direct under this BM
-    const hrs = await UserModel.find({ 
-      role: { $in: ['hr', 'wfh_hr'] }, 
+    const hrs = await UserModel.find({
+      role: { $in: ['hr', 'wfh_hr'] },
       $or: [
         { teamLeaderId: { $in: tlIds } },
         { branchManagerId: id }
-      ] 
+      ]
     }).sort({ createdAt: -1 }).lean();
     const hrCodes = hrs.map(h => (h.referralCode || '').toLowerCase()).filter(Boolean);
 
@@ -1113,12 +1122,12 @@ router.get('/branch-managers/:id/overview', async (req, res) => {
 
     // 3. Applications referred by any of this branch's HRs or their agents (exclude Payment Pending)
     const applications = allBranchCodes.length
-      ? await ApplicationModel.find({ 
-          referredBy: { $in: allBranchCodes.map(c => new RegExp('^' + c + '$', 'i')) },
-          status: { $ne: 'Payment Pending' }
-        })
-          .sort({ appliedAt: -1 })
-          .lean()
+      ? await ApplicationModel.find({
+        referredBy: { $in: allBranchCodes.map(c => new RegExp('^' + c + '$', 'i')) },
+        status: { $ne: 'Payment Pending' }
+      })
+        .sort({ appliedAt: -1 })
+        .lean()
       : [];
 
     // Populate candidate and job info for applications
@@ -1349,7 +1358,9 @@ router.get('/team-leaders', async (req, res) => {
 
       return {
         ...safe,
+        processType: tl.processType === 'training' ? 'training' : 'regular',
         tlStreakWeeks: Number(tl.tlStreakWeeks) || 1,
+        showTlBadge: tl.showTlBadge !== false,
         branchManagerName: bm ? bm.name : (tl.branch || 'Unassigned'),
         branchManagerEmail: bm ? bm.email : '',
         branch: tl.branch || (bm ? bm.branch : ''),
@@ -1390,6 +1401,7 @@ router.post('/team-leaders', async (req, res) => {
       email: email.toLowerCase(),
       mobile: mobile || '',
       branch: bmBranch || 'Main Branch',
+      processType: req.body.processType === 'training' ? 'training' : 'regular',
       branchManagerId: branchManagerId || null,
       passwordHash: 'dummy_hash_' + password,
       role: 'team_leader',
@@ -1405,7 +1417,7 @@ router.post('/team-leaders', async (req, res) => {
   }
 });
 
-// PUT Admin increment/reset Team Leader continuous weeks streak
+// PUT Admin increment/decrement/reset Team Leader continuous weeks streak
 router.put('/team-leaders/:id/streak', async (req, res) => {
   try {
     const { id } = req.params;
@@ -1418,8 +1430,10 @@ router.put('/team-leaders/:id/streak', async (req, res) => {
     let nextWeeks = current;
     if (action === 'reset') {
       nextWeeks = 1;
+    } else if (action === 'decrement') {
+      nextWeeks = Math.max(1, current - 1);
     } else if (action === 'set' && Number(weeks) >= 1) {
-      nextWeeks = Number(weeks);
+      nextWeeks = Math.max(1, Math.round(Number(weeks)));
     } else {
       nextWeeks = current + 1;
     }
@@ -1433,6 +1447,33 @@ router.put('/team-leaders/:id/streak', async (req, res) => {
   } catch (error) {
     console.error('Error updating TL streak:', error);
     res.status(500).json({ error: 'Failed to update TL streak.' });
+  }
+});
+
+// PUT Admin toggle whether Team Leader displays the TL badge
+router.put('/team-leaders/:id/badge', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { showTlBadge } = req.body || {};
+    const tl = await UserModel.findOne({ id, role: 'team_leader' }).lean();
+    if (!tl) {
+      return res.status(404).json({ error: 'Team Leader not found.' });
+    }
+    const nextShow = showTlBadge !== undefined ? Boolean(showTlBadge) : !(tl.showTlBadge !== false);
+    const updatedTl = await UserModel.findOneAndUpdate(
+      { id, role: 'team_leader' },
+      { $set: { showTlBadge: nextShow, updatedAt: new Date().toISOString() } },
+      { returnDocument: 'after' }
+    ).lean();
+    const { passwordHash, ...safe } = updatedTl;
+    res.json({
+      message: `TL badge ${nextShow ? 'enabled' : 'disabled'} for ${safe.name}.`,
+      showTlBadge: nextShow,
+      teamLeader: safe
+    });
+  } catch (error) {
+    console.error('Error toggling TL badge:', error);
+    res.status(500).json({ error: 'Failed to toggle TL badge.' });
   }
 });
 
@@ -1492,6 +1533,7 @@ router.put('/team-leaders/:id', async (req, res) => {
     if (name) tl.name = name;
     if (mobile !== undefined) tl.mobile = mobile;
     if (branch !== undefined) tl.branch = branch;
+    if (req.body.processType !== undefined) tl.processType = req.body.processType === 'training' ? 'training' : 'regular';
     if (branchManagerId !== undefined) tl.branchManagerId = branchManagerId;
     if (password && password.trim()) {
       tl.passwordHash = 'dummy_hash_' + password;
@@ -1612,9 +1654,9 @@ router.get('/team-leaders/:tlId/hrs', async (req, res) => {
     // Get applications counts referred by these HRs
     const counts = codes.length
       ? await ApplicationModel.aggregate([
-          { $match: { referredBy: { $in: codes } } },
-          { $group: { _id: '$referredBy', count: { $sum: 1 } } }
-        ])
+        { $match: { referredBy: { $in: codes } } },
+        { $group: { _id: '$referredBy', count: { $sum: 1 } } }
+      ])
       : [];
     const countMap = Object.fromEntries(counts.map(c => [String(c._id).toUpperCase(), c.count]));
 
@@ -1663,10 +1705,10 @@ router.get('/team-leaders/:tlId/overview', async (req, res) => {
     const codes = hrs.map(h => h.referralCode).filter(Boolean);
 
     const applications = codes.length
-      ? await ApplicationModel.find({ 
-          referredBy: { $in: codes },
-          status: { $ne: 'Payment Pending' }
-        }).sort({ appliedAt: -1 }).lean()
+      ? await ApplicationModel.find({
+        referredBy: { $in: codes },
+        status: { $ne: 'Payment Pending' }
+      }).sort({ appliedAt: -1 }).lean()
       : [];
 
     const candidateIds = applications.map(a => a.candidateId).filter(Boolean);
@@ -2204,11 +2246,158 @@ router.post('/fcm-token', async (req, res) => {
     if (role === 'admin') {
       const { saveAdminFcmToken } = require('../services/fcmService');
       await saveAdminFcmToken(token);
+      console.log('[FCM] Registered admin token:', String(token).slice(0, 18) + '...');
     }
     res.json({ success: true });
   } catch (err) {
     console.error('Error saving FCM token:', err);
     res.status(500).json({ error: 'Failed to save FCM token.' });
+  }
+});
+
+// GET Admin Notification Feed (Web + Mobile Notification Bell)
+router.get('/admin-notifications', async (req, res) => {
+  try {
+    const { getAdminNotificationsLog } = require('../services/fcmService');
+    const result = await getAdminNotificationsLog();
+    res.json(result);
+  } catch (err) {
+    console.error('Error fetching admin notifications:', err);
+    res.status(500).json({ error: 'Failed to fetch admin notifications.' });
+  }
+});
+
+// POST Mark Admin Notification(s) as Read
+router.post('/admin-notifications/read', async (req, res) => {
+  try {
+    const { id } = req.body || {};
+    const { markAdminNotificationsRead } = require('../services/fcmService');
+    const result = await markAdminNotificationsRead(id || null);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Error marking admin notifications read:', err);
+    res.status(500).json({ error: 'Failed to mark notifications read.' });
+  }
+});
+
+function getLastWeekKeyAndLabel() {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  const day = ist.getUTCDay();
+  const diffToCurrMon = day === 0 ? -6 : 1 - day;
+  const lastMon = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + diffToCurrMon - 7));
+  const lastSat = new Date(Date.UTC(lastMon.getUTCFullYear(), lastMon.getUTCMonth(), lastMon.getUTCDate() + 5));
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmt = (d) => `${String(d.getUTCDate()).padStart(2, '0')} ${months[d.getUTCMonth()]}`;
+  const shortLabel = `${fmt(lastMon)} - ${fmt(lastSat)}`;
+  const key = lastMon.toISOString().slice(0, 10);
+  return { weekKey: key, weekLabel: shortLabel, fullWeekLabel: `${shortLabel} ${lastSat.getUTCFullYear()}` };
+}
+
+// GET Admin-chosen Last Week Top Performers (1 per branch) + History
+router.get('/top-performers', async (req, res) => {
+  try {
+    const fallbackWeek = getLastWeekKeyAndLabel();
+    const record = await GlobalSettingsModel.findOne({ type: 'LAST_WEEK_TOP_PERFORMERS' }).lean();
+    const saved = record?.data && typeof record.data === 'object' ? record.data : {};
+    const rawWinners = Array.isArray(saved.winners) ? saved.winners : [];
+    const hrIds = rawWinners.map((w) => w.hrId).filter(Boolean);
+    const hrDocs = hrIds.length > 0
+      ? await UserModel.find({ id: { $in: hrIds } }).select('id name profilePhoto branch role processType referralCode').lean()
+      : [];
+    const hrMap = new Map(hrDocs.map((h) => [String(h.id), h]));
+
+    const winners = rawWinners.map((w) => {
+      const live = w.hrId ? hrMap.get(String(w.hrId)) : null;
+      return {
+        ...w,
+        name: live?.name || w.name || 'Top Performer',
+        profilePhoto: live?.profilePhoto || w.profilePhoto || '',
+        referralCode: live?.referralCode || w.referralCode || '',
+        processType: live?.processType || w.processType || 'regular',
+      };
+    });
+
+    res.json({
+      weekKey: saved.weekKey || fallbackWeek.weekKey,
+      weekLabel: saved.weekLabel || fallbackWeek.weekLabel,
+      fullWeekLabel: saved.fullWeekLabel || fallbackWeek.fullWeekLabel,
+      winners,
+      history: Array.isArray(saved.history) ? saved.history : [],
+      updatedAt: saved.updatedAt || '',
+    });
+  } catch (err) {
+    console.error('Error fetching top performers:', err);
+    res.status(500).json({ error: 'Failed to fetch top performers.' });
+  }
+});
+
+// PUT Save Admin-chosen Last Week Top Performers (supports multiple HRs per branch)
+router.put('/top-performers', async (req, res) => {
+  try {
+    const fallbackWeek = getLastWeekKeyAndLabel();
+    const { weekKey, weekLabel, fullWeekLabel, winners = [] } = req.body || {};
+    const finalWeekKey = String(weekKey || fallbackWeek.weekKey).trim();
+    const finalWeekLabel = String(weekLabel || fallbackWeek.weekLabel).trim();
+    const finalFullWeekLabel = String(fullWeekLabel || fallbackWeek.fullWeekLabel).trim();
+
+    const cleanInput = Array.isArray(winners) ? winners.filter((w) => w && w.branch && (w.hrId || w.name)) : [];
+    const hrIds = cleanInput.map((w) => w.hrId).filter(Boolean);
+    const hrDocs = hrIds.length > 0
+      ? await UserModel.find({ id: { $in: hrIds } }).select('id name profilePhoto branch role processType referralCode').lean()
+      : [];
+    const hrMap = new Map(hrDocs.map((h) => [String(h.id), h]));
+
+    // Allow multiple winners per branch while preventing duplicate entries of the same HR in the same branch
+    const seenKeys = new Set();
+    const enrichedWinners = [];
+    cleanInput.forEach((w) => {
+      const bKey = String(w.branch || '').trim();
+      const bLower = bKey.toLowerCase();
+      if (!bKey) return;
+      const live = w.hrId ? hrMap.get(String(w.hrId)) : null;
+      const resolvedId = live?.id || String(w.hrId || '');
+      const resolvedName = live?.name || String(w.name || '').trim();
+      const dedupeKey = `${bLower}::${(resolvedId || resolvedName).toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+      enrichedWinners.push({
+        branch: bKey,
+        hrId: resolvedId,
+        name: resolvedName,
+        referralCode: live?.referralCode || String(w.referralCode || ''),
+        profilePhoto: live?.profilePhoto || String(w.profilePhoto || ''),
+        processType: live?.processType || w.processType || 'regular',
+        badgeTitle: String(w.badgeTitle || '🌟 Top Performer').trim() || '🌟 Top Performer',
+      });
+    });
+
+    const nowIso = new Date().toISOString();
+    const existing = await GlobalSettingsModel.findOne({ type: 'LAST_WEEK_TOP_PERFORMERS' }).lean();
+    const prevHistory = Array.isArray(existing?.data?.history) ? existing.data.history : [];
+    const filteredHistory = prevHistory.filter((h) => String(h.weekKey) !== finalWeekKey);
+    const nextHistory = enrichedWinners.length > 0
+      ? [{ weekKey: finalWeekKey, weekLabel: finalWeekLabel, fullWeekLabel: finalFullWeekLabel, winners: enrichedWinners, savedAt: nowIso }, ...filteredHistory].slice(0, 20)
+      : prevHistory;
+
+    const payload = {
+      weekKey: finalWeekKey,
+      weekLabel: finalWeekLabel,
+      fullWeekLabel: finalFullWeekLabel,
+      winners: enrichedWinners,
+      history: nextHistory,
+      updatedAt: nowIso,
+    };
+
+    await GlobalSettingsModel.findOneAndUpdate(
+      { type: 'LAST_WEEK_TOP_PERFORMERS' },
+      { $set: { data: payload } },
+      { upsert: true }
+    );
+
+    res.json({ success: true, ...payload });
+  } catch (err) {
+    console.error('Error saving top performers:', err);
+    res.status(500).json({ error: 'Failed to save top performers.' });
   }
 });
 

@@ -1,17 +1,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Megaphone,
+  Package,
   Users, UserPlus, Clock, CheckCircle2, ShieldCheck, Mail, Phone, MapPin, Building2,
   RefreshCw, FileText, CheckCircle, Briefcase, Filter, Search, Award, TrendingUp, ChevronRight,
   LayoutDashboard, CalendarDays, Gift, ArrowLeft, ExternalLink, X, Code, FileCheck, Download, Calendar, Wallet, LogOut, Flame,
-  Trash2
+  Trash2, DollarSign, Receipt
 } from 'lucide-react';
 import BranchItProjectsTab from './BranchItProjectsTab';
 import ManipalPayoutManager from './ManipalPayoutManager';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import AdsManager from './AdsManager';
+import AssetsManager from './AssetsManager';
+import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
+import OfficeExpensesManager from './OfficeExpensesManager';
+import ItTeamAdminManager from './ItTeamAdminManager';
 import OfferLettersManager from './OfferLettersManager';
 import BankProofAdminManager from './BankProofAdminManager';
+import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -93,20 +99,36 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   const [selectedHrForCandidateBreakdown, setSelectedHrForCandidateBreakdown] = useState(null);
   const [statusModalApp, setStatusModalApp] = useState(null);
   const [newAppStatus, setNewAppStatus] = useState('');
+  const [rejectionReason, setRejectionReason] = useState('');
   const [savingStatus, setSavingStatus] = useState(false);
 
   const handleUpdateStatus = async () => {
     if (!statusModalApp || !newAppStatus) return;
+    const isRejected = String(newAppStatus || '').toLowerCase().trim() === 'rejected';
+    const cleanReason = String(rejectionReason || '').trim();
+    if (isRejected && cleanReason.length < 2) {
+      alert('Please enter a Rejection Reason before marking as Rejected.');
+      return;
+    }
     try {
       setSavingStatus(true);
       const res = await fetch(`${API_URL}/api/applications/${statusModalApp.id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newAppStatus })
+        body: JSON.stringify({
+          status: newAppStatus,
+          rejectionReason: isRejected ? cleanReason : '',
+          adminNotes: isRejected ? `Rejected: ${cleanReason}` : undefined,
+          updatedByName: currentUser?.name || 'Branch Manager'
+        })
       });
       if (res.ok) {
         setStatusModalApp(null);
+        setRejectionReason('');
         fetchOverview();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Failed to update status');
       }
     } catch (e) {
       console.error(e);
@@ -810,6 +832,66 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           )}
         </button>
 
+        <button
+          className={`nav-item ${activeTab === 'assets' ? 'active' : ''}`}
+          onClick={() => handleTabChange('assets')}
+          style={{
+            background: activeTab === 'assets' ? 'rgba(13, 148, 136, 0.14)' : undefined,
+            color: activeTab === 'assets' ? '#0d9488' : undefined,
+            fontWeight: activeTab === 'assets' ? 700 : undefined
+          }}
+        >
+          <Package size={18} color={activeTab === 'assets' ? '#0d9488' : undefined} /> Assets 📦
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_attendance' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_attendance')}
+          style={{
+            background: activeTab === 'hr_attendance' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+            color: activeTab === 'hr_attendance' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'hr_attendance' ? 700 : undefined
+          }}
+        >
+          <Clock size={18} color={activeTab === 'hr_attendance' ? '#2563eb' : undefined} /> HR Attendance ⏰
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_salary' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_salary')}
+          style={{
+            background: activeTab === 'hr_salary' ? 'rgba(5, 150, 105, 0.14)' : undefined,
+            color: activeTab === 'hr_salary' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_salary' ? 700 : undefined
+          }}
+        >
+          <DollarSign size={18} color={activeTab === 'hr_salary' ? '#059669' : undefined} /> HR Salary 💰
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'office_expenses' ? 'active' : ''}`}
+          onClick={() => handleTabChange('office_expenses')}
+          style={{
+            background: activeTab === 'office_expenses' ? 'rgba(234, 88, 12, 0.14)' : undefined,
+            color: activeTab === 'office_expenses' ? '#ea580c' : undefined,
+            fontWeight: activeTab === 'office_expenses' ? 700 : undefined
+          }}
+        >
+          <Receipt size={18} color={activeTab === 'office_expenses' ? '#ea580c' : undefined} /> Office Expenses 🧾
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'it_team_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('it_team_reports')}
+          style={{
+            background: activeTab === 'it_team_reports' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+            color: activeTab === 'it_team_reports' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'it_team_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'it_team_reports' ? '#2563eb' : undefined} /> IT Daily Reports 👨‍💻
+        </button>
+
         {canAccessManipalPayout && (
           <button
             className={`nav-item ${activeTab === 'manipal_payout' ? 'active' : ''}`}
@@ -906,6 +988,24 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           <div style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', padding: '12px 16px', borderRadius: '8px', marginBottom: '1.5rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <CheckCircle2 size={18} color="#059669" /> {successMsg}
           </div>
+        )}
+
+        {/* Branch Manager Personal Quick Attendance Bar */}
+        {!onBack && activeTab !== 'hr_attendance' && (
+          <QuickAttendanceBar
+            API_URL={API_URL}
+            currentUser={currentUser}
+            showToast={(msg, type) => {
+              if (type === 'error') {
+                setError(msg);
+                setTimeout(() => setError(''), 3500);
+              } else {
+                setSuccessMsg(msg);
+                setTimeout(() => setSuccessMsg(''), 3500);
+              }
+            }}
+            onOpenFullAttendance={() => setActiveTab('hr_attendance')}
+          />
         )}
 
         {loading ? (
@@ -1242,33 +1342,177 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               )}
             </div>
 
-            {/* Branch Health Banner */}
-            <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '16px', padding: '2rem', color: '#fff', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.2)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
-                <div>
-                  <span style={{ background: '#0284c7', padding: '4px 12px', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                    Branch Operational Status
-                  </span>
-                  <h2 style={{ fontSize: '1.6rem', fontWeight: 800, margin: '12px 0 6px 0' }}>
-                    {currentUser.branch || 'Bangalore'} Branch Operations
-                  </h2>
-                  <p style={{ color: '#94a3b8', fontSize: '0.9rem', margin: 0, maxWidth: '600px' }}>
-                    Overseeing {kpis.totalTls} Team Leaders, {kpis.totalHrs} HR Executives, and {kpis.totalApplications} Candidate Pipelines.
-                  </p>
-                </div>
+            {/* Today's Key Statuses Table (Document Submission, Selected, Enrollment) */}
+            {(() => {
+              const now = new Date();
+              const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+              const toLocalYmd = (dtVal) => {
+                if (!dtVal) return '';
+                const d = new Date(dtVal);
+                if (isNaN(d.getTime())) return '';
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+              };
+              const isTargetStatus = (statusStr) => {
+                const s = String(statusStr || '').toLowerCase().trim();
+                if (!s || s.includes('l1') || s.includes('l2')) return false;
+                if (s.includes('document')) return 'document';
+                if (s.includes('enroll')) return 'enrollment';
+                if (s === 'selected' || s === 'final selected' || s.includes('select') || s === 'closed' || s === 'joined' || s === 'hired' || s === 'converted' || s === 'joined manipal') return 'selected';
+                return false;
+              };
 
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                  <div style={{ background: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '1rem 1.5rem', textAlign: 'center', border: '1px solid rgba(255,255,255,0.1)' }}>
-                    <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#38bdf8' }}>{kpis.totalApplications}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Total Applied</div>
+              const hrByCode = {};
+              (hrs || []).forEach((h) => {
+                if (h.referralCode) hrByCode[String(h.referralCode).toLowerCase().trim()] = h.name;
+              });
+
+              const todayStatusApps = (validApplications || []).filter((app) => {
+                if (!isTargetStatus(app.status)) return false;
+                const candidateDates = [
+                  app.statusUpdatedAt,
+                  app.selectedAt,
+                  app.closedAt,
+                  app.updatedAt,
+                  app.appliedAt,
+                  app.createdAt
+                ];
+                return candidateDates.some((dt) => toLocalYmd(dt) === todayYmd);
+              });
+
+              const docCount = todayStatusApps.filter(a => isTargetStatus(a.status) === 'document').length;
+              const selCount = todayStatusApps.filter(a => isTargetStatus(a.status) === 'selected').length;
+              const enrCount = todayStatusApps.filter(a => isTargetStatus(a.status) === 'enrollment').length;
+
+              return (
+                <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)', overflow: 'hidden' }}>
+                  <div style={{
+                    background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+                    padding: '1.15rem 1.4rem',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px'
+                  }}>
+                    <div>
+                      <span style={{ background: '#0284c7', padding: '3px 10px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                        Today&apos;s Status Updates • {currentUser.branch || 'Branch'}
+                      </span>
+                      <h3 style={{ margin: '6px 0 0', fontSize: '1.15rem', fontWeight: 800, color: '#ffffff' }}>
+                        Today&apos;s Document Submission, Selected &amp; Enrollment ({todayStatusApps.length})
+                      </h3>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ background: 'rgba(6, 182, 212, 0.2)', border: '1px solid rgba(34, 211, 238, 0.4)', color: '#67e8f9', padding: '4px 10px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 800 }}>
+                        📄 Document Submit: {docCount}
+                      </span>
+                      <span style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(52, 211, 153, 0.4)', color: '#6ee7b7', padding: '4px 10px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 800 }}>
+                        ✅ Selected: {selCount}
+                      </span>
+                      <span style={{ background: 'rgba(139, 92, 246, 0.22)', border: '1px solid rgba(167, 139, 250, 0.45)', color: '#ddd6fe', padding: '4px 10px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 800 }}>
+                        📝 Enrollment: {enrCount}
+                      </span>
+                    </div>
                   </div>
-                  <div style={{ background: 'rgba(255,255,255,0.08)', borderRadius: '12px', padding: '1rem 1.5rem', textAlign: 'center', border: '1px solid rgba(255,255,255,0.1)' }}>
-                    <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#4ade80' }}>{kpis.selectedCandidates}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Selected / Joined</div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                          <th style={{ padding: '12px 14px', textAlign: 'center', fontSize: '0.78rem', fontWeight: 800, color: '#475569', width: '60px' }}>S.No</th>
+                          <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>Candidate Details</th>
+                          <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>Applied Job</th>
+                          <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>Company</th>
+                          <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>HR Reference</th>
+                          <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {todayStatusApps.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" style={{ textAlign: 'center', padding: '2rem', color: '#64748b', fontSize: '0.9rem', fontWeight: 600 }}>
+                              No Document Submission, Selected, or Enrollment updates today yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          todayStatusApps.map((app, idx) => {
+                            const kind = isTargetStatus(app.status);
+                            const refCode = String(app.referredBy || '').trim();
+                            const hrName = app.hrName || hrByCode[refCode.toLowerCase()] || '';
+                            const badgeStyle = kind === 'selected'
+                              ? { bg: '#dcfce7', color: '#15803d', border: '#86efac' }
+                              : kind === 'enrollment'
+                              ? { bg: '#ede9fe', color: '#6d28d9', border: '#c4b5fd' }
+                              : { bg: '#cffafe', color: '#0e7490', border: '#67e8f9' };
+
+                            return (
+                              <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                                  {idx + 1}
+                                </td>
+                                <td style={{ padding: '12px 14px' }}>
+                                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.92rem' }}>
+                                    {app.candidateName || app.candidateDetails?.name || 'Candidate'}
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', fontSize: '0.76rem' }}>
+                                    {(app.candidateMobile || app.candidateDetails?.mobile) && (
+                                      <span style={{ background: '#d1fae5', color: '#047857', padding: '2px 7px', borderRadius: '6px', fontWeight: 700 }}>
+                                        📱 {app.candidateMobile || app.candidateDetails?.mobile}
+                                      </span>
+                                    )}
+                                    {(app.candidateEmail || app.candidateDetails?.email) && (
+                                      <span style={{ background: '#dbeafe', color: '#1d4ed8', padding: '2px 7px', borderRadius: '6px', fontWeight: 700 }}>
+                                        ✉️ {app.candidateEmail || app.candidateDetails?.email}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td style={{ padding: '12px 14px', fontWeight: 700, color: '#1e293b', fontSize: '0.86rem' }}>
+                                  {app.jobTitle || '—'}
+                                </td>
+                                <td style={{ padding: '12px 14px', fontWeight: 700, color: '#334155', fontSize: '0.86rem' }}>
+                                  {app.companyName || '—'}
+                                </td>
+                                <td style={{ padding: '12px 14px' }}>
+                                  {hrName || refCode ? (
+                                    <div>
+                                      {hrName && <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.84rem' }}>👤 {hrName}</div>}
+                                      {refCode && (
+                                        <span style={{ display: 'inline-block', marginTop: '2px', background: '#fef3c7', color: '#b45309', padding: '1px 7px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 800 }}>
+                                          {refCode}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Direct</span>
+                                  )}
+                                </td>
+                                <td style={{ padding: '12px 14px' }}>
+                                  <span style={{
+                                    display: 'inline-block',
+                                    background: badgeStyle.bg,
+                                    color: badgeStyle.color,
+                                    border: `1px solid ${badgeStyle.border}`,
+                                    padding: '4px 10px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 800,
+                                    whiteSpace: 'nowrap'
+                                  }}>
+                                    {app.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 2 Leadership Boards: Top Applications Received & Top Closers (Branch HRs Only) */}
             {(() => {
@@ -1886,6 +2130,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                         <thead>
                           <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                            <th style={{ padding: '12px 14px', textAlign: 'center', width: '56px' }}>S.No</th>
                             <th style={{ padding: '12px 16px' }}>HR Name</th>
                             <th style={{ padding: '12px 16px' }}>Referral Code</th>
                             <th style={{ padding: '12px 16px' }}>Upcoming Candidates</th>
@@ -1896,13 +2141,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                         <tbody>
                           {(tlOverviewData.hrs || []).length === 0 ? (
                             <tr>
-                              <td colSpan="5" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                              <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                                 No HRs assigned under this Team Leader yet.
                               </td>
                             </tr>
                           ) : (
-                            tlOverviewData.hrs.map((hrItem) => (
+                            tlOverviewData.hrs.map((hrItem, idx) => (
                               <tr key={hrItem.hrId} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                                  {idx + 1}
+                                </td>
                                 <td style={{ padding: '14px 16px' }}>
                                   <div style={{ fontWeight: 700, color: '#0f172a' }}>{hrItem.hrName}</div>
                                   <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>HR</div>
@@ -2084,6 +2332,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                 <thead>
                   <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                    <th style={{ padding: '12px 14px', textAlign: 'center', width: '56px' }}>S.No</th>
                     <th style={{ padding: '12px 16px' }}>HR Name</th>
                     <th style={{ padding: '12px 16px' }}>Contact</th>
                     <th style={{ padding: '12px 16px' }}>Assigned Team Leader</th>
@@ -2096,13 +2345,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 <tbody>
                   {hrs.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan="8" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                         No HRs added under your branch yet. Click <strong>+ Add New HR</strong> to create your first HR!
                       </td>
                     </tr>
                   ) : (
-                    hrs.map(hr => (
+                    hrs.map((hr, idx) => (
                       <tr key={hr.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                          {idx + 1}
+                        </td>
                         <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0f172a' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f0fdf4', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.85rem' }}>
@@ -2418,6 +2670,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                 <thead>
                   <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                    <th style={{ padding: '12px 14px', textAlign: 'center', width: '56px' }}>S.No</th>
                     <th style={{ padding: '12px 16px' }}>Candidate Name</th>
                     <th style={{ padding: '12px 16px' }}>Contact</th>
                     <th style={{ padding: '12px 16px' }}>Job Role & Company</th>
@@ -2429,13 +2682,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 <tbody>
                   {filteredApps.length === 0 ? (
                     <tr>
-                      <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                         No matching candidate applications found for this branch.
                       </td>
                     </tr>
                   ) : (
-                    filteredApps.map(app => (
+                    filteredApps.map((app, idx) => (
                       <tr key={app.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                          {idx + 1}
+                        </td>
                         <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0f172a' }}>
                           {app.candidateName}
                         </td>
@@ -2800,6 +3056,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                      <th style={{ padding: '12px 14px', textAlign: 'center', width: '56px' }}>S.No</th>
                       <th style={{ padding: '12px 16px' }}>Candidate Details</th>
                       <th style={{ padding: '12px 16px' }}>Job Role & Company</th>
                       <th style={{ padding: '12px 16px' }}>Referring HR</th>
@@ -2810,13 +3067,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <tbody>
                     {branchClosedApps.length === 0 ? (
                       <tr>
-                        <td colSpan="5" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                        <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                           No candidates closed/selected in this branch yet.
                         </td>
                       </tr>
                     ) : (
                       branchClosedApps.map((app, idx) => (
                         <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                            {idx + 1}
+                          </td>
                           <td style={{ padding: '14px 16px' }}>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{app.candidateName}</div>
                             <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{app.candidateEmail}</div>
@@ -2899,6 +3159,43 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             currentUser={currentUser}
             companies={companies}
             jobs={jobs}
+          />
+        )}
+
+        {activeTab === 'assets' && (
+          <AssetsManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            branch={currentUser?.branch || cleanManagerBranch}
+          />
+        )}
+
+        {(activeTab === 'hr_attendance' || activeTab === 'hr_salary') && (
+          <HrAttendanceSalaryManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            branch={currentUser?.branch || cleanManagerBranch}
+            defaultSection={activeTab === 'hr_salary' ? 'salary' : 'attendance'}
+          />
+        )}
+
+        {activeTab === 'office_expenses' && (
+          <OfficeExpensesManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            branch={currentUser?.branch || cleanManagerBranch}
+          />
+        )}
+
+        {activeTab === 'it_team_reports' && (
+          <ItTeamAdminManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            branch={currentUser?.branch || cleanManagerBranch}
           />
         )}
       </div>
@@ -3035,6 +3332,20 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <option value="Rejected">Rejected</option>
                 </select>
               </div>
+              {newAppStatus === 'Rejected' && (
+                <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '10px', border: '1.5px solid #fca5a5', marginBottom: '1rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '6px' }}>
+                    ❌ Rejection Reason * (Required)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter exact rejection reason..."
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fca5a5', fontSize: '0.85rem', resize: 'vertical' }}
+                  />
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                 <button className="btn-secondary" style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }} onClick={() => setStatusModalApp(null)} disabled={savingStatus}>Cancel</button>
                 <button className="btn-primary" style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#0284c7', color: '#fff', fontWeight: 700, cursor: savingStatus ? 'not-allowed' : 'pointer' }} onClick={handleUpdateStatus} disabled={savingStatus}>

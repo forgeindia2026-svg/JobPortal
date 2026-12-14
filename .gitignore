@@ -9,4 +9,7 @@ data_store.json
 
 *.apk
 server/uploads/
+server/firebase-service-account.json
+server/scratch_*.js
+~$*
 scratch/

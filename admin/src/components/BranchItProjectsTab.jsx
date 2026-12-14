@@ -854,7 +854,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
           /* VIEW MODE 1: BY PROJECTS (With assigned team members)                    */
           /* ========================================================================= */
           <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            {groupedProjects.map((proj) => {
+            {groupedProjects.map((proj, pIdx) => {
               const isExpanded = expandedProjectId === proj.name;
               const isCompleted = proj.status === 'Completed';
 
@@ -886,6 +886,21 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                   >
                     <div style={{ flex: 1, paddingRight: '1rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          minWidth: '28px',
+                          height: '24px',
+                          padding: '0 8px',
+                          borderRadius: '999px',
+                          background: '#0f172a',
+                          color: '#ffffff',
+                          fontSize: '0.75rem',
+                          fontWeight: 800
+                        }}>
+                          #{pIdx + 1}
+                        </span>
                         <span style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
                           📁 {proj.name}
                         </span>
@@ -961,6 +976,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                           <thead>
                             <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#64748b', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                              <th style={{ padding: '10px 12px', textAlign: 'center', width: '52px' }}>S.No</th>
                               <th style={{ padding: '10px 14px' }}>Member Name</th>
                               <th style={{ padding: '10px 14px' }}>Role</th>
                               <th style={{ padding: '10px 14px' }}>Individual Status</th>
@@ -970,11 +986,14 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                             </tr>
                           </thead>
                           <tbody>
-                            {proj.members.map((m) => {
+                            {proj.members.map((m, mIdx) => {
                               const deadlineInfo = getDeadlineStatus(m.deadline, m.status);
                               const proofUrl = m.emailProofUrl ? `${resolvedApi}${m.emailProofUrl}` : null;
                               return (
                                 <tr key={m.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                  <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                                    {mIdx + 1}
+                                  </td>
                                   <td style={{ padding: '12px 14px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                       <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: '#0284c7', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.8rem' }}>
@@ -1058,7 +1077,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
           /* VIEW MODE 2: BY EMPLOYEES (With assigned projects)                      */
           /* ========================================================================= */
           <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            {groupedEmployees.map((emp) => {
+            {groupedEmployees.map((emp, eIdx) => {
               const isExpanded = expandedMemberName === emp.name;
               return (
                 <div
@@ -1086,6 +1105,21 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        minWidth: '28px',
+                        height: '24px',
+                        padding: '0 8px',
+                        borderRadius: '999px',
+                        background: '#0f172a',
+                        color: '#ffffff',
+                        fontSize: '0.75rem',
+                        fontWeight: 800
+                      }}>
+                        #{eIdx + 1}
+                      </span>
                       <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'linear-gradient(135deg, #0284c7, #0369a1)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.1rem' }}>
                         {(emp.name || 'E')[0].toUpperCase()}
                       </div>
@@ -1119,7 +1153,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                         Projects Assigned to {emp.name} ({emp.projects.length})
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {emp.projects.map((ep) => {
+                        {emp.projects.map((ep, epIdx) => {
                           const isCompleted = ep.status === 'Completed';
                           const proofUrl = ep.emailProofUrl ? `${resolvedApi}${ep.emailProofUrl}` : null;
                           return (
@@ -1139,7 +1173,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                             >
                               <div style={{ flex: 1 }}>
                                 <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.92rem' }}>
-                                  📁 {ep.projectName}
+                                  <span style={{ color: '#64748b', marginRight: '6px' }}>{epIdx + 1}.</span>📁 {ep.projectName}
                                 </div>
                                 <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
                                   Role: <strong style={{ color: '#334155' }}>{ep.memberRole || emp.role}</strong>
@@ -1216,6 +1250,7 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <th style={{ padding: '14px 12px', textAlign: 'center', width: '56px' }}>S.No</th>
                     <th style={{ padding: '14px 18px' }}>IT Member</th>
                     {/* DEDICATED BRANCH & MANAGER COLUMN (Eliminates Admin Confusion!) */}
                     <th style={{ padding: '14px 18px' }}>Branch & Manager</th>
@@ -1228,12 +1263,15 @@ export default function BranchItProjectsTab({ API_URL, currentUser }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredProjects.map((proj) => {
+                  {filteredProjects.map((proj, dIdx) => {
                     const deadlineInfo = getDeadlineStatus(proj.deadline, proj.status);
                     const proofUrl = proj.emailProofUrl ? `${resolvedApi}${proj.emailProofUrl}` : null;
 
                     return (
                       <tr key={proj.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s ease' }} onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                        <td style={{ padding: '16px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                          {dIdx + 1}
+                        </td>
                         {/* Member */}
                         <td style={{ padding: '16px 18px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

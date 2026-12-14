@@ -44,7 +44,8 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
 
   // Add Team Leader Modal (For designated branch)
   const [tlModalOpen, setTlModalOpen] = useState(false);
-  const [tlForm, setTlForm] = useState({ name: '', email: '', password: '', mobile: '', branchManagerId: '', branch: '' });
+  const [editingTl, setEditingTl] = useState(null);
+  const [tlForm, setTlForm] = useState({ name: '', email: '', password: '', mobile: '', branchManagerId: '', branch: '', processType: 'regular' });
   const [tlSaving, setTlSaving] = useState(false);
   const [tlError, setTlError] = useState('');
 
@@ -257,7 +258,7 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
     }
   };
 
-  // --- Team Leader Creation Handler ---
+  // --- Team Leader Creation / Edit Handler ---
   const handleSaveTl = async (e) => {
     e.preventDefault();
     setTlSaving(true);
@@ -265,27 +266,40 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
 
     try {
       const targetBm = selectedBm || bms.find(b => b.id === tlForm.branchManagerId);
-      const res = await fetch(`${API_URL}/api/users/team-leaders`, {
-        method: 'POST',
+      const isEdit = Boolean(editingTl && editingTl.id);
+      const url = isEdit
+        ? `${API_URL}/api/users/team-leaders/${editingTl.id}`
+        : `${API_URL}/api/users/team-leaders`;
+      const method = isEdit ? 'PUT' : 'POST';
+
+      const payload = {
+        ...tlForm,
+        processType: tlForm.processType === 'training' ? 'training' : 'regular',
+        branchManagerId: targetBm ? targetBm.id : (tlForm.branchManagerId || ''),
+        branch: targetBm ? (targetBm.branch || targetBm.location) : tlForm.branch
+      };
+      if (isEdit && !payload.password) delete payload.password;
+
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...tlForm,
-          branchManagerId: targetBm ? targetBm.id : '',
-          branch: targetBm ? (targetBm.branch || targetBm.location) : tlForm.branch
-        })
+        body: JSON.stringify(payload)
       });
       const resData = await res.json();
       if (res.ok) {
-        showSuccess(`Team Leader "${tlForm.name}" created for ${targetBm ? targetBm.branch : 'branch'}!`);
+        showSuccess(isEdit
+          ? `Team Leader "${tlForm.name}" updated (${payload.processType === 'training' ? 'Training Process' : 'Regular Process'})!`
+          : `Team Leader "${tlForm.name}" created for ${targetBm ? targetBm.branch : 'branch'}!`);
         setTlModalOpen(false);
-        setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: '', branch: '' });
+        setEditingTl(null);
+        setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: '', branch: '', processType: 'regular' });
         fetchHierarchy();
         if (onRefresh) onRefresh();
       } else {
-        setTlError(resData.error || 'Failed to create Team Leader');
+        setTlError(resData.error || `Failed to ${isEdit ? 'update' : 'create'} Team Leader`);
       }
     } catch (err) {
-      setTlError('Network error creating Team Leader');
+      setTlError('Network error saving Team Leader');
     } finally {
       setTlSaving(false);
     }
@@ -880,7 +894,8 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                 </button>
                 <button
                   onClick={() => {
-                    setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: selectedBm.id, branch: selectedBm.branch || '' });
+                    setEditingTl(null);
+                    setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: selectedBm.id, branch: selectedBm.branch || '', processType: 'regular' });
                     setTlModalOpen(true);
                   }}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 16px', background: 'linear-gradient(135deg, #0284c7, #0369a1)', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '0.85rem', boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)' }}
@@ -969,7 +984,8 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                 </div>
                 <button
                   onClick={() => {
-                    setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: selectedBm.id, branch: selectedBm.branch || '' });
+                    setEditingTl(null);
+                    setTlForm({ name: '', email: '', password: '', mobile: '', branchManagerId: selectedBm.id, branch: selectedBm.branch || '', processType: 'regular' });
                     setTlModalOpen(true);
                   }}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'linear-gradient(135deg, #0ea5e9, #0284c7)', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}
@@ -1004,10 +1020,21 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                           <td style={{ padding: '14px 16px' }}>
                             <div
                               onClick={() => handleOpenTlDetails(tl.id)}
-                              style={{ fontWeight: 800, color: '#0284c7', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                              style={{ fontWeight: 800, color: '#0284c7', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
                               title="Click to view Team HRs & Candidates"
                             >
                               <span>{tl.name}</span>
+                              <span style={{
+                                fontSize: '0.68rem',
+                                background: tl.processType === 'training' ? '#f5f3ff' : '#f0fdf4',
+                                color: tl.processType === 'training' ? '#6d28d9' : '#15803d',
+                                border: tl.processType === 'training' ? '1px solid #ddd6fe' : '1px solid #bbf7d0',
+                                padding: '1px 7px',
+                                borderRadius: '999px',
+                                fontWeight: 800
+                              }}>
+                                {tl.processType === 'training' ? '🎓 Training' : '💼 Regular'}
+                              </span>
                               <span style={{ fontSize: '0.72rem', background: '#e0f2fe', color: '#0369a1', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
                                 View Team ➔
                               </span>
@@ -1091,13 +1118,14 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                     onClick={async () => {
                                       setActionLoading(tl.id);
                                       try {
-                                        const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                        const nextShow = !(tl.showTlBadge !== false);
+                                        const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/badge`, {
                                           method: 'PUT',
                                           headers: { 'Content-Type': 'application/json' },
-                                          body: JSON.stringify({ action: 'increment' })
+                                          body: JSON.stringify({ showTlBadge: nextShow })
                                         });
                                         if (r.ok) {
-                                          showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                          showSuccess(`TL Badge ${nextShow ? 'ON' : 'OFF'} for "${tl.name}"!`);
                                           fetchHierarchy();
                                           if (onRefresh) onRefresh();
                                         }
@@ -1106,11 +1134,76 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                       }
                                     }}
                                     disabled={actionLoading === tl.id}
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 10px', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
-                                    title="Continue TL for next week (+1 Streak Week)"
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '6px 10px',
+                                      background: tl.showTlBadge !== false ? '#fef08a' : '#f1f5f9',
+                                      color: tl.showTlBadge !== false ? '#854d0e' : '#64748b',
+                                      border: tl.showTlBadge !== false ? '1px solid #facc15' : '1px solid #cbd5e1',
+                                      borderRadius: '6px',
+                                      fontWeight: 800,
+                                      fontSize: '0.78rem',
+                                      cursor: 'pointer'
+                                    }}
+                                    title="Toggle TL Badge visibility on Leaderboard"
                                   >
-                                    🔥 Wk {tl.tlStreakWeeks || 1} (+1)
+                                    👑 TL: {tl.showTlBadge !== false ? 'ON' : 'OFF'}
                                   </button>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '2px 4px' }}>
+                                    <button
+                                      onClick={async () => {
+                                        setActionLoading(tl.id);
+                                        try {
+                                          const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                            method: 'PUT',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ action: 'decrement' })
+                                          });
+                                          if (r.ok) {
+                                            showSuccess(`Team Leader "${tl.name}" streak reduced!`);
+                                            fetchHierarchy();
+                                            if (onRefresh) onRefresh();
+                                          }
+                                        } finally {
+                                          setActionLoading(null);
+                                        }
+                                      }}
+                                      disabled={actionLoading === tl.id || (tl.tlStreakWeeks || 1) <= 1}
+                                      style={{ width: '24px', height: '24px', background: (tl.tlStreakWeeks || 1) <= 1 ? '#e2e8f0' : '#ef4444', color: (tl.tlStreakWeeks || 1) <= 1 ? '#94a3b8' : '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: (tl.tlStreakWeeks || 1) <= 1 ? 'not-allowed' : 'pointer' }}
+                                      title="Reduce Continuous TL Weeks (-1)"
+                                    >
+                                      −
+                                    </button>
+                                    <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#92400e', padding: '0 4px' }}>
+                                      🔥 Wk {tl.tlStreakWeeks || 1}
+                                    </span>
+                                    <button
+                                      onClick={async () => {
+                                        setActionLoading(tl.id);
+                                        try {
+                                          const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                            method: 'PUT',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ action: 'increment' })
+                                          });
+                                          if (r.ok) {
+                                            showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                            fetchHierarchy();
+                                            if (onRefresh) onRefresh();
+                                          }
+                                        } finally {
+                                          setActionLoading(null);
+                                        }
+                                      }}
+                                      disabled={actionLoading === tl.id}
+                                      style={{ width: '24px', height: '24px', background: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: 'pointer' }}
+                                      title="Increase Continuous TL Weeks (+1)"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
                                   <button
                                     onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
                                     disabled={actionLoading === tl.id}
@@ -1128,6 +1221,27 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                   Re-Approve
                                 </button>
                               )}
+
+                              <button
+                                onClick={() => {
+                                  setEditingTl(tl);
+                                  setTlForm({
+                                    name: tl.name || '',
+                                    email: tl.email || '',
+                                    password: '',
+                                    mobile: tl.mobile || '',
+                                    branchManagerId: tl.branchManagerId || selectedBm?.id || '',
+                                    branch: tl.branch || selectedBm?.branch || '',
+                                    processType: tl.processType === 'training' ? 'training' : 'regular'
+                                  });
+                                  setTlError('');
+                                  setTlModalOpen(true);
+                                }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 10px', background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                                title="Edit Team Leader & Process Type"
+                              >
+                                <Edit size={14} /> Edit
+                              </button>
 
                               <button
                                 onClick={() => handleDeleteTl(tl.id, tl.name)}
@@ -1263,13 +1377,14 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                 onClick={async () => {
                                   setActionLoading(tl.id);
                                   try {
-                                    const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                    const nextShow = !(tl.showTlBadge !== false);
+                                    const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/badge`, {
                                       method: 'PUT',
                                       headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ action: 'increment' })
+                                      body: JSON.stringify({ showTlBadge: nextShow })
                                     });
                                     if (r.ok) {
-                                      showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                      showSuccess(`TL Badge ${nextShow ? 'ON' : 'OFF'} for "${tl.name}"!`);
                                       fetchHierarchy();
                                       if (onRefresh) onRefresh();
                                     }
@@ -1278,10 +1393,70 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                                   }
                                 }}
                                 disabled={actionLoading === tl.id}
-                                style={{ padding: '8px 10px', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                                style={{
+                                  padding: '8px 10px',
+                                  background: tl.showTlBadge !== false ? '#fef08a' : '#f1f5f9',
+                                  color: tl.showTlBadge !== false ? '#854d0e' : '#64748b',
+                                  border: tl.showTlBadge !== false ? '1px solid #facc15' : '1px solid #cbd5e1',
+                                  borderRadius: '6px',
+                                  fontWeight: 800,
+                                  fontSize: '0.78rem',
+                                  cursor: 'pointer'
+                                }}
                               >
-                                🔥 Wk {tl.tlStreakWeeks || 1} (+1)
+                                👑 TL: {tl.showTlBadge !== false ? 'ON' : 'OFF'}
                               </button>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 6px' }}>
+                                <button
+                                  onClick={async () => {
+                                    setActionLoading(tl.id);
+                                    try {
+                                      const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                        method: 'PUT',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ action: 'decrement' })
+                                      });
+                                      if (r.ok) {
+                                        showSuccess(`Team Leader "${tl.name}" streak reduced!`);
+                                        fetchHierarchy();
+                                        if (onRefresh) onRefresh();
+                                      }
+                                    } finally {
+                                      setActionLoading(null);
+                                    }
+                                  }}
+                                  disabled={actionLoading === tl.id || (tl.tlStreakWeeks || 1) <= 1}
+                                  style={{ width: '24px', height: '24px', background: (tl.tlStreakWeeks || 1) <= 1 ? '#e2e8f0' : '#ef4444', color: (tl.tlStreakWeeks || 1) <= 1 ? '#94a3b8' : '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: (tl.tlStreakWeeks || 1) <= 1 ? 'not-allowed' : 'pointer' }}
+                                >
+                                  −
+                                </button>
+                                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#92400e', padding: '0 4px' }}>
+                                  🔥 Wk {tl.tlStreakWeeks || 1}
+                                </span>
+                                <button
+                                  onClick={async () => {
+                                    setActionLoading(tl.id);
+                                    try {
+                                      const r = await fetch(`${API_URL}/api/users/team-leaders/${tl.id}/streak`, {
+                                        method: 'PUT',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ action: 'increment' })
+                                      });
+                                      if (r.ok) {
+                                        showSuccess(`Team Leader "${tl.name}" streak updated!`);
+                                        fetchHierarchy();
+                                        if (onRefresh) onRefresh();
+                                      }
+                                    } finally {
+                                      setActionLoading(null);
+                                    }
+                                  }}
+                                  disabled={actionLoading === tl.id}
+                                  style={{ width: '24px', height: '24px', background: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 900, cursor: 'pointer' }}
+                                >
+                                  +
+                                </button>
+                              </div>
                               <button
                                 onClick={() => handleTlApproval(tl.id, tl.name, 'deactivated')}
                                 disabled={actionLoading === tl.id}
@@ -2302,10 +2477,12 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
           <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '480px', padding: '2rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
             <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: '0 0 8px 0' }}>
-              Add Team Leader
+              {editingTl ? 'Edit Team Leader' : 'Add Team Leader'}
             </h2>
             <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '0 0 1.5rem 0' }}>
-              Assign a new Team Leader to <strong style={{ color: '#0284c7' }}>{selectedBm?.branch || 'Branch'}</strong>.
+              {editingTl
+                ? <>Update Team Leader details & Process Type for <strong style={{ color: '#0284c7' }}>{editingTl.name}</strong>.</>
+                : <>Assign a new Team Leader to <strong style={{ color: '#0284c7' }}>{selectedBm?.branch || 'Branch'}</strong>.</>}
             </p>
 
             {tlError && (
@@ -2323,6 +2500,44 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
                   value={selectedBm ? `${selectedBm.branch ? selectedBm.branch.toUpperCase() : 'MAIN'} (${selectedBm.name})` : tlForm.branch}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontWeight: 700 }}
                 />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Team Leader Process Type *</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setTlForm({ ...tlForm, processType: 'regular' })}
+                    style={{
+                      padding: '9px',
+                      borderRadius: '8px',
+                      border: (tlForm.processType || 'regular') === 'regular' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                      background: (tlForm.processType || 'regular') === 'regular' ? '#eff6ff' : '#ffffff',
+                      color: (tlForm.processType || 'regular') === 'regular' ? '#1d4ed8' : '#475569',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    💼 Regular Process TL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTlForm({ ...tlForm, processType: 'training' })}
+                    style={{
+                      padding: '9px',
+                      borderRadius: '8px',
+                      border: tlForm.processType === 'training' ? '2px solid #7c3aed' : '1.5px solid #cbd5e1',
+                      background: tlForm.processType === 'training' ? '#f5f3ff' : '#ffffff',
+                      color: tlForm.processType === 'training' ? '#6d28d9' : '#475569',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    🎓 Training Process TL
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -2350,11 +2565,13 @@ export default function HierarchyManager({ API_URL, currentUser, hrs = [], onRef
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Login Password *</label>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  {editingTl ? 'New Login Password (optional)' : 'Login Password *'}
+                </label>
                 <input
                   type="password"
-                  required
-                  placeholder="••••••••"
+                  required={!editingTl}
+                  placeholder={editingTl ? 'Leave blank to keep current password' : '••••••••'}
                   value={tlForm.password}
                   onChange={e => setTlForm({ ...tlForm, password: e.target.value })}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none' }}

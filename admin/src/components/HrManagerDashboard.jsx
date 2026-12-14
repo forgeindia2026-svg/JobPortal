@@ -3,10 +3,15 @@ import {
   Building2, Users, FileText, CalendarDays, CheckCircle2, Clock,
   RefreshCw, Search, Download, ArrowLeft, ExternalLink, XCircle,
   FileCheck, ChevronRight, LogOut, Filter, MapPin, Phone, Mail,
-  Award, Flame, Target, ShieldCheck, ChevronDown, ChevronUp, Check, UserCheck, Briefcase, X, FolderKanban, Code, Home
+  Award, Flame, Target, ShieldCheck, ChevronDown, ChevronUp, Check, UserCheck, Briefcase, X, FolderKanban, Code, Home, Package, DollarSign, Receipt
 } from 'lucide-react';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import WfhHrManager from './WfhHrManager';
+import AssetsManager from './AssetsManager';
+import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
+import OfficeExpensesManager from './OfficeExpensesManager';
+import ItTeamAdminManager from './ItTeamAdminManager';
+import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -195,18 +200,35 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
     fetchOverview();
   }, [fetchOverview]);
 
+  const [rejectionReason, setRejectionReason] = useState('');
+
   const handleUpdateStatus = async () => {
     if (!statusModalApp || !newStatus) return;
+    const isRejected = String(newStatus || '').toLowerCase().trim() === 'rejected';
+    const cleanReason = String(rejectionReason || '').trim();
+    if (isRejected && cleanReason.length < 2) {
+      alert('Please enter a Rejection Reason before marking as Rejected.');
+      return;
+    }
     try {
       setSavingStatus(true);
       const res = await fetch(`${API_URL}/api/applications/${statusModalApp.id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify({
+          status: newStatus,
+          rejectionReason: isRejected ? cleanReason : '',
+          adminNotes: isRejected ? `Rejected: ${cleanReason}` : undefined,
+          updatedByName: currentUser?.name || 'HR Manager'
+        })
       });
       if (res.ok) {
         setStatusModalApp(null);
+        setRejectionReason('');
         fetchOverview();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Failed to update status');
       }
     } catch (e) {
       console.error(e);
@@ -445,13 +467,18 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
     { id: 'branches_teams', label: `Branches & Teams (${branches.length})`, icon: ShieldCheck },
     { id: 'jobs', label: `Job Openings (${totalJobsCount})`, icon: Briefcase },
     { id: 'offers_targets', label: 'Offers & Targets 🔥', icon: Flame },
+    { id: 'assets', label: 'Assets 📦', icon: Package },
+    { id: 'hr_attendance', label: 'HR Attendance ⏰', icon: Clock },
+    { id: 'hr_salary', label: 'HR Salary 💰', icon: DollarSign },
+    { id: 'office_expenses', label: 'Office Expenses 🧾', icon: Receipt },
+    { id: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: FileText },
   ];
 
   return (
     <div className="admin-layout">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="sidebar-overlay"
           onClick={() => setSidebarOpen && setSidebarOpen(false)}
         />
@@ -545,6 +572,13 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
           </div>
         ) : (
           <>
+            {activeTab !== 'hr_attendance' && activeTab !== 'hr_salary' && (
+              <QuickAttendanceBar
+                API_URL={API_URL}
+                currentUser={currentUser}
+                onOpenFullAttendance={() => setActiveTab('hr_attendance')}
+              />
+            )}
             {/* ======================================================== */}
             {/* TAB 1: DASHBOARD (ALL BRANCHES OVERVIEW HUB)             */}
             {/* ======================================================== */}
@@ -1220,20 +1254,20 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                                 const cardGradient = idx === 0
                                   ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' // Top Branch -> Vibrant Green
                                   : idx === 1
-                                  ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
-                                  : idx === 2
-                                  ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
-                                  : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
+                                    ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
+                                    : idx === 2
+                                      ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
+                                      : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
                                 const cardShadow = idx === 0
                                   ? '0 6px 18px rgba(22, 163, 74, 0.28)'
                                   : idx === 1
-                                  ? '0 6px 18px rgba(220, 38, 38, 0.28)'
-                                  : '0 4px 12px rgba(0, 0, 0, 0.15)';
+                                    ? '0 6px 18px rgba(220, 38, 38, 0.28)'
+                                    : '0 4px 12px rgba(0, 0, 0, 0.15)';
                                 const badgeBg = idx === 0
                                   ? 'linear-gradient(135deg, #f59e0b, #d97706)'
                                   : idx === 1
-                                  ? 'linear-gradient(135deg, #94a3b8, #64748b)'
-                                  : 'linear-gradient(135deg, #f97316, #ea580c)';
+                                    ? 'linear-gradient(135deg, #94a3b8, #64748b)'
+                                    : 'linear-gradient(135deg, #f97316, #ea580c)';
 
                                 return (
                                   <div
@@ -1479,275 +1513,275 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
 
                         {/* 2. Top Applications Received Card */}
                         <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
-                        <div style={{ marginBottom: '1.25rem' }}>
-                          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                            🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSourcers.length} Executive HRs)</span>
-                          </h3>
-                          <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by total applications sourced across all branches</p>
-                        </div>
-                        {topSourcers.length === 0 ? (
-                          <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found yet.</div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
-                            {topSourcers.map((hr, idx) => {
-                              const isScored = Number(hr.totalSourced || 0) > 0;
-                              return (
-                                <div
-                                  key={hr.id || idx}
-                                  onClick={() => {
-                                    setBranchFilter('all');
-                                    setTlFilter('all');
-                                    setHrFilter(hr.referralCode || 'all');
-                                    setStatusFilter('all');
-                                    setDateFilter('all');
-                                    setAppSearch('');
-                                    setActiveTab('applied');
-                                  }}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '12px 14px',
-                                    background: '#f8fafc',
-                                    borderRadius: '12px',
-                                    border: '1px solid #f1f5f9',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s ease',
-                                    userSelect: 'none'
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = '#eff6ff';
-                                    e.currentTarget.style.borderColor = '#bfdbfe';
-                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = '#f8fafc';
-                                    e.currentTarget.style.borderColor = '#f1f5f9';
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.boxShadow = 'none';
-                                  }}
-                                  title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                                    <div style={{ position: 'relative', flexShrink: 0 }}>
-                                      <div style={{
-                                        width: '46px',
-                                        height: '46px',
-                                        borderRadius: '50%',
-                                        overflow: 'hidden',
-                                        boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                        border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                        background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                        color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontWeight: '800',
-                                        fontSize: '1.1rem'
-                                      }}>
-                                        {hr.profilePhoto ? (
-                                          <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                        ) : (
-                                          (hr.name || 'H').substring(0, 2).toUpperCase()
-                                        )}
-                                      </div>
-                                      {isScored && idx < 3 && (
-                                        <span style={{
-                                          position: 'absolute',
-                                          bottom: '-4px',
-                                          right: '-4px',
-                                          width: '20px',
-                                          height: '20px',
+                          <div style={{ marginBottom: '1.25rem' }}>
+                            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                              🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSourcers.length} Executive HRs)</span>
+                            </h3>
+                            <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by total applications sourced across all branches</p>
+                          </div>
+                          {topSourcers.length === 0 ? (
+                            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found yet.</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
+                              {topSourcers.map((hr, idx) => {
+                                const isScored = Number(hr.totalSourced || 0) > 0;
+                                return (
+                                  <div
+                                    key={hr.id || idx}
+                                    onClick={() => {
+                                      setBranchFilter('all');
+                                      setTlFilter('all');
+                                      setHrFilter(hr.referralCode || 'all');
+                                      setStatusFilter('all');
+                                      setDateFilter('all');
+                                      setAppSearch('');
+                                      setActiveTab('applied');
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      padding: '12px 14px',
+                                      background: '#f8fafc',
+                                      borderRadius: '12px',
+                                      border: '1px solid #f1f5f9',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s ease',
+                                      userSelect: 'none'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.currentTarget.style.background = '#eff6ff';
+                                      e.currentTarget.style.borderColor = '#bfdbfe';
+                                      e.currentTarget.style.transform = 'translateY(-2px)';
+                                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.currentTarget.style.background = '#f8fafc';
+                                      e.currentTarget.style.borderColor = '#f1f5f9';
+                                      e.currentTarget.style.transform = 'translateY(0)';
+                                      e.currentTarget.style.boxShadow = 'none';
+                                    }}
+                                    title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                      <div style={{ position: 'relative', flexShrink: 0 }}>
+                                        <div style={{
+                                          width: '46px',
+                                          height: '46px',
                                           borderRadius: '50%',
-                                          background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
-                                          color: '#fff',
-                                          fontSize: '0.68rem',
-                                          fontWeight: '800',
+                                          overflow: 'hidden',
+                                          boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                          border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                          background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                          color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
                                           display: 'flex',
                                           alignItems: 'center',
                                           justifyContent: 'center',
-                                          border: '2px solid #fff',
-                                          boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                          fontWeight: '800',
+                                          fontSize: '1.1rem'
                                         }}>
-                                          {idx + 1}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div>
-                                      <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <span>{hr.name}</span>
-                                        {isScored && idx === 0 && <span title="Top Sourced">👑</span>}
-                                      </div>
-                                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
-                                          {hr.referralCode}
-                                        </span>
-                                        {hr.branchName && (
-                                          <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
-                                            📍 {hr.branchName}
+                                          {hr.profilePhoto ? (
+                                            <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                          ) : (
+                                            (hr.name || 'H').substring(0, 2).toUpperCase()
+                                          )}
+                                        </div>
+                                        {isScored && idx < 3 && (
+                                          <span style={{
+                                            position: 'absolute',
+                                            bottom: '-4px',
+                                            right: '-4px',
+                                            width: '20px',
+                                            height: '20px',
+                                            borderRadius: '50%',
+                                            background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
+                                            color: '#fff',
+                                            fontSize: '0.68rem',
+                                            fontWeight: '800',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            border: '2px solid #fff',
+                                            boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                          }}>
+                                            {idx + 1}
                                           </span>
                                         )}
                                       </div>
+                                      <div>
+                                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span>{hr.name}</span>
+                                          {isScored && idx === 0 && <span title="Top Sourced">👑</span>}
+                                        </div>
+                                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
+                                            {hr.referralCode}
+                                          </span>
+                                          {hr.branchName && (
+                                            <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                                              📍 {hr.branchName}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                      <span style={{
+                                        fontSize: '1.05rem',
+                                        fontWeight: 800,
+                                        color: isScored ? '#0284c7' : '#94a3b8',
+                                        background: isScored ? '#e0f2fe' : '#f1f5f9',
+                                        padding: '4px 10px',
+                                        borderRadius: '8px'
+                                      }}>
+                                        {hr.totalSourced}
+                                      </span>
+                                      <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Applied</div>
                                     </div>
                                   </div>
-                                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                    <span style={{
-                                      fontSize: '1.05rem',
-                                      fontWeight: 800,
-                                      color: isScored ? '#0284c7' : '#94a3b8',
-                                      background: isScored ? '#e0f2fe' : '#f1f5f9',
-                                      padding: '4px 10px',
-                                      borderRadius: '8px'
-                                    }}>
-                                      {hr.totalSourced}
-                                    </span>
-                                    <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Applied</div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
 
-                      {/* Top Closers Card */}
-                      <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
-                        <div style={{ marginBottom: '1.25rem' }}>
-                          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                            🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Executive HRs - Selected & Closed)</span>
-                          </h3>
-                          <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by selected & closed candidates across all branches</p>
-                        </div>
-                        {topClosers.length === 0 ? (
-                          <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found yet.</div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
-                            {topClosers.map((hr, idx) => {
-                              const isScored = Number(hr.totalClosed || 0) > 0;
-                              return (
-                                <div
-                                  key={hr.id || idx}
-                                  onClick={() => {
-                                    setBranchFilter('all');
-                                    setTlFilter('all');
-                                    setHrFilter(hr.referralCode || 'all');
-                                    setStatusFilter('selected');
-                                    setDateFilter('all');
-                                    setAppSearch('');
-                                    setActiveTab('applied');
-                                  }}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '12px 14px',
-                                    background: '#f8fafc',
-                                    borderRadius: '12px',
-                                    border: '1px solid #f1f5f9',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s ease',
-                                    userSelect: 'none'
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = '#f0fdf4';
-                                    e.currentTarget.style.borderColor = '#bbf7d0';
-                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(22, 163, 74, 0.08)';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = '#f8fafc';
-                                    e.currentTarget.style.borderColor = '#f1f5f9';
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.boxShadow = 'none';
-                                  }}
-                                  title={`Click to view closed candidates of ${hr.name}`}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                                    <div style={{ position: 'relative', flexShrink: 0 }}>
-                                      <div style={{
-                                        width: '46px',
-                                        height: '46px',
-                                        borderRadius: '50%',
-                                        overflow: 'hidden',
-                                        boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-                                        border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
-                                        background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
-                                        color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontWeight: '800',
-                                        fontSize: '1.1rem'
-                                      }}>
-                                        {hr.profilePhoto ? (
-                                          <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                        ) : (
-                                          (hr.name || 'H').substring(0, 2).toUpperCase()
-                                        )}
-                                      </div>
-                                      {isScored && idx < 3 && (
-                                        <span style={{
-                                          position: 'absolute',
-                                          bottom: '-4px',
-                                          right: '-4px',
-                                          width: '20px',
-                                          height: '20px',
+                        {/* Top Closers Card */}
+                        <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                          <div style={{ marginBottom: '1.25rem' }}>
+                            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                              🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Executive HRs - Selected & Closed)</span>
+                            </h3>
+                            <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by selected & closed candidates across all branches</p>
+                          </div>
+                          {topClosers.length === 0 ? (
+                            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found yet.</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
+                              {topClosers.map((hr, idx) => {
+                                const isScored = Number(hr.totalClosed || 0) > 0;
+                                return (
+                                  <div
+                                    key={hr.id || idx}
+                                    onClick={() => {
+                                      setBranchFilter('all');
+                                      setTlFilter('all');
+                                      setHrFilter(hr.referralCode || 'all');
+                                      setStatusFilter('selected');
+                                      setDateFilter('all');
+                                      setAppSearch('');
+                                      setActiveTab('applied');
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      padding: '12px 14px',
+                                      background: '#f8fafc',
+                                      borderRadius: '12px',
+                                      border: '1px solid #f1f5f9',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s ease',
+                                      userSelect: 'none'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.currentTarget.style.background = '#f0fdf4';
+                                      e.currentTarget.style.borderColor = '#bbf7d0';
+                                      e.currentTarget.style.transform = 'translateY(-2px)';
+                                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(22, 163, 74, 0.08)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.currentTarget.style.background = '#f8fafc';
+                                      e.currentTarget.style.borderColor = '#f1f5f9';
+                                      e.currentTarget.style.transform = 'translateY(0)';
+                                      e.currentTarget.style.boxShadow = 'none';
+                                    }}
+                                    title={`Click to view closed candidates of ${hr.name}`}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                      <div style={{ position: 'relative', flexShrink: 0 }}>
+                                        <div style={{
+                                          width: '46px',
+                                          height: '46px',
                                           borderRadius: '50%',
-                                          background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
-                                          color: '#fff',
-                                          fontSize: '0.68rem',
-                                          fontWeight: '800',
+                                          overflow: 'hidden',
+                                          boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                          border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                          background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                          color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
                                           display: 'flex',
                                           alignItems: 'center',
                                           justifyContent: 'center',
-                                          border: '2px solid #fff',
-                                          boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                          fontWeight: '800',
+                                          fontSize: '1.1rem'
                                         }}>
-                                          {idx + 1}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div>
-                                      <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <span>{hr.name}</span>
-                                        {isScored && idx === 0 && <span title="Top Closer">🏆</span>}
-                                      </div>
-                                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
-                                          {hr.referralCode}
-                                        </span>
-                                        {hr.branchName && (
-                                          <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
-                                            📍 {hr.branchName}
+                                          {hr.profilePhoto ? (
+                                            <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                          ) : (
+                                            (hr.name || 'H').substring(0, 2).toUpperCase()
+                                          )}
+                                        </div>
+                                        {isScored && idx < 3 && (
+                                          <span style={{
+                                            position: 'absolute',
+                                            bottom: '-4px',
+                                            right: '-4px',
+                                            width: '20px',
+                                            height: '20px',
+                                            borderRadius: '50%',
+                                            background: idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : '#f97316',
+                                            color: '#fff',
+                                            fontSize: '0.68rem',
+                                            fontWeight: '800',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            border: '2px solid #fff',
+                                            boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                          }}>
+                                            {idx + 1}
                                           </span>
                                         )}
                                       </div>
+                                      <div>
+                                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span>{hr.name}</span>
+                                          {isScored && idx === 0 && <span title="Top Closer">🏆</span>}
+                                        </div>
+                                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
+                                            {hr.referralCode}
+                                          </span>
+                                          {hr.branchName && (
+                                            <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                                              📍 {hr.branchName}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                      <span style={{
+                                        fontSize: '1.05rem',
+                                        fontWeight: 800,
+                                        color: isScored ? '#16a34a' : '#94a3b8',
+                                        background: isScored ? '#dcfce7' : '#f1f5f9',
+                                        padding: '4px 10px',
+                                        borderRadius: '8px'
+                                      }}>
+                                        {hr.totalClosed}
+                                      </span>
+                                      <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Closed</div>
                                     </div>
                                   </div>
-                                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                    <span style={{
-                                      fontSize: '1.05rem',
-                                      fontWeight: 800,
-                                      color: isScored ? '#16a34a' : '#94a3b8',
-                                      background: isScored ? '#dcfce7' : '#f1f5f9',
-                                      padding: '4px 10px',
-                                      borderRadius: '8px'
-                                    }}>
-                                      {hr.totalClosed}
-                                    </span>
-                                    <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Closed</div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
               </div>
             )}
 
@@ -2645,6 +2679,47 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                 <WfhHrManager API_URL={API_URL} currentUser={currentUser} />
               </div>
             )}
+
+            {activeTab === 'assets' && (
+              <div>
+                <AssetsManager
+                  API_URL={API_URL}
+                  currentUser={currentUser}
+                  userRole="hr_manager"
+                />
+              </div>
+            )}
+
+            {(activeTab === 'hr_attendance' || activeTab === 'hr_salary') && (
+              <div>
+                <HrAttendanceSalaryManager
+                  API_URL={API_URL}
+                  currentUser={currentUser}
+                  userRole="hr_manager"
+                  defaultSection={activeTab === 'hr_salary' ? 'salary' : 'attendance'}
+                />
+              </div>
+            )}
+
+            {activeTab === 'office_expenses' && (
+              <div>
+                <OfficeExpensesManager
+                  API_URL={API_URL}
+                  currentUser={currentUser}
+                  userRole="admin"
+                />
+              </div>
+            )}
+
+            {activeTab === 'it_team_reports' && (
+              <div>
+                <ItTeamAdminManager
+                  API_URL={API_URL}
+                  currentUser={currentUser}
+                  userRole="admin"
+                />
+              </div>
+            )}
           </>
         )}
       </main>
@@ -2678,6 +2753,42 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
               <option value="Joined Manipal">🎓 Joined Manipal</option>
               <option value="Rejected">Rejected</option>
             </select>
+
+            {newStatus === 'Rejected' && (
+              <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '10px', border: '1.5px solid #fca5a5', marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '6px' }}>
+                  ❌ Rejection Reason * (Required)
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '8px' }}>
+                  {['Not Interested', 'Not Eligible / Age Limit', 'Did Not Attend Interview', 'Location Issue', 'Communication Issue'].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRejectionReason(r)}
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: '999px',
+                        border: rejectionReason === r ? '1px solid #dc2626' : '1px solid #fecaca',
+                        background: rejectionReason === r ? '#dc2626' : '#ffffff',
+                        color: rejectionReason === r ? '#ffffff' : '#991b1b',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={3}
+                  placeholder="Enter exact rejection reason..."
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fca5a5', fontSize: '0.85rem', resize: 'vertical' }}
+                />
+              </div>
+            )}
 
             <div style={{ display: 'flex', gap: '10px' }}>
               <button

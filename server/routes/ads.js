@@ -5,9 +5,11 @@ const { AdCampaignModel, AdSuggestionModel } = require('../db');
 const { sendAdminPushNotification } = require('../services/fcmService');
 
 function buildIdQuery(id) {
-  const conditions = [{ id: id }];
-  if (id && mongoose.Types.ObjectId.isValid(id)) {
-    conditions.push({ _id: id });
+  const cleanId = String(id || '').trim();
+  const conditions = [{ id: cleanId }];
+  if (cleanId && mongoose.Types.ObjectId.isValid(cleanId)) {
+    conditions.push({ _id: cleanId });
+    conditions.push({ _id: new mongoose.Types.ObjectId(cleanId) });
   }
   return { $or: conditions };
 }
@@ -121,6 +123,8 @@ router.get('/', async (req, res) => {
       return {
         ...c,
         adSpend: spend,
+        totalAmount: Number(c.totalAmount || 0),
+        balanceAmount: Number(c.balanceAmount || 0),
         leadsCount: leads,
         applicationsCount: apps,
         conversionsCount: conv,
@@ -269,6 +273,8 @@ router.post('/', async (req, res) => {
       accountName,
       platform,
       adSpend,
+      totalAmount,
+      balanceAmount,
       leadsCount,
       applicationsCount,
       conversionsCount,
@@ -297,6 +303,8 @@ router.post('/', async (req, res) => {
       accountName: accountName.trim(),
       platform: platform || 'Meta (FB/Insta)',
       adSpend: Number(adSpend || 0),
+      totalAmount: Number(totalAmount || 0),
+      balanceAmount: Number(balanceAmount || 0),
       leadsCount: Number(leadsCount || 0),
       applicationsCount: Number(applicationsCount || 0),
       conversionsCount: Number(conversionsCount || 0),
@@ -350,17 +358,37 @@ router.put('/:id', async (req, res) => {
     delete updateData.updatedByName;
 
     if (updateData.adSpend !== undefined) updateData.adSpend = Number(updateData.adSpend);
+    if (updateData.totalAmount !== undefined) updateData.totalAmount = Number(updateData.totalAmount);
+    if (updateData.balanceAmount !== undefined) updateData.balanceAmount = Number(updateData.balanceAmount);
     if (updateData.leadsCount !== undefined) updateData.leadsCount = Number(updateData.leadsCount);
     if (updateData.applicationsCount !== undefined) updateData.applicationsCount = Number(updateData.applicationsCount);
     if (updateData.conversionsCount !== undefined) updateData.conversionsCount = Number(updateData.conversionsCount);
 
-    const existingAd = await AdCampaignModel.findOne(buildIdQuery(id)).lean();
+    let existingAd = await AdCampaignModel.findOne(buildIdQuery(id)).lean();
 
-    const updated = await AdCampaignModel.findOneAndUpdate(
+    let updated = await AdCampaignModel.findOneAndUpdate(
       buildIdQuery(id),
       { $set: updateData },
       { new: true }
     ).lean();
+
+    // Fallback: if stale id was sent, match by date + accountName + bankName + jobTitle
+    if (!updated && updateData.date && updateData.accountName && updateData.bankName) {
+      const fallbackFilter = {
+        date: updateData.date,
+        accountName: updateData.accountName,
+        bankName: updateData.bankName,
+        ...(updateData.jobTitle ? { jobTitle: updateData.jobTitle } : {})
+      };
+      existingAd = await AdCampaignModel.findOne(fallbackFilter).sort({ createdAt: -1 }).lean();
+      if (existingAd) {
+        updated = await AdCampaignModel.findOneAndUpdate(
+          { _id: existingAd._id },
+          { $set: updateData },
+          { new: true }
+        ).lean();
+      }
+    }
 
     if (!updated) {
       return res.status(404).json({ error: 'Ad campaign not found.' });

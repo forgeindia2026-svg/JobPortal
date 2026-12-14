@@ -56,7 +56,7 @@ const SLIDE_GRADIENTS = [
   'linear-gradient(135deg, #064e3b 0%, #047857 100%)',
 ];
 
-export default function HrProfileSpotlightCarousel({ hrs = [], allApplications = [], currentUser = null }) {
+export default function HrProfileSpotlightCarousel({ hrs = [], allApplications = [], currentUser = null, showAllBranches = false, autoPlay = true }) {
   const [activeIndex, setActiveIndex] = useState(0);
 
   const { branchLabel, lastMonthName, curMonthName, branchHrSlides } = useMemo(() => {
@@ -75,21 +75,23 @@ export default function HrProfileSpotlightCarousel({ hrs = [], allApplications =
       (h) => h && h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_')
     );
 
-    // Filter to only HRs in the logged-in HR's branch (fallback to all if user has no branch set)
-    let branchHrs = myBranchNorm
-      ? cleanHrs.filter((h) => normalizeBranch(h.branch) === myBranchNorm)
-      : cleanHrs;
+    // If showAllBranches (Admin view), include ALL HRs across all branches; otherwise filter to logged-in HR's branch
+    let branchHrs = showAllBranches
+      ? cleanHrs
+      : (myBranchNorm ? cleanHrs.filter((h) => normalizeBranch(h.branch) === myBranchNorm) : cleanHrs);
 
-    // Ensure currentUser is included even if not yet in hrs list
+    // Ensure currentUser is included for HR view (skip adding Admin as an HR slide)
     const myId = String(currentUser?.id || currentUser?._id || '');
     const myCode = String(currentUser?.referralCode || '').toLowerCase().trim();
-    const hasMe = branchHrs.some(
-      (h) =>
-        (myId && String(h.id || h._id) === myId) ||
-        (myCode && String(h.referralCode || '').toLowerCase().trim() === myCode)
-    );
-    if (currentUser && !hasMe) {
-      branchHrs = [currentUser, ...branchHrs];
+    if (!showAllBranches && currentUser) {
+      const hasMe = branchHrs.some(
+        (h) =>
+          (myId && String(h.id || h._id) === myId) ||
+          (myCode && String(h.referralCode || '').toLowerCase().trim() === myCode)
+      );
+      if (!hasMe) {
+        branchHrs = [currentUser, ...branchHrs];
+      }
     }
 
     const validApps = (allApplications || []).filter((a) => a && a.status !== 'Payment Pending');
@@ -138,6 +140,7 @@ export default function HrProfileSpotlightCarousel({ hrs = [], allApplications =
         docCount,
         enrollCount,
         upcomingTotal: docCount + enrollCount,
+        branchDisplay: formatBranchDisplay(hr.branch || hr.teamLeaderBranch),
       };
     });
 
@@ -157,15 +160,15 @@ export default function HrProfileSpotlightCarousel({ hrs = [], allApplications =
       curMonthName: cmName,
       branchHrSlides: slides,
     };
-  }, [hrs, allApplications, currentUser]);
+  }, [hrs, allApplications, currentUser, showAllBranches]);
 
   useEffect(() => {
-    if (branchHrSlides.length <= 1) return;
+    if (!autoPlay || branchHrSlides.length <= 1) return;
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % branchHrSlides.length);
     }, 4000);
     return () => clearInterval(timer);
-  }, [branchHrSlides.length]);
+  }, [branchHrSlides.length, autoPlay]);
 
   useEffect(() => {
     if (activeIndex >= branchHrSlides.length) {
@@ -212,7 +215,7 @@ export default function HrProfileSpotlightCarousel({ hrs = [], allApplications =
             alignItems: 'center',
             gap: '4px',
           }}>
-            <MapPin size={11} /> {branchLabel} ({activeIndex + 1}/{branchHrSlides.length})
+            <MapPin size={11} /> {showAllBranches ? (slide.branchDisplay || 'Branch') : branchLabel} ({activeIndex + 1}/{branchHrSlides.length})
           </span>
           {slide.isMe && (
             <span style={{

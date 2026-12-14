@@ -36,6 +36,24 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
   const [statusFilter, setStatusFilter] = useState('all');
   const [approvalFilter, setApprovalFilter] = useState('all'); // 'all' | 'kg_bm' | 'blr_bm' | 'admin'
   const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImages, setSelectedImages] = useState([]);
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+
+  const getProofScreenshots = (p) => {
+    if (Array.isArray(p?.screenshotUrls) && p.screenshotUrls.length > 0) {
+      return p.screenshotUrls.filter(Boolean);
+    }
+    return p?.screenshotUrl ? [p.screenshotUrl] : [];
+  };
+
+  const openReceiptModal = (p) => {
+    const imgs = getProofScreenshots(p);
+    if (imgs.length > 0) {
+      setSelectedImages(imgs);
+      setSelectedImageIdx(0);
+      setSelectedImage(imgs[0]);
+    }
+  };
   const [copiedUtr, setCopiedUtr] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
@@ -764,6 +782,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
                   <div>
                     <div style={{ fontSize: '1.08rem', fontWeight: 900, color: '#0f172a' }}>
+                      <span style={{ color: '#64748b', fontSize: '0.88rem', marginRight: '6px' }}>#{idx + 1}</span>
                       {p.candidateName}
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '2px' }}>
@@ -874,10 +893,10 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                     </button>
                   </div>
 
-                  {p.screenshotUrl ? (
+                  {getProofScreenshots(p).length > 0 ? (
                     <button
                       type="button"
-                      onClick={() => setSelectedImage(p.screenshotUrl)}
+                      onClick={() => openReceiptModal(p)}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -893,7 +912,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                       }}
                     >
                       <Eye size={14} />
-                      <span>View Receipt</span>
+                      <span>{getProofScreenshots(p).length > 1 ? `View Receipts (${getProofScreenshots(p).length})` : 'View Receipt'}</span>
                     </button>
                   ) : (
                     <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>No receipt</span>
@@ -1058,6 +1077,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#334155', fontWeight: 800 }}>
+                  <th style={{ padding: '14px 12px', textAlign: 'center', width: '56px' }}>S.No</th>
                   <th style={{ padding: '14px 16px' }}>Date</th>
                   <th style={{ padding: '14px 16px' }}>Branch</th>
                   <th style={{ padding: '14px 16px' }}>HR Referrer</th>
@@ -1075,6 +1095,9 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                   const isActionLoading = actionLoadingId === p.id;
                   return (
                     <tr key={p.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                        {idx + 1}
+                      </td>
                       <td style={{ padding: '14px 16px', color: '#64748b', whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: 700, color: '#0f172a' }}>{p.paymentDate || p.createdAt?.split('T')[0]}</div>
                         <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{p.createdAt ? new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
@@ -1158,10 +1181,10 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                       </td>
 
                       <td style={{ padding: '14px 16px' }}>
-                        {p.screenshotUrl ? (
+                        {getProofScreenshots(p).length > 0 ? (
                           <button
                             type="button"
-                            onClick={() => setSelectedImage(p.screenshotUrl)}
+                            onClick={() => openReceiptModal(p)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -1177,7 +1200,7 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
                             }}
                           >
                             <Eye size={14} />
-                            <span>View Proof</span>
+                            <span>{getProofScreenshots(p).length > 1 ? `View Proofs (${getProofScreenshots(p).length})` : 'View Proof'}</span>
                           </button>
                         ) : (
                           <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>No receipt</span>
@@ -1396,10 +1419,10 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
         </div>
       )}
 
-      {/* FULL IMAGE LIGHTBOX MODAL */}
+      {/* FULL IMAGE LIGHTBOX MODAL (Supports Multiple Photos) */}
       {selectedImage && (
         <div
-          onClick={() => setSelectedImage(null)}
+          onClick={() => { setSelectedImage(null); setSelectedImages([]); }}
           style={{
             position: 'fixed',
             top: 0,
@@ -1408,15 +1431,16 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
             bottom: 0,
             background: 'rgba(0,0,0,0.88)',
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 10001,
             padding: '2rem'
           }}
         >
-          <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ position: 'relative', maxWidth: '90vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
             <button
-              onClick={() => setSelectedImage(null)}
+              onClick={() => { setSelectedImage(null); setSelectedImages([]); }}
               style={{
                 position: 'absolute',
                 top: '-40px',
@@ -1432,11 +1456,36 @@ export default function BankProofAdminManager({ API_URL, currentUser, branch }) 
             >
               ✕
             </button>
+            {selectedImages.length > 1 && (
+              <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '0.85rem', background: 'rgba(255,255,255,0.16)', padding: '4px 12px', borderRadius: '999px' }}>
+                Photo {selectedImageIdx + 1} of {selectedImages.length}
+              </div>
+            )}
             <img
-              src={selectedImage.startsWith('http') ? selectedImage : `${API_URL}${selectedImage}`}
+              src={(selectedImages[selectedImageIdx] || selectedImage).startsWith('http') ? (selectedImages[selectedImageIdx] || selectedImage) : `${API_URL}${selectedImages[selectedImageIdx] || selectedImage}`}
               alt="Payment Receipt"
-              style={{ maxWidth: '100%', maxHeight: '85vh', borderRadius: '12px', border: '2px solid #ffffff' }}
+              style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '12px', border: '2px solid #ffffff' }}
             />
+            {selectedImages.length > 1 && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                {selectedImages.map((img, idx) => (
+                  <img
+                    key={idx}
+                    src={img.startsWith('http') ? img : `${API_URL}${img}`}
+                    alt={`Thumb ${idx + 1}`}
+                    onClick={() => setSelectedImageIdx(idx)}
+                    style={{
+                      width: '54px',
+                      height: '54px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      border: idx === selectedImageIdx ? '3px solid #38bdf8' : '2px solid rgba(255,255,255,0.4)'
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

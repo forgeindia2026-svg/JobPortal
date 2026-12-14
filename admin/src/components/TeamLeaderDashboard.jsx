@@ -86,18 +86,35 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
     }
   };
 
+  const [rejectionReason, setRejectionReason] = useState('');
+
   const handleUpdateStatus = async () => {
     if (!statusModalApp || !newAppStatus) return;
+    const isRejected = String(newAppStatus || '').toLowerCase().trim() === 'rejected';
+    const cleanReason = String(rejectionReason || '').trim();
+    if (isRejected && cleanReason.length < 2) {
+      alert('Please enter a Rejection Reason before marking as Rejected.');
+      return;
+    }
     try {
       setSavingStatus(true);
       const res = await fetch(`${API_URL}/api/applications/${statusModalApp.id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newAppStatus })
+        body: JSON.stringify({
+          status: newAppStatus,
+          rejectionReason: isRejected ? cleanReason : '',
+          adminNotes: isRejected ? `Rejected: ${cleanReason}` : undefined,
+          updatedByName: currentUser?.name || 'Team Leader'
+        })
       });
       if (res.ok) {
         setStatusModalApp(null);
+        setRejectionReason('');
         fetchTlOverview();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Failed to update status');
       }
     } catch (e) {
       console.error(e);
@@ -1512,6 +1529,20 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="Rejected">Rejected</option>
                 </select>
               </div>
+              {newAppStatus === 'Rejected' && (
+                <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '10px', border: '1.5px solid #fca5a5', marginBottom: '1rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '6px' }}>
+                    ❌ Rejection Reason * (Required)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter exact rejection reason..."
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fca5a5', fontSize: '0.85rem', resize: 'vertical' }}
+                  />
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                 <button className="btn-secondary" style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }} onClick={() => setStatusModalApp(null)} disabled={savingStatus}>Cancel</button>
                 <button className="btn-primary" style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#0284c7', color: '#fff', fontWeight: 700, cursor: savingStatus ? 'not-allowed' : 'pointer' }} onClick={handleUpdateStatus} disabled={savingStatus}>

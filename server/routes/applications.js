@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
+const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
 
 // In-memory cache for reference metadata to avoid querying 8 collections on every request
 let metaCache = {
@@ -156,9 +157,14 @@ router.get('/', async (req, res) => {
       const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
 
       let computedPaymentAmount = app.paymentAmount;
-      if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
-        const title = (job && job.title) ? String(job.title).toLowerCase() : '';
-        const companyName = (job && job.companyName) ? String(job.companyName).toLowerCase() : '';
+      const ficHrTitle = (job && job.title) ? String(job.title).toLowerCase() : '';
+      const ficHrComp = String(company?.name || job?.companyName || '').toLowerCase();
+      const isFicHrHiring = job?.id === 'job_fic_hr_wfo' || job?.id === 'job_fic_hr_wfh' || /fic\s*hr\s*hiring/i.test(ficHrComp) || /fic\s*hr\s*executive/i.test(ficHrTitle);
+      if (isFicHrHiring) {
+        computedPaymentAmount = 0;
+      } else if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
+        const title = ficHrTitle;
+        const companyName = ficHrComp;
         if (companyName.includes('suryoday')) {
           computedPaymentAmount = 49;
         } else if (title.includes('casa')) {
@@ -304,10 +310,21 @@ router.post('/', async (req, res) => {
 
     let finalPaymentAmount = isEnquirySubmission ? 0 : paymentAmount;
     const jobTitleLower = (job && job.title) ? String(job.title).toLowerCase() : '';
-    const jobCompLower = (job && job.companyName) ? String(job.companyName).toLowerCase() : '';
+    let resolvedCompanyName = (job && job.companyName) ? String(job.companyName) : '';
+    if (!resolvedCompanyName && job?.companyId) {
+      const compDoc = await CompanyModel.findOne({ id: job.companyId }).lean().catch(() => null);
+      if (compDoc?.name) resolvedCompanyName = compDoc.name;
+    }
+    const jobCompLower = resolvedCompanyName.toLowerCase();
+    const isFicHrHiringJob = Boolean(
+      job?.id === 'job_fic_hr_wfo' ||
+      job?.id === 'job_fic_hr_wfh' ||
+      /fic\s*hr\s*hiring/i.test(jobCompLower) ||
+      /fic\s*hr\s*executive/i.test(jobTitleLower)
+    );
     const isItFreeInternship = jobTitleLower.includes('free') || jobTitleLower.includes('internship') || jobCompLower.includes('free') || jobCompLower.includes('internship') || job?.itCategory === 'Internship';
-    const isItPaidProgram = !isItFreeInternship && ((job && job.isFicFlow) || job?.categoryId === 'cat_it' || jobCompLower.includes('fic') || jobCompLower.includes('it training'));
-    if (isEnquirySubmission) {
+    const isItPaidProgram = !isFicHrHiringJob && !isItFreeInternship && ((job && job.isFicFlow) || job?.categoryId === 'cat_it' || jobCompLower.includes('fic') || jobCompLower.includes('it training'));
+    if (isEnquirySubmission || isFicHrHiringJob) {
       finalPaymentAmount = 0;
     } else if (isItPaidProgram) {
       finalPaymentAmount = 1499;
@@ -401,6 +418,9 @@ router.post('/', async (req, res) => {
 
           await existingApp.save();
           console.log(`🔄 Reused existing Payment Pending application ${existingApp.id} for retry.`);
+          if (String(existingApp.status || '').toLowerCase() !== 'payment pending') {
+            notifyAdminNewApplication(existingApp.toObject()).catch(() => {});
+          }
           return res.status(200).json(existingApp.toObject());
         }
         // If already applied previously, do not block! Allow applying as many times as candidate wants.
@@ -433,6 +453,9 @@ router.post('/', async (req, res) => {
 
     const savedApp = await ApplicationModel.create(newApp);
     console.log('✅ Application saved directly to MongoDB Atlas Cloud:', savedApp.id);
+    if (String(savedApp.status || '').toLowerCase() !== 'payment pending') {
+      notifyAdminNewApplication(savedApp.toObject()).catch(() => {});
+    }
     res.status(201).json(savedApp.toObject());
   } catch (err) {
     console.error('Error applying in MongoDB Atlas:', err);
@@ -444,7 +467,7 @@ router.post('/', async (req, res) => {
 router.put('/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNotes, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, razorpayOrderId, paymentLinkId } = req.body;
+    const { status, adminNotes, rejectionReason, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, updatedBy, updatedByName, razorpayOrderId, paymentLinkId } = req.body;
 
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
@@ -456,11 +479,26 @@ router.put('/:id/status', async (req, res) => {
       ]
     };
 
+    const previousDoc = await ApplicationModel.findOne(query).lean();
+    const previousStatus = previousDoc?.status || '';
+
     const updateObj = { updatedAt: new Date().toISOString() };
+    let resolvedRejectionReason = '';
     if (status) {
       updateObj.status = status;
       updateObj.statusUpdatedAt = new Date().toISOString();
       const sLower = String(status).toLowerCase().trim();
+      if (sLower === 'rejected') {
+        const rawReason = String(rejectionReason || adminNotes || '').trim();
+        if (rawReason.length < 2) {
+          return res.status(400).json({ error: 'Rejection reason is required before marking status as Rejected.' });
+        }
+        resolvedRejectionReason = rawReason;
+        updateObj.rejectionReason = rawReason;
+        if (!adminNotes || !String(adminNotes).trim()) {
+          updateObj.adminNotes = `Rejected: ${rawReason}`;
+        }
+      }
       if (sLower.includes('select') || sLower.includes('closed') || sLower.includes('join') || sLower.includes('hired') || sLower.includes('convert') || sLower.includes('enroll')) {
         updateObj.selectedAt = new Date().toISOString();
         updateObj.closedAt = new Date().toISOString();
@@ -512,6 +550,16 @@ router.put('/:id/status', async (req, res) => {
       if (isClosed && !updated.mlmCommissionDistributed) {
         const { distributeMlmCommission } = require('../services/mlmService');
         distributeMlmCommission(updated).catch(err => console.error('Error distributing MLM commission:', err));
+      }
+
+      if (String(previousStatus).toLowerCase().trim() !== s) {
+        notifyAdminApplicationStatusChange(
+          updated,
+          previousStatus,
+          status,
+          updatedByName || updatedBy || uploaderName || '',
+          resolvedRejectionReason || rejectionReason || ''
+        ).catch(() => {});
       }
     }
 
@@ -715,9 +763,12 @@ async function warmAppsCache() {
       }
       const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
       let computedPaymentAmount = app.paymentAmount;
-      if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
-        const jTitle = (job?.title || '').toLowerCase();
-        const jComp = (company?.name || job?.companyName || '').toLowerCase();
+      const jTitle = (job?.title || '').toLowerCase();
+      const jComp = (company?.name || job?.companyName || '').toLowerCase();
+      const isFicHrHiring = job?.id === 'job_fic_hr_wfo' || job?.id === 'job_fic_hr_wfh' || /fic\s*hr\s*hiring/i.test(jComp) || /fic\s*hr\s*executive/i.test(jTitle);
+      if (isFicHrHiring) {
+        computedPaymentAmount = 0;
+      } else if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
         if (jComp.includes('suryoday')) computedPaymentAmount = 49;
         else if (jTitle.includes('casa')) computedPaymentAmount = 149;
         else if (job?.isFicFlow || job?.categoryId === 'cat_it' || jComp.includes('fic') || jComp.includes('it training')) computedPaymentAmount = 1499;

@@ -100,6 +100,16 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
   const role = currentUser?.role || 'admin';
   const isHr = role === 'hr';
   const isAgent = role === 'agent' || role === 'partner';
+  const isBranchManager = role === 'branch_manager';
+
+  const normalizeBranch = (b) => {
+    const s = String(b || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.includes('bangalore') || s.includes('bengaluru') || s === 'blr') return 'bengaluru';
+    if (s.includes('krishnagiri') || s === 'kgi') return 'krishnagiri';
+    if (s.includes('tirupattur') || s.includes('tiruppattur')) return 'tirupattur';
+    return s;
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -122,11 +132,29 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
       const validApps = Array.isArray(appsRes) ? appsRes : [];
       const hrList = Array.isArray(hrsRes) ? hrsRes : [];
       const hrMap = {};
+      const hrBranchMap = {};
+      const hrBmMap = {};
       hrList.forEach(h => {
         if (h.referralCode) {
-          hrMap[String(h.referralCode).trim().toLowerCase()] = h.name;
+          const codeKey = String(h.referralCode).trim().toLowerCase();
+          hrMap[codeKey] = h.name;
+          if (h.branch) hrBranchMap[codeKey] = h.branch;
+          if (h.branchManagerId) hrBmMap[codeKey] = String(h.branchManagerId);
         }
       });
+
+      const myBranchNorm = normalizeBranch(currentUser?.branch);
+      const myBmId = String(currentUser?.id || currentUser?._id || '');
+      const matchesManagerBranch = (item) => {
+        if (!isBranchManager) return true;
+        const refCode = String(item.referredBy || item.hrCode || '').trim().toLowerCase();
+        const itemBranch = hrBranchMap[refCode] || item.branch || '';
+        const itemBranchNorm = normalizeBranch(itemBranch);
+        if (myBmId && refCode && hrBmMap[refCode] === myBmId) return true;
+        if (myBmId && String(item.offerLetterUploadedBy || item.uploadedBy || '') === myBmId) return true;
+        if (myBranchNorm && itemBranchNorm && itemBranchNorm === myBranchNorm) return true;
+        return false;
+      };
       
       // Combine all available application pools (props + API)
       const allSourceApps = [
@@ -148,22 +176,28 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
       const consolidated = [];
 
       // 1. Process items from dedicated /api/offer-letters
+      const hrCode = String(currentUser?.referralCode || '').toLowerCase();
+      const hrId = String(currentUser?.id || currentUser?._id || '');
+
       validOffers.forEach(o => {
         if (isAgent) {
           const matchCode = hrCode && (String(o.referredBy || '').toLowerCase().trim() === hrCode || String(o.hrCode || '').toLowerCase().trim() === hrCode);
           if (!matchCode) return;
+        } else if (isBranchManager && !matchesManagerBranch(o)) {
+          return;
         }
         const idKey = String(o.id || o._id || '');
         if (idKey && !seenIds.has(idKey)) {
           seenIds.add(idKey);
-          consolidated.push(o);
+          const refCode = String(o.referredBy || o.hrCode || '').trim().toLowerCase();
+          consolidated.push({
+            ...o,
+            branch: o.branch || hrBranchMap[refCode] || 'General'
+          });
         }
       });
 
       // 2. Extract any applications having offerLetterUrl or encoded in adminNotes
-      const hrCode = String(currentUser?.referralCode || '').toLowerCase();
-      const hrId = String(currentUser?.id || currentUser?._id || '');
-
       combinedApps.forEach(a => {
         const idKey = String(a.id || a._id || '');
         if (seenIds.has(idKey)) return;
@@ -178,8 +212,11 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
           const matchCode = hrCode && String(a.referredBy || '').toLowerCase() === hrCode;
           const matchHrId = hrId && (String(a.offerLetterUploadedBy || '') === hrId || String(a.hrId || '') === hrId);
           if (!matchCode && !matchHrId) return;
+        } else if (isBranchManager && !matchesManagerBranch(a)) {
+          return;
         }
 
+        const refCode = String(a.referredBy || '').trim().toLowerCase();
         seenIds.add(idKey);
         consolidated.push({
           ...a,
@@ -189,10 +226,8 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
           candidateMobile: a.candidateMobile || a.candidateDetails?.mobile || '',
           jobTitle: a.jobTitle || 'Designation',
           companyName: a.companyName || 'Company',
-          hrName: (() => {
-            const refCode = String(a.referredBy || '').trim().toLowerCase();
-            return hrMap[refCode] || a.hrName || a.referringHrName || (a.referredBy ? `HR (${a.referredBy})` : 'Direct');
-          })(),
+          branch: a.branch || hrBranchMap[refCode] || 'General',
+          hrName: hrMap[refCode] || a.hrName || a.referringHrName || (a.referredBy ? `HR (${a.referredBy})` : 'Direct'),
           hrCode: a.referredBy || '',
           offerLetterUrl: offer.url,
           offeredCtc: offer.ctc,
@@ -585,6 +620,7 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
             <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                  <th style={{ padding: '12px 14px', fontWeight: 700, color: '#475569', fontSize: '0.8rem', textAlign: 'center', width: '56px' }}>S.No</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700, color: '#475569', fontSize: '0.8rem' }}>Candidate</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700, color: '#475569', fontSize: '0.8rem' }}>Role & Company</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700, color: '#475569', fontSize: '0.8rem' }}>Offered CTC</th>
@@ -600,6 +636,9 @@ export default function OfferLettersManager({ API_URL, currentUser, hrApplicatio
 
                   return (
                     <tr key={item.id || item._id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
+                        {idx + 1}
+                      </td>
                       <td style={{ padding: '14px 16px' }}>
                         <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.95rem' }}>{item.candidateName}</div>
                         <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>{item.candidateEmail || item.candidateMobile}</div>

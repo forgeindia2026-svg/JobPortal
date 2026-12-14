@@ -52,6 +52,7 @@ export default function AdsManager({
     }
   }, [API_URL, propCompanies.length, propJobs.length]);
   const isAdmin = userRole === 'admin';
+  const isHrUser = userRole === 'hr' || ['hr', 'wfh_hr', 'agent'].includes(String(currentUser?.role || '').toLowerCase());
   const managerBranch = currentUser?.branch
     ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
     : 'Krishnagiri';
@@ -100,6 +101,8 @@ export default function AdsManager({
   const [formAccountName, setFormAccountName] = useState(currentUser.name ? `${currentUser.name} (Ad Account)` : '');
   const [formPlatform, setFormPlatform] = useState('Meta (FB/Insta)');
   const [formAdSpend, setFormAdSpend] = useState('');
+  const [formTotalAmount, setFormTotalAmount] = useState('');
+  const [formBalanceAmount, setFormBalanceAmount] = useState('');
   const [formLeads, setFormLeads] = useState('');
   const [formApps, setFormApps] = useState('');
   const [formConversions, setFormConversions] = useState('');
@@ -374,6 +377,8 @@ export default function AdsManager({
       setFormAccountName(camp.accountName || '');
       setFormPlatform(camp.platform || 'Meta (FB/Insta)');
       setFormAdSpend(camp.adSpend !== undefined ? String(camp.adSpend) : '');
+      setFormTotalAmount(camp.totalAmount !== undefined && camp.totalAmount !== null ? String(camp.totalAmount) : '');
+      setFormBalanceAmount(camp.balanceAmount !== undefined && camp.balanceAmount !== null ? String(camp.balanceAmount) : '');
       setFormLeads(camp.leadsCount !== undefined ? String(camp.leadsCount) : '');
       setFormApps(camp.applicationsCount !== undefined ? String(camp.applicationsCount) : '');
       setFormConversions(camp.conversionsCount !== undefined ? String(camp.conversionsCount) : '');
@@ -391,6 +396,8 @@ export default function AdsManager({
       setFormAccountName(currentUser.name ? `${currentUser.name} (Ad Account)` : 'Meta Ads');
       setFormPlatform('Meta (FB/Insta)');
       setFormAdSpend('');
+      setFormTotalAmount('');
+      setFormBalanceAmount('');
       setFormLeads('');
       setFormApps('');
       setFormConversions('');
@@ -449,7 +456,9 @@ export default function AdsManager({
         jobTitle: formJobTitle,
         accountName: formAccountName,
         platform: formPlatform,
-        adSpend: Number(formAdSpend || 0),
+        adSpend: isHrUser ? Number(editingCampaign?.adSpend || 0) : Number(formAdSpend || 0),
+        totalAmount: isHrUser ? Number(editingCampaign?.totalAmount || 0) : Number(formTotalAmount || 0),
+        balanceAmount: isHrUser ? Number(editingCampaign?.balanceAmount || 0) : Number(formBalanceAmount || 0),
         leadsCount: Number(formLeads || 0),
         applicationsCount: Number(formApps || 0),
         conversionsCount: Number(formConversions || 0),
@@ -462,8 +471,9 @@ export default function AdsManager({
         updatedByName: currentUser?.name || (isAdmin ? 'Admin' : (userRole === 'hr' ? 'HR' : 'Manager'))
       };
 
-      const url = editingCampaign ? `${API_URL}/api/ads/${editingCampaign.id}` : `${API_URL}/api/ads`;
-      const method = editingCampaign ? 'PUT' : 'POST';
+      const editId = editingCampaign ? (editingCampaign.id || editingCampaign._id) : null;
+      const url = editId ? `${API_URL}/api/ads/${editId}` : `${API_URL}/api/ads`;
+      const method = editId ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
         method,
@@ -1298,6 +1308,19 @@ export default function AdsManager({
                       <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#059669', marginTop: '2px' }}>₹{camp.adSpend}</div>
                     </div>
 
+                    {(Number(camp.totalAmount || 0) > 0 || Number(camp.balanceAmount || 0) > 0) && (
+                      <>
+                        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '10px', padding: '8px 12px', textAlign: 'center', minWidth: '75px' }}>
+                          <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>Total Amt</div>
+                          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0284c7', marginTop: '2px' }}>₹{Number(camp.totalAmount || 0)}</div>
+                        </div>
+                        <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '10px', padding: '8px 12px', textAlign: 'center', minWidth: '75px' }}>
+                          <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase' }}>Balance</div>
+                          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#ea580c', marginTop: '2px' }}>₹{Number(camp.balanceAmount || 0)}</div>
+                        </div>
+                      </>
+                    )}
+
                     <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '8px 12px', textAlign: 'center', minWidth: '70px' }}>
                       <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Leads</div>
                       <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#2563eb', marginTop: '2px' }}>{camp.leadsCount}</div>
@@ -1599,21 +1622,29 @@ export default function AdsManager({
                   📊 Campaign Metrics & Performance
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#059669', marginBottom: '4px' }}>
-                      Ad Spend (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      value={formAdSpend}
-                      onChange={(e) => setFormAdSpend(e.target.value)}
-                      placeholder="e.g. 1500"
-                      min="0"
-                      required
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #a7f3d0', fontSize: '0.9rem', fontWeight: 800 }}
-                    />
-                  </div>
+                <div style={{ display: 'grid', gridTemplateColumns: isHrUser ? '1fr' : '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
+                  {!isHrUser && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#059669', marginBottom: '4px' }}>
+                        Ad Spend (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        value={formAdSpend}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormAdSpend(val);
+                          if (formTotalAmount !== '' && !isNaN(Number(formTotalAmount)) && !isNaN(Number(val))) {
+                            setFormBalanceAmount(String(Math.max(0, Number(formTotalAmount) - Number(val || 0))));
+                          }
+                        }}
+                        placeholder="e.g. 1500"
+                        min="0"
+                        required
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #a7f3d0', fontSize: '0.9rem', fontWeight: 800 }}
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#2563eb', marginBottom: '4px' }}>
@@ -1630,6 +1661,44 @@ export default function AdsManager({
                     />
                   </div>
                 </div>
+
+                {!isHrUser && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', marginBottom: '4px' }}>
+                        Total Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formTotalAmount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormTotalAmount(val);
+                          if (val !== '' && !isNaN(Number(val))) {
+                            setFormBalanceAmount(String(Math.max(0, Number(val) - Number(formAdSpend || 0))));
+                          }
+                        }}
+                        placeholder="e.g. 5000"
+                        min="0"
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #bae6fd', fontSize: '0.9rem', fontWeight: 800 }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#ea580c', marginBottom: '4px' }}>
+                        Balance Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formBalanceAmount}
+                        onChange={(e) => setFormBalanceAmount(e.target.value)}
+                        placeholder="e.g. 3500"
+                        min="0"
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #fed7aa', fontSize: '0.9rem', fontWeight: 800 }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                   <div>

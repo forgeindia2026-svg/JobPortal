@@ -218,7 +218,21 @@ const FALLBACK_JOBS = Array.isArray(fallbackJobsData) && fallbackJobsData.length
   }
 ];
 
-export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob, targetCategory, onClearTargetCategory, isEnquiryMode = false }) {
+const findFicBankMatch = (list, bankParam) => {
+  if (!bankParam || !Array.isArray(list)) return null;
+  const raw = String(bankParam).trim();
+  const low = raw.toLowerCase();
+  const slug = low.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return (
+    list.find(c => String(c.id || '').toLowerCase() === low) ||
+    list.find(c => String(c.name || '').toLowerCase().trim() === low) ||
+    list.find(c => String(c.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') === slug) ||
+    list.find(c => String(c.name || '').toLowerCase().includes(low)) ||
+    null
+  );
+};
+
+export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob, targetCategory, onClearTargetCategory, targetFicBank, onClearTargetFicBank, isEnquiryMode = false }) {
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'my_apps'
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [companies, setCompanies] = useState(FALLBACK_COMPANIES);
@@ -267,6 +281,12 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     if (['fic_it', 'it_placement', 'internship', 'fic_it_internship', 'it_course', 'course', 'fic_it_course'].includes(q)) {
       return 'it_training';
     }
+    if (targetFicBank && findFicBankMatch(FALLBACK_COMPANIES, targetFicBank)) {
+      return 'fic_details';
+    }
+    if (q === 'fic_banking_training' || q === 'fic_banking' || targetFicBank) {
+      return 'bank_selection';
+    }
     const hash = window.location.hash.replace('#', '');
     return hash || null;
   });
@@ -295,7 +315,12 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [isEnquiryMode, targetCategory]);
-  const [selectedFicBank, setSelectedFicBank] = useState(null);
+  const [selectedFicBank, setSelectedFicBank] = useState(() => {
+    if (targetFicBank) {
+      return findFicBankMatch(FALLBACK_COMPANIES, targetFicBank);
+    }
+    return null;
+  });
   const [itProcesses, setItProcesses] = useState(Array.isArray(fallbackItProcessesData) && fallbackItProcessesData.length > 0 ? fallbackItProcessesData : []);
   const [selectedItProcessId, setSelectedItProcessId] = useState(null);
   const [selectedItCategory, setSelectedItCategory] = useState(() => {
@@ -424,6 +449,17 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
         .then(comps => {
           if (Array.isArray(comps) && comps.length > 0) {
             setCompanies(comps);
+            if (targetFicBank) {
+              const matchedBank = findFicBankMatch(comps, targetFicBank);
+              if (matchedBank) {
+                setSelectedFicBank(matchedBank);
+                setFicView('fic_details');
+              } else {
+                setFicView('bank_selection');
+              }
+            } else if (['fic_banking_training', 'fic_banking'].includes(String(targetCategory || '').toLowerCase().trim())) {
+              setFicView('bank_selection');
+            }
           }
         })
         .catch(err => console.error('Companies fetch error:', err));
@@ -962,6 +998,13 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
   };
 
   const goToCompaniesPage = () => {
+    if (selectedCompany?.isFicFlow) {
+      setSelectedFicBank(selectedCompany);
+      setSelectedCompany(null);
+      setSelectedCategory(null);
+      setFicView('fic_details');
+      return;
+    }
     if (window.history.state && window.history.state.page === 'company') {
       window.history.back();
     } else {
@@ -1229,7 +1272,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                   </p>
                 </div>
               </div>
-              <button className="btn-close" onClick={() => setFicView(null)} style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <button className="btn-close" onClick={() => { setFicView(null); if (onClearTargetCategory) onClearTargetCategory(); }} style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <X size={18} color="#64748b" />
               </button>
             </div>
@@ -1392,6 +1435,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                 </span>
               </div>
               <button className="btn-close" onClick={() => {
+                if (onClearTargetFicBank) onClearTargetFicBank();
                 if (window.history.state && window.history.state.page === 'fic_details') {
                   window.history.back();
                 } else {
@@ -2089,7 +2133,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                         cursor: 'pointer'
                       }}
                     >
-                      <ArrowLeft size={15} /> Back to {selectedCategory ? selectedCategory.name : 'Companies'}
+                      <ArrowLeft size={15} /> Back to {selectedCompany?.isFicFlow ? `${selectedCompany.name} Program` : (selectedCategory ? selectedCategory.name : 'Companies')}
                     </button>
                     <button
                       className="btn-secondary"

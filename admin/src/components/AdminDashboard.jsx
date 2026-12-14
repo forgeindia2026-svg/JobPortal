@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Megaphone,
+  Package,
   Headphones,
   PhoneCall,
   LayoutDashboard, FolderTree, Building2, Briefcase, Users, FileText, Gift, Check, X,
   Calendar, CalendarDays, BarChart3, Plus, Edit, Trash2, ExternalLink, RefreshCw, XCircle, GraduationCap, UserPlus, Download, CheckCircle, CreditCard, ArrowLeft, Search, FileCheck, Clock, MousePointerClick,
   Copy, Lock, Eye, EyeOff, Wallet, ChevronRight, Send, Share2, LogOut,
-  UserCog, ShieldCheck, Key, User, Mail, Phone, Shield, Trophy, UserCheck, Layers, Target
+  UserCog, ShieldCheck, Key, User, Mail, Phone, Shield, Trophy, UserCheck, Layers, Target, DollarSign, Receipt
 } from 'lucide-react';
 
 import JobFormModal from './JobFormModal';
@@ -24,12 +25,18 @@ import OfferLettersManager from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import AdminMlmSettingsManager from './AdminMlmSettingsManager';
 import AdsManager from './AdsManager';
+import AdvertisementManager from './AdvertisementManager';
+import AssetsManager from './AssetsManager';
+import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
+import OfficeExpensesManager from './OfficeExpensesManager';
+import ItTeamAdminManager from './ItTeamAdminManager';
 import TlDailyReportManager from './TlDailyReportManager';
 import WfhHrManager from './WfhHrManager';
-import HrHeroCarousel from './HrHeroCarousel';
+import HrProfileSpotlightCarousel from './HrProfileSpotlightCarousel';
 import BankProofAdminManager from './BankProofAdminManager';
 import FicClosedSeal, { isCandidateSelected, formatSelectedDate } from './FicClosedSeal';
 import TeamLeadersLeaderboardCard from './TeamLeadersLeaderboardCard';
+import LastWeekTopPerformersCard from './LastWeekTopPerformersCard';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
@@ -38,6 +45,8 @@ import {
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
+  filterApplicationsByProcess,
+  isTrainingProcessApp,
   getEarliestApplicationTime,
   getEarliestClosedTime
 } from '../utils/leaderboardDateFilter';
@@ -263,6 +272,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return hash || 'dashboard';
   });
   const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardProcessFilter, setLeaderboardProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
+  const [hrListProcessFilter, setHrListProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -537,6 +548,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [globalItIncentives, setGlobalItIncentives] = useState({});
   const [hrs, setHrs] = useState([]);
   const [branchManagers, setBranchManagers] = useState([]);
+  useEffect(() => {
+    if (['hrs', 'applications', 'dashboard', 'branch_teams'].includes(activeTab)) {
+      fetch(`${API_URL}/api/users/branch-managers`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => { if (Array.isArray(data)) setBranchManagers(data); })
+        .catch(() => {});
+    }
+  }, [API_URL, activeTab]);
   const [teamLeaders, setTeamLeaders] = useState([]);
   const [allAgents, setAllAgents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -912,13 +931,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
     // HR fetch - separate so it doesn't break main dashboard if endpoint is missing
     try {
-      const [hrRes, agentsRes, clicksRes, walletSummaryRes, videosRes] = await Promise.all([
+      const [hrRes, agentsRes, clicksRes, walletSummaryRes, videosRes, bmRes] = await Promise.all([
         fetch(`${API_URL}/api/users/hr`),
         fetch(`${API_URL}/api/users/agents/all`),
         fetch(`${API_URL}/api/users/stats/clicks`).catch(() => null),
         fetch(`${API_URL}/api/wallet/admin/summary`).catch(() => null),
-        fetch(`${API_URL}/api/videos`).catch(() => null)
+        fetch(`${API_URL}/api/videos`).catch(() => null),
+        fetch(`${API_URL}/api/users/branch-managers`).catch(() => null)
       ]);
+      if (bmRes && bmRes.ok) {
+        const bmData = await bmRes.json();
+        if (Array.isArray(bmData)) setBranchManagers(bmData);
+      }
       if (videosRes && videosRes.ok) {
         const vData = await videosRes.json();
         if (Array.isArray(vData)) setVideos(vData);
@@ -1076,15 +1100,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const handleUpdateApplicationStatus = async () => {
     if (!statusModalApp || !newAppStatus) return;
+    const isRejected = String(newAppStatus || '').toLowerCase().trim() === 'rejected';
+    const cleanReason = String(adminNoteInput || '').trim();
+    if (isRejected && cleanReason.length < 2) {
+      alert('Please enter a Rejection Reason before marking as Rejected.');
+      return;
+    }
     try {
       const res = await fetch(`${API_URL}/api/applications/${statusModalApp.id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newAppStatus, adminNotes: adminNoteInput, referredBy: selectedHrRef })
+        body: JSON.stringify({
+          status: newAppStatus,
+          adminNotes: adminNoteInput,
+          rejectionReason: isRejected ? cleanReason : '',
+          referredBy: selectedHrRef,
+          updatedByName: currentUser?.name || 'Admin'
+        })
       });
       if (res.ok) {
         setStatusModalApp(null);
         fetchAllData();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Failed to update status');
       }
     } catch (err) {
       console.error('Error updating status:', err);
@@ -3783,6 +3822,78 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'advertisements' ? 'active' : ''}`}
+          onClick={() => handleTabChange('advertisements')}
+          style={{
+            background: activeTab === 'advertisements' ? 'rgba(234, 88, 12, 0.14)' : undefined,
+            color: activeTab === 'advertisements' ? '#ea580c' : undefined,
+            fontWeight: activeTab === 'advertisements' ? 700 : undefined
+          }}
+        >
+          <Megaphone size={18} color={activeTab === 'advertisements' ? '#ea580c' : undefined} /> Advertisement 📣
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'assets' ? 'active' : ''}`}
+          onClick={() => handleTabChange('assets')}
+          style={{
+            background: activeTab === 'assets' ? 'rgba(13, 148, 136, 0.14)' : undefined,
+            color: activeTab === 'assets' ? '#0d9488' : undefined,
+            fontWeight: activeTab === 'assets' ? 700 : undefined
+          }}
+        >
+          <Package size={18} color={activeTab === 'assets' ? '#0d9488' : undefined} /> Assets 📦
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_attendance' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_attendance')}
+          style={{
+            background: activeTab === 'hr_attendance' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+            color: activeTab === 'hr_attendance' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'hr_attendance' ? 700 : undefined
+          }}
+        >
+          <Clock size={18} color={activeTab === 'hr_attendance' ? '#2563eb' : undefined} /> HR Attendance ⏰
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_salary' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_salary')}
+          style={{
+            background: activeTab === 'hr_salary' ? 'rgba(5, 150, 105, 0.14)' : undefined,
+            color: activeTab === 'hr_salary' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_salary' ? 700 : undefined
+          }}
+        >
+          <DollarSign size={18} color={activeTab === 'hr_salary' ? '#059669' : undefined} /> HR Salary 💰
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'office_expenses' ? 'active' : ''}`}
+          onClick={() => handleTabChange('office_expenses')}
+          style={{
+            background: activeTab === 'office_expenses' ? 'rgba(234, 88, 12, 0.14)' : undefined,
+            color: activeTab === 'office_expenses' ? '#ea580c' : undefined,
+            fontWeight: activeTab === 'office_expenses' ? 700 : undefined
+          }}
+        >
+          <Receipt size={18} color={activeTab === 'office_expenses' ? '#ea580c' : undefined} /> Office Expenses 🧾
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'it_team_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('it_team_reports')}
+          style={{
+            background: activeTab === 'it_team_reports' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+            color: activeTab === 'it_team_reports' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'it_team_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'it_team_reports' ? '#2563eb' : undefined} /> IT Team Reports 👨‍💻
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'tl_reports' ? 'active' : ''}`}
           onClick={() => handleTabChange('tl_reports')}
           style={{
@@ -3887,7 +3998,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </button>
             </div>
 
-            <HrHeroCarousel hrs={hrs} allApplications={applications} autoPlay={false} />
+            <HrProfileSpotlightCarousel hrs={hrs} allApplications={applications} currentUser={currentUser} showAllBranches={true} autoPlay={false} />
 
             <div className="kpi-grid">
               {/* 1. Applications Received (First as requested) */}
@@ -4222,11 +4333,19 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
             </div>
 
             {(() => {
-              const filteredLeaderboardApps = filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
-              const filteredClosedApps = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+              const dateFilteredLeaderboardApps = filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+              const dateFilteredClosedApps = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+              const lbRegularCount = dateFilteredLeaderboardApps.filter(a => !isTrainingProcessApp(a)).length;
+              const lbTrainingCount = dateFilteredLeaderboardApps.filter(a => isTrainingProcessApp(a)).length;
+              const filteredLeaderboardApps = filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
+              const filteredClosedApps = filterApplicationsByProcess(dateFilteredClosedApps, leaderboardProcessFilter);
 
               const hrStats = hrs
                 .filter(hr => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
+                .filter(hr => {
+                  if (leaderboardProcessFilter === 'all') return true;
+                  return (hr.processType || 'regular') === leaderboardProcessFilter;
+                })
                 .map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase();
                 const hrApps = filteredLeaderboardApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
@@ -4265,6 +4384,51 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               
               return (
                 <div style={{ marginTop: '2.5rem' }}>
+                  {/* Process Filter Toggle Bar (All | Regular Process | Training Process) */}
+                  <div style={{
+                    marginBottom: '0.85rem',
+                    background: '#ffffff',
+                    padding: '10px 16px',
+                    borderRadius: '14px',
+                    border: '1.5px solid #e2e8f0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    flexWrap: 'wrap'
+                  }}>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#1e293b' }}>
+                      📌 Process Type:
+                    </span>
+                    {[
+                      { id: 'all', label: `All (${dateFilteredLeaderboardApps.length})`, activeBg: '#1e293b' },
+                      { id: 'regular', label: `💼 Regular Process (${lbRegularCount})`, activeBg: '#2563eb' },
+                      { id: 'training', label: `🎓 Training Process (${lbTrainingCount})`, activeBg: '#831843' }
+                    ].map(tab => {
+                      const active = leaderboardProcessFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setLeaderboardProcessFilter(tab.id)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: '20px',
+                            fontSize: '0.82rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            border: active ? `1.5px solid ${tab.activeBg}` : '1.5px solid #cbd5e1',
+                            background: active ? tab.activeBg : '#f8fafc',
+                            color: active ? '#ffffff' : '#334155',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   {/* Leadership Boards Time Range Filter Bar */}
                   <div style={{
                     marginBottom: '1.25rem',
@@ -4504,7 +4668,20 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       hrStats={hrStats}
                       teamLeaders={teamLeaders}
                       activeRangeSubtext={activeRangeSubtext}
+                      processFilter={leaderboardProcessFilter}
                       API_URL={API_URL}
+                      isAdmin={true}
+                      onRefresh={fetchAllData}
+                    />
+
+                    {/* Last Week Top Performers Card (Admin chooses 1 per branch, name only) */}
+                    <LastWeekTopPerformersCard
+                      API_URL={API_URL}
+                      hrs={hrs}
+                      branchManagers={branchManagers}
+                      isAdmin={true}
+                      processFilter={leaderboardProcessFilter}
+                      onSelectHr={(hr) => handleOpenHrCandidates(hr, 'all')}
                     />
 
                     {/* Card 2: Top Sourcers Card */}
@@ -4517,7 +4694,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           {activeRangeSubtext} • Click HR to view candidates
                         </p>
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '6px' }}>
                         {topSourcers.map((hr, idx) => {
                           const isScored = Number(hr.totalSourced || 0) > 0;
                           return (
@@ -4622,7 +4799,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           {activeRangeSubtext} • Click HR to view candidates
                         </p>
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '520px', overflowY: 'auto', paddingRight: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '6px' }}>
                         {topClosers.map((hr, idx) => {
                           const isScored = Number(hr.totalClosed || 0) > 0;
                           return (
@@ -6124,6 +6301,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               <table className="custom-table">
                 <thead>
                   <tr>
+                    <th>S.No</th>
                     <th>App ID</th>
                     <th>Candidate Details</th>
                     <th>Applied Job</th>
@@ -6139,13 +6317,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <tbody>
                   {filteredApplications.length === 0 ? (
                     <tr>
-                      <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                      <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                         No applications matching the selected filter criteria.
                       </td>
                     </tr>
                   ) : (
-                    filteredApplications.map(app => (
+                    filteredApplications.map((app, idx) => (
                     <tr key={app.id}>
+                      <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center' }}>{idx + 1}</td>
                       <td style={{ fontWeight: 700, color: '#2563eb' }}>{app.applicationNumber}</td>
                       <td>
                         <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '1.05rem', marginBottom: '6px' }}>{app.candidateName}</div>
@@ -7269,6 +7448,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       <table className="custom-table">
                         <thead>
                           <tr>
+                            <th>S.No</th>
                             <th>App ID</th>
                             <th>Candidate Details</th>
                             <th>Applied Job</th>
@@ -7281,8 +7461,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           </tr>
                         </thead>
                         <tbody>
-                          {hrFilteredCandidates.map(app => (
+                          {hrFilteredCandidates.map((app, idx) => (
                             <tr key={app.id}>
+                              <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center' }}>{idx + 1}</td>
                               <td style={{ fontWeight: 700, color: '#2563eb' }}>{app.applicationNumber}</td>
                               <td>
                                 <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '1.05rem', marginBottom: '6px' }}>{app.candidateName}</div>
@@ -7704,13 +7885,43 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </button>
                 <button className="btn-primary" onClick={() => {
                   setHrToEdit(null);
-                  setHrForm({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '' });
+                  setHrForm({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '', processType: 'regular' });
                   setHrError('');
                   setHrModalOpen(true);
                 }}>
                   <Plus size={16} /> Add HR
                 </button>
               </div>
+            </div>
+
+            {/* Process Type Filter Tabs for HR List */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+              {[
+                { id: 'all', label: `All HRs (${hrs.length})` },
+                { id: 'regular', label: `💼 Regular Process (${hrs.filter(h => (h.processType || 'regular') === 'regular').length})` },
+                { id: 'training', label: `🎓 Training Process (${hrs.filter(h => h.processType === 'training').length})` }
+              ].map((t) => {
+                const active = hrListProcessFilter === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setHrListProcessFilter(t.id)}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: '999px',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: active ? 'none' : '1px solid #cbd5e1',
+                      background: active ? (t.id === 'training' ? '#7c3aed' : t.id === 'regular' ? '#2563eb' : '#0f172a') : '#ffffff',
+                      color: active ? '#ffffff' : '#334155'
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="table-container hrs-desktop-table">
@@ -7729,7 +7940,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   </tr>
                 </thead>
                 <tbody>
-                  {hrs.map(hr => (
+                  {hrs
+                    .filter(hr => hrListProcessFilter === 'all' || (hr.processType || 'regular') === hrListProcessFilter)
+                    .map(hr => (
                     <tr key={hr.id}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -7744,19 +7957,28 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           </div>
                           <div>
                             <div style={{ fontWeight: 700, color: '#1e293b' }}>{hr.name}</div>
-                            {hr.branch ? (
-                              <div style={{ marginTop: '3px' }}>
+                            <div style={{ marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                              {hr.branch ? (
                                 <span style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 8px', borderRadius: '12px', fontSize: '0.72rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                                   📍 {hr.branch}
                                 </span>
-                              </div>
-                            ) : (
-                              <div style={{ marginTop: '3px' }}>
+                              ) : (
                                 <span style={{ background: '#f8fafc', color: '#94a3b8', border: '1px solid #e2e8f0', padding: '2px 6px', borderRadius: '12px', fontSize: '0.68rem', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                                   📍 Unassigned
                                 </span>
-                              </div>
-                            )}
+                              )}
+                              <span style={{
+                                background: hr.processType === 'training' ? '#f5f3ff' : '#f0fdf4',
+                                color: hr.processType === 'training' ? '#6d28d9' : '#15803d',
+                                border: hr.processType === 'training' ? '1px solid #ddd6fe' : '1px solid #bbf7d0',
+                                padding: '2px 8px',
+                                borderRadius: '12px',
+                                fontSize: '0.7rem',
+                                fontWeight: 800
+                              }}>
+                                {hr.processType === 'training' ? '🎓 Training' : '💼 Regular'}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -7934,7 +8156,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 password: '',
                                 mobile: hr.mobile || '',
                                 profilePhoto: currentPhoto,
-                                branch: hr.branch || ''
+                                branch: hr.branch || '',
+                                processType: hr.processType === 'training' ? 'training' : 'regular'
                               });
                               setHrError('');
                               setHrModalOpen(true);
@@ -8793,6 +9016,46 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
             currentUser={currentUser}
             companies={companies}
             jobs={jobs}
+          />
+        )}
+
+        {activeTab === 'advertisements' && (
+          <AdvertisementManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+          />
+        )}
+
+        {activeTab === 'assets' && (
+          <AssetsManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
+          />
+        )}
+
+        {(activeTab === 'hr_attendance' || activeTab === 'hr_salary') && (
+          <HrAttendanceSalaryManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
+            defaultSection={activeTab === 'hr_salary' ? 'salary' : 'attendance'}
+          />
+        )}
+
+        {activeTab === 'office_expenses' && (
+          <OfficeExpensesManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
+          />
+        )}
+
+        {activeTab === 'it_team_reports' && (
+          <ItTeamAdminManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
           />
         )}
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet, Crown, Megaphone
+  CreditCard, Headphones, Share2, Users, MousePointerClick, Copy, ChevronDown, ChevronUp, Phone, Mail, MapPin, Calendar, Briefcase, LayoutDashboard, Gift, CalendarDays, Settings, Search, Download, Bell, X, FileText, CheckCircle, UserCog, GraduationCap, Zap, TrendingUp, FileCheck, Check, Send, ExternalLink, Award, Sparkles, LogOut, Target, Wallet, Crown, Megaphone, Clock, DollarSign, Receipt
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
@@ -14,15 +14,23 @@ import OfferLettersManager, { extractOffer } from './OfferLettersManager';
 import FollowUpCentralManager from './FollowUpCentralManager';
 import TeamLeaderBenefitView from './TeamLeaderBenefitView';
 import AdsManager from './AdsManager';
+import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
+import OfficeExpensesManager from './OfficeExpensesManager';
 import FicClosedSeal, { isCandidateSelected } from './FicClosedSeal';
 import HrProfileSpotlightCarousel from './HrProfileSpotlightCarousel';
+import HrAdvertisementBanner from './HrAdvertisementBanner';
+import HrMonthlyTargetView from './HrMonthlyTargetView';
+import LastWeekTopPerformersCard from './LastWeekTopPerformersCard';
+import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
-  computeBranchLeaderboardStats
+  computeBranchLeaderboardStats,
+  filterApplicationsByProcess,
+  isTrainingProcessApp
 } from '../utils/leaderboardDateFilter';
 import { uploadToCloudinary, fileToBase64 } from '../utils/cloudinary';
 
@@ -83,7 +91,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   };
   const [activeTab, setActiveTab] = useState(() => {
     const hash = window.location.hash.replace('#', '');
-    return (hash === 'job_openings' || hash === 'it_programs' || hash === 'jobs' || hash === 'applied' || hash === 'interviews' || hash === 'agents' || hash === 'incentives' || hash === 'settings' || hash === 'offers_targets' || hash === 'tl_benefit' || hash === 'team_leader_benefit') ? (hash === 'team_leader_benefit' ? 'tl_benefit' : hash) : 'overview';
+    return (hash === 'job_openings' || hash === 'it_programs' || hash === 'jobs' || hash === 'applied' || hash === 'paid_applied' || hash === 'interviews' || hash === 'agents' || hash === 'incentives' || hash === 'settings' || hash === 'offers_targets' || hash === 'tl_benefit' || hash === 'team_leader_benefit') ? (hash === 'team_leader_benefit' ? 'tl_benefit' : hash) : 'overview';
   });
 
   const [directJobs, setDirectJobs] = useState([]);
@@ -121,6 +129,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [statusFilter, setStatusFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All');
   const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardProcessFilter, setLeaderboardProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -134,7 +143,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
   const [interviews, setInterviews] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [ficBankingCompanies, setFicBankingCompanies] = useState([
+    { id: 'b1', name: 'Axis Bank' },
+    { id: 'b2', name: 'IDFC First Bank' },
+    { id: 'b3', name: 'Kotak Mahindra Bank' },
+    { id: 'b4', name: 'Bandhan Bank' },
+    { id: 'b5', name: 'Aditya Birla Capital' }
+  ]);
+  const [showFicBankLinks, setShowFicBankLinks] = useState(true);
+  const [copiedFicBankKey, setCopiedFicBankKey] = useState(null);
   const [hrs, setHrs] = useState([]);
+  const [branchManagers, setBranchManagers] = useState([]);
   const [allApplications, setAllApplications] = useState([]);
   const [isFollowUpAssigned, setIsFollowUpAssigned] = useState(() => {
     try {
@@ -195,6 +214,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [statusModalApp, setStatusModalApp] = useState(null);
   const [newAppStatus, setNewAppStatus] = useState('');
   const [adminNoteInput, setAdminNoteInput] = useState('');
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [offerLetterFile, setOfferLetterFile] = useState(null);
   const [offeredCtcInput, setOfferedCtcInput] = useState('');
   const [joiningDateInput, setJoiningDateInput] = useState('');
@@ -304,25 +324,49 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   };
 
   const fetchLeaderboardData = () => {
-    const usersEndpoint = isAgent ? `${API_URL}/api/users/agents/all` : `${API_URL}/api/users/hr`;
+    const usersEndpoint = isAgent
+      ? `${API_URL}/api/users/agents/all`
+      : isWfhUser
+        ? `${API_URL}/api/users/hr?role=wfh_hr`
+        : `${API_URL}/api/users/hr`;
     Promise.all([
       fetch(usersEndpoint).then(res => res.json()).catch(() => []),
       fetch(`${API_URL}/api/applications`).then(res => res.json()).catch(() => []),
-      fetch(`${API_URL}/api/users/tl-history`).then(res => res.ok ? res.json() : []).catch(() => [])
+      isWfhUser ? Promise.resolve([]) : fetch(`${API_URL}/api/users/tl-history`).then(res => res.ok ? res.json() : []).catch(() => []),
+      isWfhUser ? Promise.resolve([]) : fetch(`${API_URL}/api/users/branch-managers`).then(res => res.ok ? res.json() : []).catch(() => [])
     ])
-      .then(([userData, appsData, tlHistData]) => {
-        if (Array.isArray(tlHistData) && tlHistData.length > 0) {
+      .then(([userData, appsData, tlHistData, bmData]) => {
+        if (isWfhUser) {
+          setBranchManagers([]);
+        } else if (Array.isArray(bmData)) {
+          setBranchManagers(bmData);
+        }
+        if (!isWfhUser && Array.isArray(tlHistData) && tlHistData.length > 0) {
           setGlobalTlHistory(tlHistData);
         }
         const storedPhotos = (() => {
           try { return JSON.parse(localStorage.getItem('hr_profile_photos') || '{}'); } catch { return {}; }
         })();
-        const mergedUsers = (Array.isArray(userData) ? userData : []).map(u => ({
+        const rawUsers = Array.isArray(userData) ? userData : [];
+        const scopedUsers = isWfhUser
+          ? rawUsers.filter(u => u.role === 'wfh_hr')
+          : rawUsers;
+        const mergedUsers = scopedUsers.map(u => ({
           ...u,
           profilePhoto: u.profilePhoto || storedPhotos[u.id] || ''
         }));
         setHrs(mergedUsers);
-        setAllApplications(Array.isArray(appsData) ? appsData : []);
+        const rawApps = Array.isArray(appsData) ? appsData : [];
+        if (isWfhUser) {
+          const wfhCodes = new Set(
+            [...mergedUsers, currentUser]
+              .map(u => String(u?.referralCode || '').toLowerCase().trim())
+              .filter(Boolean)
+          );
+          setAllApplications(rawApps.filter(app => wfhCodes.has(String(app?.referredBy || '').toLowerCase().trim())));
+        } else {
+          setAllApplications(rawApps);
+        }
       })
       .catch(err => console.error('Error fetching leaderboard data:', err));
   };
@@ -369,9 +413,25 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       fetch(`${API_URL}/api/jobs`).then(res => res.json()),
       fetch(`${API_URL}/api/it-training-processes`).then(res => res.json()),
       fetch(`${API_URL}/api/settings/it-training-incentives`).then(res => res.json()).catch(() => ({})),
-      fetch(`${API_URL}/api/partner-incentives?hrId=${isAgent ? currentUser.parentHrId : currentUser.id}`).then(res => res.json()).catch(() => ([]))
+      fetch(`${API_URL}/api/partner-incentives?hrId=${isAgent ? currentUser.parentHrId : currentUser.id}`).then(res => res.json()).catch(() => ([])),
+      fetch(`${API_URL}/api/companies`).then(res => res.ok ? res.json() : []).catch(() => [])
     ])
-      .then(([jobsData, itData, globalIncentives, partnerIncentives]) => {
+      .then(([jobsData, itData, globalIncentives, partnerIncentives, companiesData]) => {
+        if (Array.isArray(companiesData) && companiesData.length > 0) {
+          const priorityMap = {
+            'Axis Bank': 1, 'IDFC First Bank': 2, 'Kotak Mahindra Bank': 3,
+            'Bandhan Bank': 4, 'Aditya Birla Capital': 5, 'HDFC Bank': 6,
+            'Mahindra Finance': 7, 'Tata AIG': 8, 'Yes Bank': 9,
+            'Suryoday Bank': 10, 'Hero Housing Finance': 11
+          };
+          const sortedComps = [...companiesData].sort((a, b) => {
+            const oa = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== '' ? Number(a.displayOrder) : (priorityMap[a.name] ?? 99);
+            const ob = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== '' ? Number(b.displayOrder) : (priorityMap[b.name] ?? 99);
+            if (oa !== ob) return oa - ob;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+          });
+          setFicBankingCompanies(sortedComps);
+        }
         const standardJobs = Array.isArray(jobsData) ? jobsData : [];
         setDirectJobs(standardJobs);
         let combinedItJob = null;
@@ -421,6 +481,23 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   }, [API_URL, currentUser.id, currentUser.parentHrId, isAgent]);
 
   const [copiedBanking, setCopiedBanking] = useState(false);
+  const ficBankingTrainingLink = `${candidatePortalBaseUrl}?category=fic_banking_training&ref=${currentUser.referralCode}`;
+  const getFicBankingBankLink = (comp) => `${candidatePortalBaseUrl}?category=fic_banking_training&bank=${encodeURIComponent(comp.id || comp.name)}&ref=${currentUser.referralCode}`;
+  const copyFicBankingLink = (comp = null) => {
+    const url = comp ? getFicBankingBankLink(comp) : ficBankingTrainingLink;
+    const key = comp ? `bank_${comp.id || comp.name}` : 'main';
+    navigator.clipboard.writeText(url);
+    setCopiedFicBankKey(key);
+    showToast(comp ? `${comp.name} FIC Training link copied!` : 'FIC Banking Training referral link copied!');
+    setTimeout(() => setCopiedFicBankKey(null), 2500);
+  };
+  const shareFicBankingOnWhatsApp = (comp = null) => {
+    const url = comp ? getFicBankingBankLink(comp) : ficBankingTrainingLink;
+    const text = comp
+      ? `🏦 *FIC Banking Training — 100% Placement or Refund (${comp.name})*\n\n👉 *View ${comp.name} Program Roadmap & Apply:* ${url}`
+      : `🏦 *FIC Banking Training — 100% Placement or Refund*\n\nExplore partner banks & apply directly:\n👉 ${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
   const copyBankingLink = () => {
     navigator.clipboard.writeText(bankingReferralLink);
     setCopiedBanking(true);
@@ -637,6 +714,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
   const handleUpdateStatus = async (e) => {
     e.preventDefault();
+    if (String(newAppStatus || '').toLowerCase().trim() === 'rejected') {
+      const cleanRej = (rejectionReasonInput || adminNoteInput || '').trim();
+      if (cleanRej.length < 2) {
+        alert('Please enter a Rejection Reason before marking as Rejected.');
+        return;
+      }
+    }
     try {
       setUploadingOffer(true);
       let uploadedOfferUrl = statusModalApp.offerLetterUrl || '';
@@ -676,15 +760,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       }
 
       const targetId = statusModalApp.id || statusModalApp._id;
+      const cleanRejReason = String(newAppStatus || '').toLowerCase().trim() === 'rejected'
+        ? (rejectionReasonInput || finalAdminNotes || '').trim()
+        : '';
       const payload = {
         status: newAppStatus,
-        adminNotes: finalAdminNotes,
+        adminNotes: finalAdminNotes || (cleanRejReason ? `Rejected: ${cleanRejReason}` : ''),
+        rejectionReason: cleanRejReason,
         offerLetterUrl: uploadedOfferUrl,
         offeredCtc: offeredCtcInput,
         joiningDate: joiningDateInput,
         offerNotes: finalAdminNotes,
         uploadedBy: currentUser?.id || currentUser?._id || '',
-        uploaderName: currentUser?.name || 'HR Executive'
+        uploaderName: currentUser?.name || 'HR Executive',
+        updatedByName: currentUser?.name || 'HR Executive'
       };
 
       // Step 2: Save URL to MongoDB via status update
@@ -858,6 +947,25 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     return stats.applications.filter(app => String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry);
   }, [stats?.applications]);
 
+  const isPaid1499App = (app) => {
+    if (!app) return false;
+    if (Number(app.paymentAmount || 0) >= 1499) return true;
+    if (app.isFicFlow === true) return true;
+    const comp = String(app.companyName || '').toLowerCase();
+    const title = String(app.jobTitle || '').toLowerCase();
+    if (comp.includes('fic it') || comp.includes('fic training') || comp.includes('fic banking') || title.includes('fic training') || title.includes('100% placement')) {
+      return true;
+    }
+    return false;
+  };
+
+  const paidAppliedCount = useMemo(() => {
+    if (!stats?.applications) return 0;
+    return stats.applications.filter(
+      (app) => app.status !== 'Payment Pending' && String(app.status || '').toLowerCase() !== 'enquiry' && !app.isEnquiry && isPaid1499App(app)
+    ).length;
+  }, [stats?.applications]);
+
   // Filter Data
   const filteredApps = useMemo(() => {
     if (!stats?.applications) return [];
@@ -866,8 +974,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
     return stats.applications.filter(app => {
-      // Exclude Payment Pending and Enquiry from Applied tab
+      // Exclude Payment Pending and Enquiry from Applied / Paid Applied tabs
       if (app.status === 'Payment Pending' || String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry) return false;
+
+      if (activeTab === 'paid_applied' && !isPaid1499App(app)) return false;
+      if (activeTab === 'applied' && isPaid1499App(app)) return false;
 
       const matchesSearch = app.candidateName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (app.candidateMobile && app.candidateMobile.includes(searchTerm));
@@ -903,7 +1014,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
       return matchesSearch && matchesStatus && matchesDate;
     });
-  }, [stats, searchTerm, statusFilter, dateFilter]);
+  }, [stats, searchTerm, statusFilter, dateFilter, activeTab]);
 
   const recentIncentiveApps = useMemo(() => {
     if (!stats || !stats.applications) return [];
@@ -1061,6 +1172,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <Users size={18} /><span>Applied</span>
           </button>
 
+          <button
+            className={`nav-item ${activeTab === 'paid_applied' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('paid_applied'); setSidebarOpen && setSidebarOpen(false); }}
+            style={{
+              whiteSpace: 'nowrap',
+              background: activeTab === 'paid_applied' ? 'rgba(217, 119, 6, 0.16)' : undefined,
+              color: activeTab === 'paid_applied' ? '#f59e0b' : undefined,
+              fontWeight: activeTab === 'paid_applied' ? 700 : undefined
+            }}
+          >
+            <CreditCard size={18} color={activeTab === 'paid_applied' ? '#f59e0b' : undefined} />
+            <span>Paid Applied ({paidAppliedCount})</span>
+          </button>
+
           <button className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`} onClick={() => { setActiveTab('enquiries'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
             <Send size={18} /><span>Enquiry ({enquiryApps.length})</span>
           </button>
@@ -1101,6 +1226,52 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <Wallet size={18} /><span>My Wallet 💼</span>
           </button>
 
+          {!isAgent && (
+            <>
+              <button
+                className={`nav-item ${activeTab === 'attendance' ? 'active' : ''}`}
+                onClick={() => { setActiveTab('attendance'); setSidebarOpen && setSidebarOpen(false); }}
+                style={{
+                  whiteSpace: 'nowrap',
+                  background: activeTab === 'attendance' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+                  color: activeTab === 'attendance' ? '#2563eb' : undefined,
+                  fontWeight: activeTab === 'attendance' ? 700 : undefined
+                }}
+              >
+                <Clock size={18} color={activeTab === 'attendance' ? '#2563eb' : undefined} />
+                <span>Login / Attendance ⏰</span>
+              </button>
+
+              <button
+                className={`nav-item ${activeTab === 'salary' ? 'active' : ''}`}
+                onClick={() => { setActiveTab('salary'); setSidebarOpen && setSidebarOpen(false); }}
+                style={{
+                  whiteSpace: 'nowrap',
+                  background: activeTab === 'salary' ? 'rgba(5, 150, 105, 0.14)' : undefined,
+                  color: activeTab === 'salary' ? '#059669' : undefined,
+                  fontWeight: activeTab === 'salary' ? 700 : undefined
+                }}
+              >
+                <DollarSign size={18} color={activeTab === 'salary' ? '#059669' : undefined} />
+                <span>Salary Calculation 💰</span>
+              </button>
+
+              <button
+                className={`nav-item ${activeTab === 'expenses' ? 'active' : ''}`}
+                onClick={() => { setActiveTab('expenses'); setSidebarOpen && setSidebarOpen(false); }}
+                style={{
+                  whiteSpace: 'nowrap',
+                  background: activeTab === 'expenses' ? 'rgba(234, 88, 12, 0.14)' : undefined,
+                  color: activeTab === 'expenses' ? '#ea580c' : undefined,
+                  fontWeight: activeTab === 'expenses' ? 700 : undefined
+                }}
+              >
+                <Receipt size={18} color={activeTab === 'expenses' ? '#ea580c' : undefined} />
+                <span>Office Expenses 🧾</span>
+              </button>
+            </>
+          )}
+
           {Boolean(isFollowUpAssigned || currentUser?.isFollowUpHr) && (
             <button
               className={`nav-item ${activeTab === 'follow_ups' ? 'active' : ''}`}
@@ -1117,9 +1288,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             </button>
           )}
           {!isAgent && (
-            <button className={`nav-item ${activeTab === 'offers_targets' ? 'active' : ''}`} onClick={() => { setActiveTab('offers_targets'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap', background: activeTab === 'offers_targets' ? 'linear-gradient(135deg, rgba(234, 88, 12, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%)' : 'transparent', color: activeTab === 'offers_targets' ? '#ea580c' : undefined }}>
-              <Target size={18} color={activeTab === 'offers_targets' ? '#ea580c' : undefined} /><span>Offers & Targets 🔥</span>
-            </button>
+            <>
+              <button className={`nav-item ${activeTab === 'this_month_target' ? 'active' : ''}`} onClick={() => { setActiveTab('this_month_target'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap', background: activeTab === 'this_month_target' ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.16) 0%, rgba(234, 88, 12, 0.14) 100%)' : 'transparent', color: activeTab === 'this_month_target' ? '#2563eb' : undefined, fontWeight: activeTab === 'this_month_target' ? 700 : undefined }}>
+                <Target size={18} color={activeTab === 'this_month_target' ? '#2563eb' : '#f59e0b'} /><span>This Month Target 🎯</span>
+              </button>
+              <button className={`nav-item ${activeTab === 'offers_targets' ? 'active' : ''}`} onClick={() => { setActiveTab('offers_targets'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap', background: activeTab === 'offers_targets' ? 'linear-gradient(135deg, rgba(234, 88, 12, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%)' : 'transparent', color: activeTab === 'offers_targets' ? '#ea580c' : undefined }}>
+                <Target size={18} color={activeTab === 'offers_targets' ? '#ea580c' : undefined} /><span>Offers & Targets 🔥</span>
+              </button>
+            </>
           )}
 
           <button
@@ -1204,15 +1380,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <h2 style={{ fontSize: '1.8rem', color: '#0f172a' }}>
               {activeTab === 'overview'
                 ? `Welcome, ${currentUser.name}!`
-                : activeTab === 'offers_targets'
-                  ? 'Offers & Targets Hub 🎯'
-                  : activeTab === 'job_openings'
-                    ? 'Bank Jobs & Referral Links'
-                    : activeTab === 'it_programs'
-                      ? 'IT Jobs & Referral Links'
-                      : activeTab === 'jobs'
-                        ? 'Incentive Slot'
-                        : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
+                : activeTab === 'this_month_target'
+                  ? 'Advertisement & This Month Target 🎯'
+                  : activeTab === 'offers_targets'
+                    ? 'Offers & Targets Hub 🎯'
+                    : activeTab === 'job_openings'
+                      ? 'Bank Jobs & Referral Links'
+                      : activeTab === 'it_programs'
+                        ? 'IT Jobs & Referral Links'
+                        : activeTab === 'jobs'
+                          ? 'Incentive Slot'
+                          : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
             </h2>
             <p style={{ color: '#64748b' }}>Here is your personal {roleLabel} Dashboard.</p>
           </div>
@@ -1257,6 +1435,16 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             )}
           </div>
         </div>
+
+        {/* Always-Accessible Quick Check-In / Check-Out / Break / Lunch Top Bar */}
+        {!isAgent && activeTab !== 'attendance' && (
+          <QuickAttendanceBar
+            API_URL={API_URL}
+            currentUser={currentUser}
+            showToast={showToast}
+            onOpenFullAttendance={() => setActiveTab('attendance')}
+          />
+        )}
 
         {activeTab === 'agents' && !isAgent && (
           <AgentsManager
@@ -1309,6 +1497,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           />
         )}
 
+        {!isAgent && activeTab === 'this_month_target' && (
+          <HrMonthlyTargetView
+            API_URL={API_URL}
+            currentUser={currentUser}
+            onBack={() => {
+              setActiveTab('overview');
+              window.history.pushState(null, '', '#overview');
+            }}
+          />
+        )}
+
         {!isAgent && (activeTab === 'offers_targets' || activeTab.startsWith('offers_targets')) && (
           <OffersAndTargetsView
             API_URL={API_URL}
@@ -1337,12 +1536,59 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           <TeamLeaderBenefitView onBack={() => setActiveTab('overview')} />
         )}
 
+        {!isAgent && (activeTab === 'attendance' || activeTab === 'salary') && (
+          <HrAttendanceSalaryManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole={isWfhUser ? 'wfh_hr' : 'hr'}
+            defaultSection={activeTab}
+          />
+        )}
+
+        {!isAgent && activeTab === 'expenses' && (
+          <OfficeExpensesManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole={isWfhUser ? 'wfh_hr' : 'hr'}
+            branch={currentUser?.branch || ''}
+          />
+        )}
+
         {activeTab === 'overview' && (
           <div className="animate-fade">
 
             {/* Per-HR Branch Spotlight Carousel (Own Profile First, Then Branch Teammates) */}
             {!isAgent && (
-              <HrProfileSpotlightCarousel hrs={hrs} allApplications={allApplications} currentUser={currentUser} />
+              <>
+                <HrAdvertisementBanner API_URL={API_URL} currentUser={currentUser} />
+                <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', borderRadius: '14px', padding: '0.9rem 1.25rem', border: '1px solid rgba(250, 204, 21, 0.35)', boxShadow: '0 8px 20px rgba(15, 23, 42, 0.14)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#ffffff' }}>
+                    <span style={{ fontSize: '1.35rem' }}>🎯</span>
+                    <div>
+                      <div style={{ fontWeight: 900, fontSize: '0.98rem', color: '#fde047' }}>This Month Target</div>
+                      <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>View Admin&apos;s per-HR target &amp; all Bank-wise / Job-wise monthly targets</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('this_month_target')}
+                    style={{
+                      background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '9px 18px',
+                      borderRadius: '10px',
+                      fontWeight: 800,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 4px 12px rgba(234, 88, 12, 0.35)',
+                    }}
+                  >
+                    This Month Target →
+                  </button>
+                </div>
+                <HrProfileSpotlightCarousel hrs={hrs} allApplications={allApplications} currentUser={currentUser} />
+              </>
             )}
 
             {/* MY TEAM LEADER (THIS WEEK: MON - SAT) CARD - HR ONLY */}
@@ -1352,6 +1598,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 (currentUser?.referralCode && String(h.referralCode || '').toLowerCase() === String(currentUser.referralCode || '').toLowerCase())
               );
               const tlName = stats?.teamLeader?.name || myHr?.teamLeaderName || '';
+              if (isWfhUser && !tlName) return null;
               const tlBranch = stats?.teamLeader?.branch || myHr?.teamLeaderBranch || myHr?.branch || currentUser?.branch || '';
               const tlMobile = stats?.teamLeader?.mobile || myHr?.teamLeaderMobile || '';
               const matchedTlHr = tlName ? hrs.find(h => {
@@ -1560,6 +1807,45 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   View All {itProcesses.length || 29} IT Program Links →
                 </button>
               </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+                <span style={{ fontSize: '0.85rem', color: '#e0e7ff' }}>
+                  🏦 Want to share <strong>FIC Banking Training 100% Placement or Refund</strong> (Main & Bank-wise)?
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => copyFicBankingLink(null)}
+                    style={{
+                      background: copiedFicBankKey === 'main' ? '#10b981' : 'rgba(255,255,255,0.2)',
+                      color: '#ffffff',
+                      border: '1px solid rgba(255,255,255,0.35)',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      fontSize: '0.78rem',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {copiedFicBankKey === 'main' ? '✓ Copied!' : '📋 Copy Main Link'}
+                  </button>
+                  <button
+                    onClick={() => { setShowFicBankLinks(true); setActiveTab('job_openings'); }}
+                    style={{
+                      background: '#fda4af',
+                      color: '#881337',
+                      border: 'none',
+                      padding: '6px 14px',
+                      borderRadius: '8px',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                    }}
+                  >
+                    View {ficBankingCompanies.length} Bank-Wise Links →
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* OFFERS AND TARGETS BUTTON (Exact placement: below Referral Link and above KPI cards - HR only) */}
@@ -1670,12 +1956,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
             {/* Leaderboards */}
             {(() => {
-              const filteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
-              const closedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
-              const validApps = filteredByDate.filter(app => {
+              const rawFilteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const rawClosedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const dateValidApps = rawFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
+              const lbRegularCount = dateValidApps.filter(a => !isTrainingProcessApp(a)).length;
+              const lbTrainingCount = dateValidApps.filter(a => isTrainingProcessApp(a)).length;
+              const filteredByDate = filterApplicationsByProcess(rawFilteredByDate, leaderboardProcessFilter);
+              const closedFilteredByDate = filterApplicationsByProcess(rawClosedFilteredByDate, leaderboardProcessFilter);
+              const validApps = filterApplicationsByProcess(dateValidApps, leaderboardProcessFilter);
               const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
@@ -1715,7 +2006,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               });
               const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
-              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, [], closedFilteredByDate);
+              const rawBranchStats = computeBranchLeaderboardStats(hrs, filteredByDate, isWfhUser ? [] : branchManagers, closedFilteredByDate);
+              const branchLeaderboardStats = isWfhUser
+                ? rawBranchStats.filter(b => b.hrCount > 0 || b.totalSourced > 0)
+                : rawBranchStats;
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               const monthOptions = getRecentMonthOptions(12);
               const currentWeekInfo = getMonToSatWeekRange(new Date());
@@ -1741,6 +2035,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     branch: normBranch,
                     photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
                     streakWeeks: Number(h.teamLeaderStreak) || 1,
+                    showTlBadge: h.teamLeaderShowBadge !== false,
                     hrCount: 0,
                     totalSourced: 0,
                     totalClosed: 0,
@@ -1761,6 +2056,51 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               return (
                 <div style={{ marginTop: '0.5rem', marginBottom: '1.75rem' }}>
                   {/* Period Filter Bar */}
+                  {/* Process Filter Toggle Bar (All | Regular Process | Training Process) */}
+                  <div style={{
+                    background: '#ffffff',
+                    borderRadius: '12px',
+                    padding: '10px 16px',
+                    marginBottom: '0.85rem',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+                    border: '1px solid #e2e8f0',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '10px'
+                  }}>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      📌 Process Type:
+                    </span>
+                    {[
+                      { id: 'all', label: `All (${dateValidApps.length})`, activeBg: '#1e293b' },
+                      { id: 'regular', label: `💼 Regular Process (${lbRegularCount})`, activeBg: '#2563eb' },
+                      { id: 'training', label: `🎓 Training Process (${lbTrainingCount})`, activeBg: '#831843' }
+                    ].map(tab => {
+                      const active = leaderboardProcessFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setLeaderboardProcessFilter(tab.id)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: '20px',
+                            fontSize: '0.8rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            border: active ? `1.5px solid ${tab.activeBg}` : '1.5px solid #cbd5e1',
+                            background: active ? tab.activeBg : '#f8fafc',
+                            color: active ? '#ffffff' : '#334155',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div style={{
                     background: '#ffffff',
                     borderRadius: '12px',
@@ -1840,7 +2180,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   {/* 3 Leaderboard Cards Grid */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
                     {/* Separate Team Leaders Card (This Week: Mon - Sat) */}
-                    {!isAgent && (
+                    {!isAgent && (!isWfhUser || tlLeaderboardStats.length > 0) && (
                       <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                           <h3 style={{ fontSize: '1.08rem', fontWeight: '800', color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1885,7 +2225,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                           Active Team Leaders by Branch • {activeRangeSubtext}
                         </p>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '358px', overflowY: 'auto', paddingRight: '4px' }}>
                           {tlLeaderboardStats.length === 0 ? (
                             <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
                               No Team Leaders assigned for this week yet.
@@ -1950,20 +2290,24 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                         <span style={{ fontWeight: '800', color: '#ffffff', fontSize: '1rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
                                           {tl.name}
                                         </span>
-                                        <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
-                                          👑 TL
-                                        </span>
-                                        <span style={{
-                                          fontSize: '0.68rem',
-                                          background: (tl.streakWeeks || 1) >= 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : 'rgba(255,255,255,0.2)',
-                                          color: '#ffffff',
-                                          padding: '2px 8px',
-                                          borderRadius: '10px',
-                                          fontWeight: 900,
-                                          border: (tl.streakWeeks || 1) >= 2 ? '1px solid #fed7aa' : '1px solid rgba(255,255,255,0.35)'
-                                        }}>
-                                          {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
-                                        </span>
+                                        {tl.showTlBadge !== false && (
+                                          <>
+                                            <span style={{ fontSize: '0.68rem', background: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '10px', fontWeight: 900, boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
+                                              👑 TL
+                                            </span>
+                                            <span style={{
+                                              fontSize: '0.68rem',
+                                              background: (tl.streakWeeks || 1) >= 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : 'rgba(255,255,255,0.2)',
+                                              color: '#ffffff',
+                                              padding: '2px 8px',
+                                              borderRadius: '10px',
+                                              fontWeight: 900,
+                                              border: (tl.streakWeeks || 1) >= 2 ? '1px solid #fed7aa' : '1px solid rgba(255,255,255,0.35)'
+                                            }}>
+                                              {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
+                                            </span>
+                                          </>
+                                        )}
                                         {tl.isMyTl && (
                                           <span style={{ fontSize: '0.68rem', background: '#10b981', color: '#ffffff', padding: '2px 8px', borderRadius: '10px', fontWeight: 900 }}>
                                             ★ Your TL
@@ -2013,145 +2357,158 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                       </div>
                     )}
 
+                    {/* Last Week Top Performers Card (1 per branch, chosen by Admin) */}
+                    {!isAgent && (
+                      <LastWeekTopPerformersCard
+                        API_URL={API_URL}
+                        hrs={hrs}
+                        currentUser={currentUser}
+                        isAdmin={false}
+                        processFilter={leaderboardProcessFilter}
+                      />
+                    )}
+
                     {/* 1. Branch Top Applications Received Card */}
-                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
-                        <h3 style={{ fontSize: '1.08rem', fontWeight: '800', color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-                          🏢 Branch Top Applications
-                        </h3>
-                        <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
-                          ({branchLeaderboardStats.length} Branches)
-                        </span>
-                      </div>
-                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1rem' }}>
-                        {activeRangeSubtext}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
-                        {branchLeaderboardStats.map((branch, idx) => {
-                          const isScored = Number(branch.totalSourced || 0) > 0;
-                          const cardGradient = idx === 0
-                            ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' // Top Branch -> Vibrant Green
-                            : idx === 1
-                              ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
-                              : idx === 2
-                                ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
-                                : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
-                          const cardShadow = idx === 0
-                            ? '0 6px 18px rgba(22, 163, 74, 0.28)'
-                            : idx === 1
-                              ? '0 6px 18px rgba(220, 38, 38, 0.28)'
-                              : '0 4px 12px rgba(0, 0, 0, 0.15)';
-                          const badgeBg = idx === 0
-                            ? 'linear-gradient(135deg, #f59e0b, #d97706)'
-                            : idx === 1
-                              ? 'linear-gradient(135deg, #94a3b8, #64748b)'
-                              : 'linear-gradient(135deg, #f97316, #ea580c)';
+                    {(!isWfhUser || branchLeaderboardStats.length > 0) && (
+                      <div style={{ background: '#fff', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                          <h3 style={{ fontSize: '1.08rem', fontWeight: '800', color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+                            🏢 Branch Top Applications
+                          </h3>
+                          <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
+                            ({branchLeaderboardStats.length} Branches)
+                          </span>
+                        </div>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1rem' }}>
+                          {activeRangeSubtext}
+                        </p>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '358px', overflowY: 'auto', paddingRight: '4px' }}>
+                          {branchLeaderboardStats.map((branch, idx) => {
+                            const isScored = Number(branch.totalSourced || 0) > 0;
+                            const cardGradient = idx === 0
+                              ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' // Top Branch -> Vibrant Green
+                              : idx === 1
+                                ? 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)' // Lower Branch -> Vibrant Red
+                                : idx === 2
+                                  ? 'linear-gradient(135deg, #059669 0%, #064e3b 100%)' // Emerald Green
+                                  : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)';
+                            const cardShadow = idx === 0
+                              ? '0 6px 18px rgba(22, 163, 74, 0.28)'
+                              : idx === 1
+                                ? '0 6px 18px rgba(220, 38, 38, 0.28)'
+                                : '0 4px 12px rgba(0, 0, 0, 0.15)';
+                            const badgeBg = idx === 0
+                              ? 'linear-gradient(135deg, #f59e0b, #d97706)'
+                              : idx === 1
+                                ? 'linear-gradient(135deg, #94a3b8, #64748b)'
+                                : 'linear-gradient(135deg, #f97316, #ea580c)';
 
-                          const branchDisplayName = String(branch.branch || '').replace(/\s*branch\s*$/i, '');
+                            const branchDisplayName = String(branch.branch || '').replace(/\s*branch\s*$/i, '');
 
-                          return (
-                            <div
-                              key={branch.branch || idx}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '12px 14px',
-                                background: cardGradient,
-                                borderRadius: '14px',
-                                border: '1px solid rgba(255, 255, 255, 0.2)',
-                                boxShadow: cardShadow,
-                                color: '#ffffff',
-                                gap: '10px'
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                                <div style={{ position: 'relative', flexShrink: 0 }}>
-                                  <div style={{
-                                    width: '44px',
-                                    height: '44px',
-                                    borderRadius: '50%',
-                                    border: '2px solid rgba(255, 255, 255, 0.95)',
-                                    background: '#ffffff',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    overflow: 'hidden',
-                                    padding: '2px',
-                                    boxShadow: '0 4px 10px rgba(0,0,0,0.25)'
-                                  }}>
-                                    <img src="/logos/fic_branch_logo.png" alt={branchDisplayName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                                  </div>
-                                  {isScored && idx < 3 && (
-                                    <span style={{
-                                      position: 'absolute',
-                                      bottom: '-3px',
-                                      right: '-4px',
-                                      width: '20px',
-                                      height: '20px',
-                                      borderRadius: '10px',
-                                      background: badgeBg,
-                                      color: '#ffffff',
-                                      fontSize: '0.65rem',
-                                      fontWeight: '900',
+                            return (
+                              <div
+                                key={branch.branch || idx}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  padding: '12px 14px',
+                                  background: cardGradient,
+                                  borderRadius: '14px',
+                                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                                  boxShadow: cardShadow,
+                                  color: '#ffffff',
+                                  gap: '10px'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                                    <div style={{
+                                      width: '44px',
+                                      height: '44px',
+                                      borderRadius: '50%',
+                                      border: '2px solid rgba(255, 255, 255, 0.95)',
+                                      background: '#ffffff',
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      border: '1.5px solid #ffffff',
-                                      boxShadow: '0 2px 5px rgba(0,0,0,0.3)'
+                                      overflow: 'hidden',
+                                      padding: '2px',
+                                      boxShadow: '0 4px 10px rgba(0,0,0,0.25)'
                                     }}>
-                                      #{idx + 1}
-                                    </span>
-                                  )}
-                                </div>
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.02rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {branchDisplayName}
+                                      <img src="/logos/fic_branch_logo.png" alt={branchDisplayName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                    </div>
+                                    {isScored && idx < 3 && (
+                                      <span style={{
+                                        position: 'absolute',
+                                        bottom: '-3px',
+                                        right: '-4px',
+                                        width: '20px',
+                                        height: '20px',
+                                        borderRadius: '10px',
+                                        background: badgeBg,
+                                        color: '#ffffff',
+                                        fontSize: '0.65rem',
+                                        fontWeight: '900',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        border: '1.5px solid #ffffff',
+                                        boxShadow: '0 2px 5px rgba(0,0,0,0.3)'
+                                      }}>
+                                        #{idx + 1}
+                                      </span>
+                                    )}
                                   </div>
-                                  <div style={{ fontSize: '0.74rem', color: 'rgba(255, 255, 255, 0.95)', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-                                    <span>👥 {branch.hrCount} HRs</span>
-                                    <span style={{ opacity: 0.7 }}>•</span>
-                                    <span style={{
-                                      background: 'rgba(255, 255, 255, 0.22)',
-                                      padding: '1px 6px',
-                                      borderRadius: '8px',
-                                      color: '#ffffff',
-                                      fontWeight: '700',
-                                      fontSize: '0.72rem'
-                                    }}>
-                                      🏆 {branch.totalClosed} Closed
-                                    </span>
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.02rem', textShadow: '0 1px 2px rgba(0,0,0,0.2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {branchDisplayName}
+                                    </div>
+                                    <div style={{ fontSize: '0.74rem', color: 'rgba(255, 255, 255, 0.95)', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+                                      <span>👥 {branch.hrCount} {isWfhUser ? 'WFH HRs' : 'HRs'}</span>
+                                      <span style={{ opacity: 0.7 }}>•</span>
+                                      <span style={{
+                                        background: 'rgba(255, 255, 255, 0.22)',
+                                        padding: '1px 6px',
+                                        borderRadius: '8px',
+                                        color: '#ffffff',
+                                        fontWeight: '700',
+                                        fontSize: '0.72rem'
+                                      }}>
+                                        🏆 {branch.totalClosed} Closed
+                                      </span>
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                              <div style={{
-                                textAlign: 'center',
-                                background: 'rgba(255, 255, 255, 0.22)',
-                                backdropFilter: 'blur(6px)',
-                                border: '1px solid rgba(255, 255, 255, 0.35)',
-                                padding: '6px 10px',
-                                borderRadius: '12px',
-                                minWidth: '50px',
-                                flexShrink: 0,
-                                boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
-                              }}>
                                 <div style={{
-                                  fontWeight: '900',
-                                  fontSize: '1.25rem',
-                                  color: '#ffffff',
-                                  lineHeight: 1
+                                  textAlign: 'center',
+                                  background: 'rgba(255, 255, 255, 0.22)',
+                                  backdropFilter: 'blur(6px)',
+                                  border: '1px solid rgba(255, 255, 255, 0.35)',
+                                  padding: '6px 10px',
+                                  borderRadius: '12px',
+                                  minWidth: '50px',
+                                  flexShrink: 0,
+                                  boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
                                 }}>
-                                  {branch.totalSourced}
-                                </div>
-                                <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
-                                  APPLIED
+                                  <div style={{
+                                    fontWeight: '900',
+                                    fontSize: '1.25rem',
+                                    color: '#ffffff',
+                                    lineHeight: 1
+                                  }}>
+                                    {branch.totalSourced}
+                                  </div>
+                                  <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255, 255, 255, 0.95)', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
+                                    APPLIED
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                   </div>
                 </div>
@@ -2212,12 +2569,17 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
             {/* Leaderboards */}
             {(() => {
-              const filteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
-              const closedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
-              const validApps = filteredByDate.filter(app => {
+              const rawFilteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const rawClosedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const dateValidApps = rawFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
+              const lbRegularCount = dateValidApps.filter(a => !isTrainingProcessApp(a)).length;
+              const lbTrainingCount = dateValidApps.filter(a => isTrainingProcessApp(a)).length;
+              const filteredByDate = filterApplicationsByProcess(rawFilteredByDate, leaderboardProcessFilter);
+              const closedFilteredByDate = filterApplicationsByProcess(rawClosedFilteredByDate, leaderboardProcessFilter);
+              const validApps = filterApplicationsByProcess(dateValidApps, leaderboardProcessFilter);
               const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
@@ -2257,7 +2619,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               });
               const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
-              const branchLeaderboardStats = computeBranchLeaderboardStats(hrs, filteredByDate, [], closedFilteredByDate);
+              const rawBranchStats = computeBranchLeaderboardStats(hrs, filteredByDate, isWfhUser ? [] : branchManagers, closedFilteredByDate);
+              const branchLeaderboardStats = isWfhUser
+                ? rawBranchStats.filter(b => b.hrCount > 0 || b.totalSourced > 0)
+                : rawBranchStats;
               const activeRangeSubtext = getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
               const monthOptions = getRecentMonthOptions(12);
               const currentWeekInfo = getMonToSatWeekRange(new Date());
@@ -2283,6 +2648,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     branch: normBranch,
                     photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
                     streakWeeks: Number(h.teamLeaderStreak) || 1,
+                    showTlBadge: h.teamLeaderShowBadge !== false,
                     hrCount: 0,
                     totalSourced: 0,
                     totalClosed: 0,
@@ -2305,12 +2671,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     {/* 2. Top Applications Received Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners' : 'Most Apps'})</span>
+                        🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners' : isWfhUser ? 'WFH HRs • Most Apps' : 'Most Apps'})</span>
                       </h3>
                       <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1.25rem' }}>
                         {activeRangeSubtext}
                       </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '4px' }}>
                         {topSourcers.map((hr, idx) => {
                           const isMe = String(hr.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase();
                           const isScored = Number(hr.totalSourced || 0) > 0;
@@ -2382,12 +2748,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     {/* Top Closers Card */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners' : 'Selected & Closed'})</span>
+                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners' : isWfhUser ? 'WFH HRs • Selected & Closed' : 'Selected & Closed'})</span>
                       </h3>
                       <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1.25rem' }}>
                         {activeRangeSubtext}
                       </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '480px', overflowY: 'auto', paddingRight: '4px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '4px' }}>
                         {topClosers.map((hr, idx) => {
                           const isMe = String(hr.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase();
                           const isScored = Number(hr.totalClosed || 0) > 0;
@@ -2746,11 +3112,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         })()}
 
 
-        {/* Applied Candidates Tab */}
-        {activeTab === 'applied' && (
+        {/* Applied & Paid Applied Candidates Tab */}
+        {(activeTab === 'applied' || activeTab === 'paid_applied') && (
           <div className="animate-fade">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
-              <h3 className="section-title" style={{ margin: 0 }}>Your Candidates</h3>
+              <h3 className="section-title" style={{ margin: 0 }}>
+                {activeTab === 'paid_applied' ? '💳 Paid Applied Candidates (₹1,499)' : 'Your Candidates'}
+              </h3>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <div style={{ position: 'relative' }}>
                   <Search size={16} color="#64748b" style={{ position: 'absolute', left: '10px', top: '10px' }} />
@@ -2817,6 +3185,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 });
                 setNewAppStatus(app.status);
                 setAdminNoteInput(app.adminNotes || '');
+                setRejectionReasonInput(app.rejectionReason || '');
                 setOfferLetterFile(null);
                 setOfferedCtcInput(offer.ctc || app.offeredCtc || '');
                 setJoiningDateInput(offer.date || app.offerJoiningDate || '');
@@ -2844,6 +3213,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     <table className="custom-table">
                       <thead>
                         <tr>
+                          <th>S.No</th>
                           <th>App ID</th>
                           <th>Candidate Details</th>
                           <th>Applied Job</th>
@@ -2857,11 +3227,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredApps.map(app => {
+                        {filteredApps.map((app, idx) => {
                           const paymentAmt = getHrPaymentAmount(app);
                           const myInc = getMyIncentive(app);
                           return (
                             <tr key={app.id}>
+                              <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center' }}>{idx + 1}</td>
                               <td style={{ fontWeight: 700, color: '#2563eb' }}>{app.applicationNumber || '-'}</td>
                               <td>
                                 <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '1.05rem', marginBottom: '6px' }}>{app.candidateName}</div>
@@ -3291,6 +3662,172 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* FIC Banking Training 100% Placement or Refund — Main & Bank-Wise Separate Links */}
+            <div style={{
+              background: 'linear-gradient(135deg, #6b0f37 0%, #831843 50%, #97144d 100%)',
+              borderRadius: '16px',
+              padding: '1.25rem 1.4rem',
+              marginBottom: '1.5rem',
+              color: '#ffffff',
+              boxShadow: '0 10px 26px rgba(151, 20, 77, 0.28)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#fbcfe8' }}>
+                    SEPARATE PROGRAM & BANK LINKS
+                  </div>
+                  <h3 style={{ margin: '2px 0 0', fontSize: '1.15rem', fontWeight: 900, color: '#ffffff' }}>
+                    🏦 FIC Banking Training 100% placement or Refund
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'rgba(255,255,255,0.88)' }}>
+                    Share the main program link or pick a specific bank link below — candidate opens directly to that bank's roadmap!
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowFicBankLinks(prev => !prev)}
+                  style={{
+                    background: 'rgba(255,255,255,0.18)',
+                    color: '#ffffff',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {showFicBankLinks ? `Hide Bank Links (${ficBankingCompanies.length}) ▲` : `Show Bank Links (${ficBankingCompanies.length}) ▼`}
+                </button>
+              </div>
+
+              {/* Main Program Link Row */}
+              <div style={{
+                background: 'rgba(0,0,0,0.24)',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: showFicBankLinks ? '12px' : 0
+              }}>
+                <span style={{ fontSize: '0.8rem', color: '#fdf2f8', wordBreak: 'break-all', flex: 1, minWidth: '220px' }}>
+                  <strong>Main Program Link:</strong> {ficBankingTrainingLink}
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => copyFicBankingLink(null)}
+                    style={{
+                      background: copiedFicBankKey === 'main' ? '#10b981' : '#ffffff',
+                      color: copiedFicBankKey === 'main' ? '#ffffff' : '#831843',
+                      border: 'none',
+                      padding: '6px 12px',
+                      borderRadius: '7px',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {copiedFicBankKey === 'main' ? '✓ Copied!' : '📋 Copy Main Link'}
+                  </button>
+                  <button
+                    onClick={() => shareFicBankingOnWhatsApp(null)}
+                    style={{
+                      background: '#25D366',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '6px 12px',
+                      borderRadius: '7px',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    💬 WhatsApp
+                  </button>
+                </div>
+              </div>
+
+              {/* Individual Bank Links Grid */}
+              {showFicBankLinks && (
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+                  gap: '10px'
+                }}>
+                  {ficBankingCompanies.map((comp) => {
+                    const bankKey = `bank_${comp.id || comp.name}`;
+                    const bankUrl = getFicBankingBankLink(comp);
+                    const isCopied = copiedFicBankKey === bankKey;
+                    return (
+                      <div
+                        key={comp.id || comp.name}
+                        style={{
+                          background: 'rgba(255,255,255,0.12)',
+                          border: '1px solid rgba(255,255,255,0.22)',
+                          borderRadius: '10px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#ffffff' }}>
+                          🏦 {comp.name}
+                        </div>
+                        <div style={{
+                          fontSize: '0.7rem',
+                          color: '#fbcfe8',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          background: 'rgba(0,0,0,0.2)',
+                          padding: '4px 8px',
+                          borderRadius: '6px'
+                        }} title={bankUrl}>
+                          {bankUrl}
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            onClick={() => copyFicBankingLink(comp)}
+                            style={{
+                              flex: 1,
+                              background: isCopied ? '#10b981' : '#ffffff',
+                              color: isCopied ? '#ffffff' : '#831843',
+                              border: 'none',
+                              padding: '5px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {isCopied ? '✓ Copied!' : '📋 Copy Link'}
+                          </button>
+                          <button
+                            onClick={() => shareFicBankingOnWhatsApp(comp)}
+                            style={{
+                              background: '#25D366',
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '5px 10px',
+                              borderRadius: '6px',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            WhatsApp
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Search & Filter Toolbar */}
@@ -4691,6 +5228,43 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Rejected">Rejected</option>
                 </select>
               </div>
+
+              {newAppStatus === 'Rejected' && (
+                <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '8px', border: '1.5px solid #fca5a5', marginTop: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c', marginBottom: '6px' }}>
+                    ❌ Rejection Reason * (Required)
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '8px' }}>
+                    {['Not Interested', 'Not Eligible / Age Limit', 'Did Not Attend Interview', 'Location Issue', 'Communication Issue', 'Fake / Duplicate'].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setRejectionReasonInput(r)}
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '3px 8px',
+                          borderRadius: '999px',
+                          border: rejectionReasonInput === r ? '1px solid #dc2626' : '1px solid #fecaca',
+                          background: rejectionReasonInput === r ? '#dc2626' : '#ffffff',
+                          color: rejectionReasonInput === r ? '#ffffff' : '#991b1b',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Enter exact reason for rejecting this candidate..."
+                    value={rejectionReasonInput}
+                    onChange={(e) => setRejectionReasonInput(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fca5a5', fontSize: '0.84rem', resize: 'vertical' }}
+                  />
+                </div>
+              )}
 
               {/* Offer Letter Upload & Details if Selected */}
               {(newAppStatus === 'Selected' || newAppStatus === 'Closed') && (

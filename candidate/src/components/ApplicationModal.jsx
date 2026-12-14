@@ -21,11 +21,17 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
   }, [job]);
 
   const effectiveJob = activeJob || job;
+  const isFicHrHiringJob = Boolean(
+    effectiveJob?.id === 'job_fic_hr_wfo' ||
+    effectiveJob?.id === 'job_fic_hr_wfh' ||
+    /fic\s*hr\s*hiring/i.test(String(effectiveJob?.companyName || '')) ||
+    /fic\s*hr\s*executive/i.test(String(effectiveJob?.title || ''))
+  );
   const isInternship = effectiveJob?.itCategory === 'Internship' || effectiveJob?.title?.toLowerCase().includes('free') || effectiveJob?.title?.toLowerCase().includes('internship') || effectiveJob?.companyName?.toLowerCase().includes('free') || effectiveJob?.companyName?.toLowerCase().includes('internship');
   const isSuryoday = /suryoday/i.test(String(effectiveJob?.companyName || ''));
   const isCasaProcess = !isSuryoday && (effectiveJob?.title?.toLowerCase().includes('casa') || effectiveJob?.programName?.toLowerCase().includes('casa') || effectiveJob?.role?.toLowerCase().includes('casa') || effectiveJob?.description?.toLowerCase().includes('casa process'));
-  const isFicOrItPaid = Boolean(effectiveJob?.isFicFlow || effectiveJob?.categoryId === 'cat_it' || (effectiveJob?.itCategory && effectiveJob.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(effectiveJob?.companyName || '')));
-  const feeAmount = isSuryoday ? 49 : (isCasaProcess ? 149 : (isFicOrItPaid && !isInternship ? 1499 : 49));
+  const isFicOrItPaid = !isFicHrHiringJob && Boolean(effectiveJob?.isFicFlow || effectiveJob?.categoryId === 'cat_it' || (effectiveJob?.itCategory && effectiveJob.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(effectiveJob?.companyName || '')));
+  const feeAmount = isFicHrHiringJob ? 0 : (isSuryoday ? 49 : (isCasaProcess ? 149 : (isFicOrItPaid && !isInternship ? 1499 : 49)));
 
   useEffect(() => {
     // Load Razorpay script
@@ -113,6 +119,18 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
       }
       return;
     }
+    if (isFicHrHiringJob) {
+      setSubmitting(true);
+      setError('');
+      try {
+        await submitApplicationToDb('FREE_FIC_HR_' + Date.now(), 'Applied', false);
+      } catch (err) {
+        setError(err.message || 'Failed to submit application.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     if (!showPayment) {
       setShowPayment(true);
       return;
@@ -162,17 +180,44 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
         description: `Application Fee - ${effectiveJob?.title || job?.title}`,
         order_id: orderData.order.id,
         handler: async function (response) {
-          // 3. Payment Success - Update Application Status
+          // 3. Payment Success - Update Application Status (with retry for mobile UPI app-switch network hiccups)
           try {
              setSubmitting(true);
-             const updateRes = await fetch(`${API_URL}/api/applications/${pendingApp.id || pendingApp._id}/status`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: 'Applied', paymentId: response.razorpay_payment_id })
-             });
-             const updatedData = await updateRes.json();
-             if (!updateRes.ok) throw new Error(updatedData.error || 'Failed to update status');
-             
+             const appIdToUpdate = pendingApp.id || pendingApp._id;
+             const payload = {
+               status: 'Applied',
+               paymentId: response.razorpay_payment_id,
+               razorpayOrderId: response.razorpay_order_id || orderData?.order?.id
+             };
+             let updatedData = null;
+             let lastErr = null;
+             for (let attempt = 1; attempt <= 3; attempt++) {
+               try {
+                 const updateRes = await fetch(`${API_URL}/api/applications/${appIdToUpdate}/status`, {
+                   method: 'PUT',
+                   headers: { 'Content-Type': 'application/json' },
+                   body: JSON.stringify(payload)
+                 });
+                 const data = await updateRes.json().catch(() => ({}));
+                 if (updateRes.ok) {
+                   updatedData = data;
+                   break;
+                 }
+                 // If webhook/auto-sync already claimed this payment ID, treat as success
+                 if (updateRes.status === 400 && String(data.error || '').toLowerCase().includes('already been claimed')) {
+                   updatedData = { ...pendingApp, status: 'Applied', paymentId: response.razorpay_payment_id };
+                   break;
+                 }
+                 lastErr = new Error(data.error || 'Failed to update status');
+               } catch (netErr) {
+                 lastErr = netErr;
+               }
+               if (attempt < 3) {
+                 await new Promise((r) => setTimeout(r, 1200));
+               }
+             }
+             if (!updatedData) throw lastErr || new Error('Failed to update status');
+
              setSuccessApp(updatedData);
              if (onSubmitSuccess) onSubmitSuccess(updatedData);
           } catch(err) {
@@ -220,7 +265,7 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
         isEnquiry: Boolean(isEnquiryMode),
         enquiryCategory: effectiveJob?.itCategory || effectiveJob?.categoryName || '',
         paymentId: paymentId || 'FREE_TEST_' + Date.now(),
-        paymentAmount: isEnquiryMode ? 0 : feeAmount,
+        paymentAmount: (isEnquiryMode || isFicHrHiringJob) ? 0 : feeAmount,
         processName: effectiveJob?.processName || null,
         candidateDetails: {
           userId: candidate ? candidate.id : null,
@@ -463,7 +508,11 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={submitting}>
-                  <Send size={16} /> {isEnquiryMode ? (submitting ? 'Submitting...' : 'Submit Enquiry') : 'Continue to Payment'}
+                  <Send size={16} /> {isEnquiryMode
+                    ? (submitting ? 'Submitting...' : 'Submit Enquiry')
+                    : isFicHrHiringJob
+                      ? (submitting ? 'Submitting...' : 'Submit Free Application (₹0)')
+                      : 'Continue to Payment'}
                 </button>
               </div>
             </form>
