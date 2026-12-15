@@ -282,7 +282,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
       return 'it_training';
     }
     if (targetFicBank && findFicBankMatch(FALLBACK_COMPANIES, targetFicBank)) {
-      return 'fic_details';
+      return null;
     }
     if (q === 'fic_banking_training' || q === 'fic_banking' || targetFicBank) {
       return 'bank_selection';
@@ -296,9 +296,9 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     const newHash = ficView || '';
     if (currentHash !== newHash) {
       if (newHash) {
-        window.history.pushState(null, '', `#${newHash}`);
+        window.history.pushState(window.history.state, '', `#${newHash}`);
       } else {
-        window.history.pushState(null, '', window.location.pathname + window.location.search);
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       }
     }
   }, [ficView]);
@@ -398,9 +398,10 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
   };
 
   const handleOpenFicBankDetails = (comp) => {
-    window.history.pushState({ page: 'fic_details' }, '');
-    setSelectedFicBank(comp);
-    setFicView('fic_details');
+    const bankCat = categories.find(c => c.id === 'cat_banking' || (c.name || '').toLowerCase().includes('banking')) || { id: 'cat_banking', name: 'Banking & Financial Services' };
+    setSelectedCategory(bankCat);
+    handleCompanyClick({ ...comp, isFicFlow: true, categoryId: bankCat.id });
+    setFicView(null);
   };
 
   const handleCompanyClick = (comp) => {
@@ -452,8 +453,10 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
             if (targetFicBank) {
               const matchedBank = findFicBankMatch(comps, targetFicBank);
               if (matchedBank) {
-                setSelectedFicBank(matchedBank);
-                setFicView('fic_details');
+                const bankCat = { id: 'cat_banking', name: 'Banking & Financial Services' };
+                setSelectedCategory(bankCat);
+                setSelectedCompany({ ...matchedBank, isFicFlow: true, categoryId: bankCat.id });
+                setFicView(null);
               } else {
                 setFicView('bank_selection');
               }
@@ -999,10 +1002,10 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
   const goToCompaniesPage = () => {
     if (selectedCompany?.isFicFlow) {
-      setSelectedFicBank(selectedCompany);
+      setSelectedFicBank(null);
       setSelectedCompany(null);
       setSelectedCategory(null);
-      setFicView('fic_details');
+      setFicView('bank_selection');
       return;
     }
     if (window.history.state && window.history.state.page === 'company') {
@@ -2133,7 +2136,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                         cursor: 'pointer'
                       }}
                     >
-                      <ArrowLeft size={15} /> Back to {selectedCompany?.isFicFlow ? `${selectedCompany.name} Program` : (selectedCategory ? selectedCategory.name : 'Companies')}
+                      <ArrowLeft size={15} /> Back to {selectedCompany?.isFicFlow ? 'Select Bank' : (selectedCategory ? selectedCategory.name : 'Companies')}
                     </button>
                     <button
                       className="btn-secondary"
@@ -2261,12 +2264,88 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                             )}
                           </div>
 
-                          {job.description && (
-                            <p className="job-snippet" style={{ color: 'rgba(255,255,255,0.85)' }}>
-                              {((job.description.includes('(') && job.description.split('\n').length > 5) || job.description.toLowerCase().startsWith('tamil nadu('))
-                                ? `Position: ${job.title} | Company: ${compName} | Employment: Full-Time | Location: As per business requirement`
-                                : job.description}
-                            </p>
+                          {selectedCompany?.isFicFlow ? (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                marginTop: '0.85rem',
+                                background: 'rgba(255, 255, 255, 0.96)',
+                                color: '#0f172a',
+                                borderRadius: '12px',
+                                padding: '0.9rem',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.65rem',
+                                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+                                cursor: 'default'
+                              }}
+                            >
+                              {job.programName && (
+                                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+                                  {job.programName}
+                                </div>
+                              )}
+
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
+                                {!isEnquiryMode && (
+                                  <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '6px 10px' }}>
+                                    <span style={{ fontSize: '0.64rem', color: '#1e40af', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
+                                      💰 FIC TRAINING COST
+                                    </span>
+                                    <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}>
+                                      {job.interviewCrackFee || job.trainingFee || selectedCompany?.trainingFee || '2,20,000'}
+                                    </span>
+                                  </div>
+                                )}
+                                <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '6px 10px' }}>
+                                  <span style={{ fontSize: '0.64rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
+                                    ⏱️ FIC TRAINING PERIOD
+                                  </span>
+                                  <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#047857', display: 'block', marginTop: '2px' }}>
+                                    {job.ficTrainingPeriod || selectedCompany?.trainingPeriod || '120 days'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                  🗺️ 4-STEP PAYMENT ROADMAP
+                                </span>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
+                                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                                    <div style={{ fontSize: '0.73rem', fontWeight: 800, color: '#2563eb' }}>Step 1: 50% Advance Payment</div>
+                                    <div style={{ fontSize: '0.69rem', color: '#475569', marginTop: '1px' }}>Starting the process 50% payment advance</div>
+                                  </div>
+                                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                                    <div style={{ fontSize: '0.73rem', fontWeight: 800, color: '#2563eb' }}>Step 2: Document Submission</div>
+                                    <div style={{ fontSize: '0.69rem', color: '#475569', marginTop: '1px' }}>Document submission for verification</div>
+                                  </div>
+                                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                                    <div style={{ fontSize: '0.73rem', fontWeight: 800, color: '#2563eb' }}>Step 3: Training Program</div>
+                                    <div style={{ fontSize: '0.69rem', color: '#475569', marginTop: '1px' }}>Training & preparation sessions</div>
+                                  </div>
+                                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                                    <div style={{ fontSize: '0.73rem', fontWeight: 800, color: '#2563eb' }}>Step 4: Balance Payment</div>
+                                    <div style={{ fontSize: '0.69rem', color: '#475569', marginTop: '1px' }}>After selected 50% payment</div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ background: 'linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%)', border: '1px solid #86efac', borderRadius: '8px', padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <Award size={16} color="#16a34a" style={{ flexShrink: 0 }} />
+                                <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#14532d' }}>
+                                  100% Placement Guarantee or Full Refund
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            job.description && (
+                              <p className="job-snippet" style={{ color: 'rgba(255,255,255,0.85)' }}>
+                                {((job.description.includes('(') && job.description.split('\n').length > 5) || job.description.toLowerCase().startsWith('tamil nadu('))
+                                  ? `Position: ${job.title} | Company: ${compName} | Employment: Full-Time | Location: As per business requirement`
+                                  : job.description}
+                              </p>
+                            )
                           )}
                         </div>
 
