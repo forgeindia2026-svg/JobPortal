@@ -65,15 +65,15 @@ function buildCsvAndDownload(filename, rows) {
 }
 
 const EMPTY_FORM = {
-  leadsAssigned: 0,
-  callsDone: 0,
-  linkShared: 0,
-  appliedCount: 0,
-  notResponseCount: 0,
-  rejectedCount: 0,
-  todayCloserCount: 0,
-  todayDocCloserCount: 0,
-  interviewSchedulesCount: 0,
+  leadsAssigned: '0',
+  callsDone: '0',
+  linkShared: '0',
+  appliedCount: '0',
+  notResponseCount: '0',
+  rejectedCount: '0',
+  todayCloserCount: '0',
+  todayDocCloserCount: '0',
+  interviewSchedulesCount: '0',
   notes: '',
 };
 
@@ -122,15 +122,15 @@ export default function HrDailyReportManager({
         setAlreadySubmitted(Boolean(draftJson.existingReport));
         if (src) {
           setForm({
-            leadsAssigned: Number(src.leadsAssigned || 0),
-            callsDone: Number(src.callsDone || 0),
-            linkShared: Number(src.linkShared || 0),
-            appliedCount: Number(src.appliedCount || 0),
-            notResponseCount: Number(src.notResponseCount || 0),
-            rejectedCount: Number(src.rejectedCount || 0),
-            todayCloserCount: Number(src.todayCloserCount || 0),
-            todayDocCloserCount: Number(src.todayDocCloserCount || 0),
-            interviewSchedulesCount: Number(src.interviewSchedulesCount || 0),
+            leadsAssigned: String(Number(src.leadsAssigned || 0)),
+            callsDone: String(Number(src.callsDone || 0)),
+            linkShared: String(Number(src.linkShared || 0)),
+            appliedCount: String(Number(src.appliedCount || 0)),
+            notResponseCount: String(Number(src.notResponseCount || 0)),
+            rejectedCount: String(Number(src.rejectedCount || 0)),
+            todayCloserCount: String(Number(src.todayCloserCount || 0)),
+            todayDocCloserCount: String(Number(src.todayDocCloserCount || 0)),
+            interviewSchedulesCount: String(Number(src.interviewSchedulesCount || 0)),
             notes: src.notes || '',
           });
         }
@@ -169,8 +169,21 @@ export default function HrDailyReportManager({
   }, [loadData]);
 
   const handleFieldChange = (key, raw) => {
-    const clean = raw === '' ? 0 : Math.max(0, Math.floor(Number(raw) || 0));
+    const digits = String(raw || '').replace(/[^0-9]/g, '');
+    const clean = digits === '' ? '' : String(Math.max(0, Math.floor(Number(digits))));
     setForm((prev) => ({ ...prev, [key]: clean }));
+  };
+
+  const handleFieldFocus = (key) => {
+    if (String(form[key]) === '0') {
+      setForm((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
+
+  const handleFieldBlur = (key) => {
+    if (String(form[key]).trim() === '') {
+      setForm((prev) => ({ ...prev, [key]: '0' }));
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -178,6 +191,10 @@ export default function HrDailyReportManager({
     setSubmitting(true);
     setStatusMsg('');
     try {
+      const numericMetrics = HR_REPORT_METRICS.reduce((acc, m) => {
+        acc[m.key] = Math.max(0, Math.floor(Number(form[m.key] || 0)));
+        return acc;
+      }, {});
       const payload = {
         date: selectedDate,
         hrId: currentUser.id,
@@ -186,7 +203,8 @@ export default function HrDailyReportManager({
         branch: currentUser.branch || '',
         teamLeaderId: currentUser.teamLeaderId || '',
         teamLeaderName: currentUser.teamLeaderName || '',
-        ...form,
+        ...numericMetrics,
+        notes: form.notes || '',
       };
       const res = await fetch(`${API_URL}/api/hr-reports`, {
         method: 'POST',
@@ -415,9 +433,12 @@ export default function HrDailyReportManager({
                     {m.label}
                   </label>
                   <input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
                     value={form[m.key]}
+                    onFocus={() => handleFieldFocus(m.key)}
+                    onBlur={() => handleFieldBlur(m.key)}
                     onChange={(e) => handleFieldChange(m.key, e.target.value)}
                     style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: `1px solid ${m.border}`, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', background: '#ffffff' }}
                   />
@@ -443,9 +464,12 @@ export default function HrDailyReportManager({
                     {m.label}
                   </label>
                   <input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
                     value={form[m.key]}
+                    onFocus={() => handleFieldFocus(m.key)}
+                    onBlur={() => handleFieldBlur(m.key)}
                     onChange={(e) => handleFieldChange(m.key, e.target.value)}
                     style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', border: `1px solid ${m.border}`, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', background: '#ffffff' }}
                   />
