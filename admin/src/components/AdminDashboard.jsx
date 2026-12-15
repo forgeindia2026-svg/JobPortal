@@ -6280,9 +6280,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     border: '1px solid ' + ((appBankFilter !== 'all' || bankPickerOpen || branchDrillMode) ? '#0f766e' : '#99f6e4')
                   }}
                 >
-                  {selectedBankInfo && !bankPickerOpen
-                    ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0})`
-                    : '🏦 All Bank'}
+                  {selectedBankInfo && !bankPickerOpen ? '🏦 All Bank' : '🏦 All Bank'}
                 </button>
               </div>
 
@@ -6644,35 +6642,36 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             setBranchDrillMode('branches');
                           }
                         }))
-                      : branchDrillMode === 'branches'
-                      ? [
-                          ...availableBranches.map((b, idx) => {
-                            const theme = getBranchCardTheme(b.key, idx);
-                            return {
-                              key: b.key,
-                              title: b.label,
-                              subtitle: '',
-                              countLabel: `${branchDrillCountsMap[b.key] || 0} Applied`,
-                              badgeText: b.label.slice(0, 3).toUpperCase(),
-                              logoSrc: null,
-                              gradient: theme.gradient,
-                              shadow: theme.shadow,
-                              isActive: appBranchFilter === b.key,
-                              onClick: () => {
-                                setAppBranchFilter(b.key);
-                                setAppHrFilter('all');
-                                setBranchDrillMode('hrs');
-                              }
-                            };
-                          }),
-                          ...(branchDrillCountsMap.agent > 0
-                            ? [{
+                          : branchDrillMode === 'branches'
+                          ? [
+                              ...availableBranches.map((b, idx) => {
+                                const theme = getBranchCardTheme(b.key, idx);
+                                return {
+                                  key: b.key,
+                                  title: b.label,
+                                  subtitle: '',
+                                  countLabel: `${branchDrillCountsMap[b.key] || 0} Applied`,
+                                  badgeText: '',
+                                  logoSrc: '/logos/fic_branch_logo.png',
+                                  isPhoto: false,
+                                  gradient: theme.gradient,
+                                  shadow: theme.shadow,
+                                  isActive: appBranchFilter === b.key,
+                                  onClick: () => {
+                                    setAppBranchFilter(b.key);
+                                    setAppHrFilter('all');
+                                    setBranchDrillMode('hrs');
+                                  }
+                                };
+                              }),
+                              {
                                 key: 'agent',
                                 title: 'Agent / Partners',
                                 subtitle: '',
-                                countLabel: `${branchDrillCountsMap.agent} Applied`,
-                                badgeText: 'AG',
-                                logoSrc: null,
+                                countLabel: `${branchDrillCountsMap.agent || 0} Applied`,
+                                badgeText: '',
+                                logoSrc: '/logos/fic_branch_logo.png',
+                                isPhoto: false,
                                 gradient: 'linear-gradient(135deg, #6d28d9 0%, #7c3aed 50%, #5b21b6 100%)',
                                 shadow: 'rgba(109, 40, 217, 0.45)',
                                 isActive: appBranchFilter === 'agent',
@@ -6681,28 +6680,28 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                   setAppHrFilter('all');
                                   setBranchDrillMode('hrs');
                                 }
-                              }]
-                            : [])
-                        ]
-                      : branchDrillHrsList.map((hrItem, idx) => {
-                          const theme = BRANCH_CARD_THEMES[idx % BRANCH_CARD_THEMES.length];
-                          return {
-                            key: String(hrItem.id),
-                            title: hrItem.name,
-                            subtitle: hrItem.referralCode && hrItem.referralCode !== 'direct' ? hrItem.referralCode : '',
-                            countLabel: `${hrItem.count} Applied`,
-                            badgeText: getNameInitials(hrItem.name, 'HR'),
-                            logoSrc: hrItem.photo || null,
-                            gradient: theme.gradient,
-                            shadow: theme.shadow,
-                            isActive: appHrFilter === hrItem.referralCode,
-                            onClick: () => {
-                              setAppHrFilter(hrItem.referralCode);
-                              setSelectedDrillHrLabel(hrItem.name);
-                              setBranchDrillMode('apps');
-                            }
-                          };
-                        })
+                              }
+                            ]
+                          : branchDrillHrsList.map((hrItem, idx) => {
+                              const theme = BRANCH_CARD_THEMES[idx % BRANCH_CARD_THEMES.length];
+                              return {
+                                key: String(hrItem.id),
+                                title: hrItem.name,
+                                subtitle: hrItem.referralCode && hrItem.referralCode !== 'direct' ? hrItem.referralCode : '',
+                                countLabel: `${hrItem.count} Applied`,
+                                badgeText: getNameInitials(hrItem.name, 'HR'),
+                                logoSrc: hrItem.photo || null,
+                                isPhoto: Boolean(hrItem.photo),
+                                gradient: theme.gradient,
+                                shadow: theme.shadow,
+                                isActive: appHrFilter === hrItem.referralCode,
+                                onClick: () => {
+                                  setAppHrFilter(hrItem.referralCode);
+                                  setSelectedDrillHrLabel(hrItem.name);
+                                  setBranchDrillMode('apps');
+                                }
+                              };
+                            })
                     ).map((tile) => (
                       <button
                         key={tile.key}
@@ -6731,7 +6730,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           height: '56px',
                           borderRadius: '14px',
                           background: '#ffffff',
-                          padding: tile.logoSrc ? '6px' : '0',
+                          padding: tile.isPhoto ? '0' : (tile.logoSrc ? '6px' : '0'),
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -6743,7 +6742,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             <img
                               src={tile.logoSrc}
                               alt={tile.title}
-                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                              style={{ width: '100%', height: '100%', objectFit: tile.isPhoto ? 'cover' : 'contain' }}
                             />
                           ) : (
                             <span style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.5px' }}>
