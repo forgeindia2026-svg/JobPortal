@@ -868,6 +868,34 @@ const itDailyReportSchema = new mongoose.Schema({
 
 const ItDailyReportModel = mongoose.model('ItDailyReport', itDailyReportSchema);
 
+// HR Daily Report Schema (Daily funnel & closure tracking submitted by HRs for Admin/TL/Month-end download)
+const hrDailyReportSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  date: { type: String, required: true, index: true }, // 'YYYY-MM-DD'
+  month: { type: String, required: true, index: true }, // 'YYYY-MM'
+  hrId: { type: String, required: true, index: true },
+  hrName: { type: String, default: '' },
+  referralCode: { type: String, default: '' },
+  branch: { type: String, default: 'Krishnagiri', index: true },
+  teamLeaderId: { type: String, default: '' },
+  teamLeaderName: { type: String, default: '' },
+  leadsAssigned: { type: Number, default: 0 },
+  callsDone: { type: Number, default: 0 },
+  linkShared: { type: Number, default: 0 },
+  appliedCount: { type: Number, default: 0 },
+  notResponseCount: { type: Number, default: 0 },
+  rejectedCount: { type: Number, default: 0 },
+  todayCloserCount: { type: Number, default: 0 },
+  todayDocCloserCount: { type: Number, default: 0 },
+  interviewSchedulesCount: { type: Number, default: 0 },
+  notes: { type: String, default: '' },
+  submittedAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+hrDailyReportSchema.index({ hrId: 1, date: -1 }, { unique: true });
+hrDailyReportSchema.index({ month: -1, branch: 1 });
+const HrDailyReportModel = mongoose.model('HrDailyReport', hrDailyReportSchema);
+
 const initialData = {
   users: [
     {
@@ -1552,6 +1580,7 @@ module.exports = {
   AttendanceModel,
   SalaryRecordModel,
   ExpenseModel,
-  ItDailyReportModel
+  ItDailyReportModel,
+  HrDailyReportModel
 };
 

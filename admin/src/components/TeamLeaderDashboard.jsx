@@ -7,6 +7,7 @@ import {
 import OffersAndTargetsView from './OffersAndTargetsView';
 import TeamLeaderBenefitView from './TeamLeaderBenefitView';
 import TlDailyReportManager from './TlDailyReportManager';
+import HrDailyReportManager from './HrDailyReportManager';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -372,6 +373,18 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
           }}
         >
           <FileText size={18} color={activeTab === 'daily_report' ? '#2563eb' : undefined} /> Daily Report 📋
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_daily_reports')}
+          style={{
+            background: activeTab === 'hr_daily_reports' ? 'rgba(5,150,105,0.12)' : undefined,
+            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> Team HR Reports 📊
         </button>
 
         {onLogout && (
@@ -1491,6 +1504,15 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
             API_URL={API_URL}
             currentUser={currentUser}
             userRole="team_leader"
+          />
+        )}
+
+        {activeTab === 'hr_daily_reports' && (
+          <HrDailyReportManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="team_leader"
+            hrs={hrs}
           />
         )}
       </div>

@@ -11,6 +11,7 @@ import AssetsManager from './AssetsManager';
 import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
 import OfficeExpensesManager from './OfficeExpensesManager';
 import ItTeamAdminManager from './ItTeamAdminManager';
+import HrDailyReportManager from './HrDailyReportManager';
 import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
@@ -477,6 +478,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
     { id: 'hr_salary', label: 'HR Salary 💰', icon: DollarSign },
     { id: 'office_expenses', label: 'Office Expenses 🧾', icon: Receipt },
     { id: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: FileText },
+    { id: 'hr_daily_reports', label: 'HR Reports 📊', icon: FileText },
   ];
 
   return (
@@ -2722,6 +2724,17 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                   API_URL={API_URL}
                   currentUser={currentUser}
                   userRole="admin"
+                />
+              </div>
+            )}
+
+            {activeTab === 'hr_daily_reports' && (
+              <div>
+                <HrDailyReportManager
+                  API_URL={API_URL}
+                  currentUser={currentUser}
+                  userRole="hr_manager"
+                  hrs={hrs}
                 />
               </div>
             )}

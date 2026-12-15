@@ -15,6 +15,7 @@ import AssetsManager from './AssetsManager';
 import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
 import OfficeExpensesManager from './OfficeExpensesManager';
 import ItTeamAdminManager from './ItTeamAdminManager';
+import HrDailyReportManager from './HrDailyReportManager';
 import OfferLettersManager from './OfferLettersManager';
 import BankProofAdminManager from './BankProofAdminManager';
 import QuickAttendanceBar from './QuickAttendanceBar';
@@ -890,6 +891,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           }}
         >
           <FileText size={18} color={activeTab === 'it_team_reports' ? '#2563eb' : undefined} /> IT Daily Reports 👨‍💻
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_daily_reports')}
+          style={{
+            background: activeTab === 'hr_daily_reports' ? 'rgba(5, 150, 105, 0.14)' : undefined,
+            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> HR Reports 📊
         </button>
 
         {canAccessManipalPayout && (
@@ -3196,6 +3209,16 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             currentUser={currentUser}
             userRole="branch_manager"
             branch={currentUser?.branch || cleanManagerBranch}
+          />
+        )}
+
+        {activeTab === 'hr_daily_reports' && (
+          <HrDailyReportManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            hrs={hrs}
+            lockedBranch={currentUser?.branch || cleanManagerBranch}
           />
         )}
       </div>

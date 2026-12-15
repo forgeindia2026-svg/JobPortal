@@ -73,6 +73,7 @@ app.use('/api/ads', require('./routes/ads'));
 app.use('/api/bank-proofs', require('./routes/bankProofs'));
 app.use('/api/videos', require('./routes/videos'));
 app.use('/api/tl-reports', require('./routes/tlReports'));
+app.use('/api/hr-reports', require('./routes/hrReports'));
 app.use('/api/advertisements', require('./routes/advertisements'));
 app.use('/api/monthly-targets', require('./routes/monthlyTargets'));
 app.use('/api/assets', require('./routes/assets'));
