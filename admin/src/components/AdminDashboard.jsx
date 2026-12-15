@@ -3674,6 +3674,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_daily_reports')}
+          style={{
+            background: activeTab === 'hr_daily_reports' ? 'rgba(5,150,105,0.12)' : undefined,
+            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> HR Reports 📊
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`}
           onClick={() => handleTabChange('enquiries')}
         >
@@ -3916,18 +3928,6 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           }}
         >
           <FileText size={18} color={activeTab === 'tl_reports' ? '#2563eb' : undefined} /> TL Daily Reports 📋
-        </button>
-
-        <button
-          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
-          onClick={() => handleTabChange('hr_daily_reports')}
-          style={{
-            background: activeTab === 'hr_daily_reports' ? 'rgba(5,150,105,0.12)' : undefined,
-            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
-            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
-          }}
-        >
-          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> HR Reports 📊
         </button>
 
         <button

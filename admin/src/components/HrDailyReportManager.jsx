@@ -331,30 +331,30 @@ export default function HrDailyReportManager({
   }, [hrs]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box', overflowX: 'hidden' }}>
       {/* HEADER */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', background: '#ffffff', padding: '1.15rem 1.35rem', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(15,23,42,0.04)' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileText size={22} color="#2563eb" />
-            {isHr ? 'HR Daily & Month-End Report 📝' : 'HR Daily & Month-End Reports 📊'}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', background: '#ffffff', padding: '1rem 1.15rem', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(15,23,42,0.04)', width: '100%', boxSizing: 'border-box' }}>
+        <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+          <h2 style={{ margin: 0, fontSize: 'clamp(1.08rem, 3.5vw, 1.3rem)', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <FileText size={20} color="#2563eb" style={{ flexShrink: 0 }} />
+            <span>{isHr ? 'HR Daily & Month-End Report 📝' : 'HR Daily & Month-End Reports 📊'}</span>
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#64748b' }}>
+          <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#64748b', lineHeight: 1.4 }}>
             {isHr
               ? 'Daily Leads, Calls, Link Shares, Applied, Closures & Monthly Excel Export'
               : 'Track every HR’s daily funnel counts, closures, schedules & download consolidated Month-End reports.'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '6px 10px' }}>
-            <Calendar size={15} color="#475569" />
-            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Month:</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '100%', flex: '1 1 280px', justifyContent: 'flex-start' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '6px 10px', flex: '1 1 170px', minWidth: 0, boxSizing: 'border-box' }}>
+            <Calendar size={15} color="#475569" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', flexShrink: 0 }}>Month:</span>
             <input
               type="month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              style={{ border: 'none', background: 'transparent', fontWeight: 700, fontSize: '0.84rem', color: '#0f172a', outline: 'none' }}
+              style={{ border: 'none', background: 'transparent', fontWeight: 700, fontSize: '0.84rem', color: '#0f172a', outline: 'none', width: '100%', minWidth: 0 }}
             />
           </div>
 
@@ -363,21 +363,23 @@ export default function HrDailyReportManager({
             onClick={handleDownloadMonthReport}
             disabled={reports.length === 0 && hrSummary.length === 0}
             style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
               background: (reports.length === 0 && hrSummary.length === 0) ? '#cbd5e1' : 'linear-gradient(135deg, #059669, #047857)',
               color: '#ffffff', border: 'none', borderRadius: '10px',
-              padding: '8px 14px', fontWeight: 800, fontSize: '0.84rem',
+              padding: '8px 14px', fontWeight: 800, fontSize: '0.82rem',
               cursor: (reports.length === 0 && hrSummary.length === 0) ? 'not-allowed' : 'pointer',
               boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)',
+              flex: '1 1 190px',
+              whiteSpace: 'nowrap',
             }}
           >
-            <Download size={15} /> Download Month-End Report
+            <Download size={15} style={{ flexShrink: 0 }} /> Download Month-End Report
           </button>
 
           <button
             type="button"
             onClick={loadData}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '8px 12px', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '8px 12px', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flex: '0 1 auto' }}
           >
             <RefreshCw size={14} /> Refresh
           </button>
@@ -386,7 +388,7 @@ export default function HrDailyReportManager({
 
       {/* HR ENTRY FORM */}
       {isHr && (
-        <form onSubmit={handleSubmit} style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #cbd5e1', padding: '1.35rem', boxShadow: '0 4px 14px rgba(15,23,42,0.05)', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+        <form onSubmit={handleSubmit} style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #cbd5e1', padding: '1rem 1.15rem', boxShadow: '0 4px 14px rgba(15,23,42,0.05)', display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%', boxSizing: 'border-box' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.85rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <label style={{ fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}>Report Date:</label>
@@ -426,7 +428,7 @@ export default function HrDailyReportManager({
             <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.6rem' }}>
               📞 Lead, Call & Application Funnel
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.75rem', width: '100%' }}>
               {HR_REPORT_METRICS.filter((m) => m.group === 'funnel').map((m) => (
                 <div key={m.key} style={{ background: m.bg, border: `1px solid ${m.border}`, borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: m.color, marginBottom: '4px' }}>
@@ -457,7 +459,7 @@ export default function HrDailyReportManager({
             <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.6rem' }}>
               🏆 Today Closers, Document Submitted & Interview Schedules
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.75rem', width: '100%' }}>
               {HR_REPORT_METRICS.filter((m) => m.group === 'outcome').map((m) => (
                 <div key={m.key} style={{ background: m.bg, border: `1px solid ${m.border}`, borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: m.color, marginBottom: '4px' }}>
@@ -519,26 +521,28 @@ export default function HrDailyReportManager({
 
       {/* ADMIN / MANAGER FILTERS */}
       {!isHr && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', background: '#ffffff', padding: '0.9rem 1.2rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: '10px', padding: '3px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: '#ffffff', padding: '0.85rem 1rem', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }}>
+          <div style={{ display: 'flex', width: '100%', maxWidth: '380px', background: '#f1f5f9', borderRadius: '10px', padding: '3px', boxSizing: 'border-box' }}>
             <button
               type="button"
               onClick={() => setViewMode('month_summary')}
               style={{
-                padding: '6px 12px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
                 background: viewMode === 'month_summary' ? '#2563eb' : 'transparent',
                 color: viewMode === 'month_summary' ? '#ffffff' : '#475569',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center'
               }}
             >
-              📊 Month-End Summary ({selectedMonth})
+              📊 Month ({selectedMonth})
             </button>
             <button
               type="button"
               onClick={() => setViewMode('daily')}
               style={{
-                padding: '6px 12px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
                 background: viewMode === 'daily' ? '#2563eb' : 'transparent',
                 color: viewMode === 'daily' ? '#ffffff' : '#475569',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center'
               }}
             >
               📆 Daily View
@@ -553,7 +557,7 @@ export default function HrDailyReportManager({
                 setSelectedDate(e.target.value);
                 if (e.target.value) setSelectedMonth(e.target.value.slice(0, 7));
               }}
-              style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem' }}
+              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.82rem', flex: '1 1 135px', minWidth: 0, boxSizing: 'border-box' }}
             />
           )}
 
@@ -561,7 +565,7 @@ export default function HrDailyReportManager({
             <select
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
-              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.84rem' }}
+              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.82rem', flex: '1 1 135px', minWidth: 0, boxSizing: 'border-box' }}
             >
               <option value="all">🏢 All Branches</option>
               {branchOptions.map((b) => (
@@ -573,7 +577,7 @@ export default function HrDailyReportManager({
           <select
             value={hrFilter}
             onChange={(e) => setHrFilter(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.84rem', maxWidth: '220px' }}
+            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.82rem', flex: '1 1 160px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}
           >
             <option value="all">👥 All HRs</option>
             {(hrs || []).map((h) => (
@@ -584,7 +588,7 @@ export default function HrDailyReportManager({
       )}
 
       {/* COMBINED TOTALS SUMMARY CARDS */}
-      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '1.15rem 1.25rem' }}>
+      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '1rem 1.15rem', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '0.85rem' }}>
           <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <BarChart3 size={18} color="#2563eb" />
@@ -595,7 +599,7 @@ export default function HrDailyReportManager({
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: '0.7rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))', gap: '0.65rem', width: '100%' }}>
           {HR_REPORT_METRICS.map((m) => (
             <div key={m.key} style={{ background: m.bg, border: `1px solid ${m.border}`, borderRadius: '10px', padding: '0.65rem 0.75rem' }}>
               <div style={{ fontSize: '0.71rem', fontWeight: 800, color: m.color }}>{m.label}</div>

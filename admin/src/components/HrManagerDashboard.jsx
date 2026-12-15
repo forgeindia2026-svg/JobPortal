@@ -467,6 +467,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Building2 },
     { id: 'applied', label: `Applied (${applications.length})`, icon: FileText },
+    { id: 'hr_daily_reports', label: 'HR Reports 📊', icon: FileText },
     { id: 'interviews', label: `Interviews (${activeInterviews.length})`, icon: CalendarDays },
     { id: 'hrs', label: `Executive HRs (${hrs.length})`, icon: Users },
     { id: 'wfh', label: 'WFH 🏠', icon: Home },
@@ -478,7 +479,6 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
     { id: 'hr_salary', label: 'HR Salary 💰', icon: DollarSign },
     { id: 'office_expenses', label: 'Office Expenses 🧾', icon: Receipt },
     { id: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: FileText },
-    { id: 'hr_daily_reports', label: 'HR Reports 📊', icon: FileText },
   ];
 
   return (

@@ -1173,6 +1173,22 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <Users size={18} /><span>Applied</span>
           </button>
 
+          {!isAgent && (
+            <button
+              className={`nav-item ${activeTab === 'daily_report' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('daily_report'); setSidebarOpen && setSidebarOpen(false); }}
+              style={{
+                whiteSpace: 'nowrap',
+                background: activeTab === 'daily_report' ? 'rgba(124, 58, 237, 0.14)' : undefined,
+                color: activeTab === 'daily_report' ? '#7c3aed' : undefined,
+                fontWeight: activeTab === 'daily_report' ? 700 : undefined
+              }}
+            >
+              <FileText size={18} color={activeTab === 'daily_report' ? '#7c3aed' : undefined} />
+              <span>Daily &amp; Monthly Report 📝</span>
+            </button>
+          )}
+
           <button
             className={`nav-item ${activeTab === 'paid_applied' ? 'active' : ''}`}
             onClick={() => { setActiveTab('paid_applied'); setSidebarOpen && setSidebarOpen(false); }}
@@ -1269,20 +1285,6 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               >
                 <Receipt size={18} color={activeTab === 'expenses' ? '#ea580c' : undefined} />
                 <span>Office Expenses 🧾</span>
-              </button>
-
-              <button
-                className={`nav-item ${activeTab === 'daily_report' ? 'active' : ''}`}
-                onClick={() => { setActiveTab('daily_report'); setSidebarOpen && setSidebarOpen(false); }}
-                style={{
-                  whiteSpace: 'nowrap',
-                  background: activeTab === 'daily_report' ? 'rgba(124, 58, 237, 0.14)' : undefined,
-                  color: activeTab === 'daily_report' ? '#7c3aed' : undefined,
-                  fontWeight: activeTab === 'daily_report' ? 700 : undefined
-                }}
-              >
-                <FileText size={18} color={activeTab === 'daily_report' ? '#7c3aed' : undefined} />
-                <span>Daily & Monthly Report 📝</span>
               </button>
             </>
           )}

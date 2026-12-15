@@ -747,6 +747,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         </button>
 
         <button
+          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
+          onClick={() => handleTabChange('hr_daily_reports')}
+          style={{
+            background: activeTab === 'hr_daily_reports' ? 'rgba(5, 150, 105, 0.14)' : undefined,
+            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
+            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
+          }}
+        >
+          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> HR Reports 📊
+        </button>
+
+        <button
           className={`nav-item ${activeTab === 'offer_letters' ? 'active' : ''}`}
           onClick={() => handleTabChange('offer_letters')}
           style={{
@@ -891,18 +903,6 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           }}
         >
           <FileText size={18} color={activeTab === 'it_team_reports' ? '#2563eb' : undefined} /> IT Daily Reports 👨‍💻
-        </button>
-
-        <button
-          className={`nav-item ${activeTab === 'hr_daily_reports' ? 'active' : ''}`}
-          onClick={() => handleTabChange('hr_daily_reports')}
-          style={{
-            background: activeTab === 'hr_daily_reports' ? 'rgba(5, 150, 105, 0.14)' : undefined,
-            color: activeTab === 'hr_daily_reports' ? '#059669' : undefined,
-            fontWeight: activeTab === 'hr_daily_reports' ? 700 : undefined
-          }}
-        >
-          <FileText size={18} color={activeTab === 'hr_daily_reports' ? '#059669' : undefined} /> HR Reports 📊
         </button>
 
         {canAccessManipalPayout && (
