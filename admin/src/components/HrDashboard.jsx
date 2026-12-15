@@ -484,7 +484,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [copiedBanking, setCopiedBanking] = useState(false);
   const ficBankingTrainingLink = `${candidatePortalBaseUrl}?category=fic_banking_training&ref=${currentUser.referralCode}`;
   const getFicBankingBankLink = (comp) => `${candidatePortalBaseUrl}?category=fic_banking_training&bank=${encodeURIComponent(comp.id || comp.name)}&ref=${currentUser.referralCode}`;
-  const getFicRoleLink = (job) => `${candidatePortalBaseUrl}?job=${encodeURIComponent(job.id || job._id)}&ref=${currentUser.referralCode}`;
+  const getFicRoleLink = (job) => `${candidatePortalBaseUrl}?category=fic_banking_training&job=${encodeURIComponent(job.id || job._id)}&ref=${currentUser.referralCode}`;
   const getFicBankRoles = (comp) => {
     const compId = String(comp?.id || '').trim();
     const cn = String(comp?.name || '').toLowerCase().trim();

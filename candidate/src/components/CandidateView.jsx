@@ -275,6 +275,8 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
   const [enquiryVideos, setEnquiryVideos] = useState([]);
   const [videosLoading, setVideosLoading] = useState(false);
 
+  const isPaidProcessTarget = ['fic_banking_training', 'fic_banking'].includes(String(targetCategory || '').toLowerCase().trim());
+
   // FIC Training dedicated view state ('bank_selection', 'fic_details', 'it_training', or null)
   const [ficView, setFicView] = useState(() => {
     const q = String(targetCategory || '').toLowerCase().trim();
@@ -284,7 +286,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
     if (targetFicBank && findFicBankMatch(FALLBACK_COMPANIES, targetFicBank)) {
       return null;
     }
-    if (q === 'fic_banking_training' || q === 'fic_banking' || targetFicBank) {
+    if (!targetJobId && (q === 'fic_banking_training' || q === 'fic_banking' || targetFicBank)) {
       return 'bank_selection';
     }
     const hash = window.location.hash.replace('#', '');
@@ -460,7 +462,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
               } else {
                 setFicView('bank_selection');
               }
-            } else if (['fic_banking_training', 'fic_banking'].includes(String(targetCategory || '').toLowerCase().trim())) {
+            } else if (!targetJobId && ['fic_banking_training', 'fic_banking'].includes(String(targetCategory || '').toLowerCase().trim())) {
               setFicView('bank_selection');
             }
           }
@@ -956,7 +958,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
       return;
     }
     setViewingJob(null);
-    setApplyingJob({ ...job, isFicFlow: Boolean(job?.isFicFlow || ficView || selectedCompany?.isFicFlow || job?.categoryId === 'cat_it' || (job?.itCategory && job.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(job?.companyName || ''))) });
+    setApplyingJob({ ...job, isFicFlow: Boolean(job?.isFicFlow || ficView || selectedCompany?.isFicFlow || isPaidProcessTarget || job?.categoryId === 'cat_it' || (job?.itCategory && job.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(job?.companyName || ''))) });
   };
 
   const isAlreadyApplied = (jobId) => {
@@ -1129,6 +1131,8 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
             const compColor = getCompanyColor(singleJob.companyName);
             const applied = isAlreadyApplied(singleJob.id);
+            const matchedComp = companies.find(c => c.id === singleJob.companyId || (c.name || '').toLowerCase() === (singleJob.companyName || '').toLowerCase());
+            const effectiveSingleJob = isPaidProcessTarget ? { ...singleJob, isFicFlow: true } : singleJob;
 
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -1144,7 +1148,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                     boxShadow: `0 12px 36px ${compColor}66`,
                     cursor: 'pointer'
                   }}
-                  onClick={() => handleViewJobDetails(singleJob)}
+                  onClick={() => handleViewJobDetails(effectiveSingleJob)}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -1164,47 +1168,168 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                           {singleJob.title}
                         </h2>
                         <div style={{ fontSize: '0.95rem', color: 'rgba(255,255,255,0.9)', fontWeight: 600, marginTop: '2px' }}>
-                          {singleJob.companyName} • <span style={{ color: '#fed7aa', fontWeight: 700 }}>{singleJob.categoryName}</span>
+                          {singleJob.companyName}{!isPaidProcessTarget && <> • <span style={{ color: '#fed7aa', fontWeight: 700 }}>{singleJob.categoryName}</span></>}
                         </div>
                       </div>
                     </div>
 
-                    <span style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 14px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700 }}>
-                      {singleJob.jobType || 'Full Time'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '1.5rem', background: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '12px' }}>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Location</div>
-                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.location}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</div>
-                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.experience || 'Fresher & Experienced'}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</div>
-                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.qualification || 'Any Degree'}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {isPaidProcessTarget && (singleJob.title || '').toLowerCase().includes('hdfc') && (
+                        <img
+                          src="/logos/Hdfc.jpg"
+                          alt="HDFC Bank"
+                          style={{ width: '48px', height: '48px', objectFit: 'contain', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.5)', background: '#fff', flexShrink: 0 }}
+                        />
+                      )}
+                      {!isPaidProcessTarget && (
+                        <span style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 14px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700 }}>
+                          {singleJob.jobType || 'Full Time'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {singleJob.trainingPeriod && (
-                    <div style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Award size={18} color="#fef08a" />
-                      <span><strong>Training:</strong> {singleJob.trainingPeriod}</span>
-                    </div>
+                  {isPaidProcessTarget ? (
+                    <>
+                      <div className="job-tags-container" style={{ marginBottom: '0.85rem' }}>
+                        {singleJob.status && singleJob.status.toLowerCase() === 'hold on' && (
+                          <span style={{
+                            background: '#fef3c7',
+                            color: '#92400e',
+                            border: '1.5px solid #f59e0b',
+                            padding: '3px 10px',
+                            borderRadius: '20px',
+                            fontSize: '0.75rem',
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            boxShadow: '0 2px 6px rgba(0,0,0,0.12)'
+                          }}>
+                            ⏸️ Hold On
+                          </span>
+                        )}
+                        <span className="tag-pill tag-exp" style={{ background: 'rgba(255,255,255,0.15)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.3)' }}>
+                          <Briefcase size={13} /> {singleJob.experience || 'Fresher & Experienced'}
+                        </span>
+                        <span className="tag-pill tag-salary-vibrant" style={{ background: 'rgba(167, 243, 208, 0.2)', color: '#a7f3d0', border: '1px solid rgba(167, 243, 208, 0.3)' }}>
+                          {singleJob.salary}
+                        </span>
+                        {singleJob.trainingPeriod && (
+                          <span className="tag-pill tag-training" title={singleJob.trainingPeriod} style={{ background: 'rgba(253, 230, 138, 0.2)', color: '#fde047', border: '1px solid rgba(253, 230, 138, 0.3)' }}>
+                            {formatTrainingSummaryTag(singleJob.trainingPeriod)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          marginBottom: '1.25rem',
+                          background: 'rgba(255, 255, 255, 0.96)',
+                          color: '#0f172a',
+                          borderRadius: '12px',
+                          padding: '1rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.75rem',
+                          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {singleJob.programName && (
+                          <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+                            {singleJob.programName}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
+                          {!isEnquiryMode && (
+                            <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '8px 12px' }}>
+                              <span style={{ fontSize: '0.68rem', color: '#1e40af', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
+                                💰 FIC TRAINING COST
+                              </span>
+                              <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}>
+                                {singleJob.interviewCrackFee || singleJob.trainingFee || matchedComp?.trainingFee || '2,20,000'}
+                              </span>
+                            </div>
+                          )}
+                          <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '8px 12px' }}>
+                            <span style={{ fontSize: '0.68rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
+                              ⏱️ FIC TRAINING PERIOD
+                            </span>
+                            <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#047857', display: 'block', marginTop: '2px' }}>
+                              {singleJob.ficTrainingPeriod || matchedComp?.trainingPeriod || '120 days'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            🗺️ 4-STEP PAYMENT ROADMAP
+                          </span>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
+                            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#2563eb' }}>Step 1: 50% Advance Payment</div>
+                              <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '1px' }}>Starting the process 50% payment advance</div>
+                            </div>
+                            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#2563eb' }}>Step 2: Document Submission</div>
+                              <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '1px' }}>Document submission for verification</div>
+                            </div>
+                            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#2563eb' }}>Step 3: Training Program</div>
+                              <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '1px' }}>Training & preparation sessions</div>
+                            </div>
+                            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px' }}>
+                              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#2563eb' }}>Step 4: Balance Payment</div>
+                              <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '1px' }}>After selected 50% payment</div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ background: 'linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%)', border: '1px solid #86efac', borderRadius: '8px', padding: '7px 10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Award size={16} color="#16a34a" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#14532d' }}>
+                            100% Placement Guarantee or Full Refund
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '1.5rem', background: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '12px' }}>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
+                          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Location</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.location}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.experience || 'Fresher & Experienced'}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.qualification || 'Any Degree'}</div>
+                        </div>
+                      </div>
+
+                      {singleJob.trainingPeriod && (
+                        <div style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Award size={18} color="#fef08a" />
+                          <span><strong>Training:</strong> {singleJob.trainingPeriod}</span>
+                        </div>
+                      )}
+                    </>
                   )}
 
                   <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleViewJobDetails(singleJob);
+                        handleViewJobDetails(effectiveSingleJob);
                       }}
                       style={{
                         flex: 1,
@@ -1228,7 +1353,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!applied) handleApplyClick(singleJob);
+                        if (!applied) handleApplyClick(effectiveSingleJob);
                       }}
                       disabled={applied}
                       style={{
