@@ -36,7 +36,7 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
       if (res.ok && typeof onRefresh === 'function') {
         onRefresh();
       }
-    } catch {}
+    } catch { }
     finally {
       setBusyTlId(null);
     }
@@ -55,7 +55,7 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
       if (res.ok && typeof onRefresh === 'function') {
         onRefresh();
       }
-    } catch {}
+    } catch { }
     finally {
       setBusyTlId(null);
     }
@@ -68,7 +68,7 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
       .then(data => {
         if (Array.isArray(data) && data.length > 0) setGlobalTlHistory(data);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [API_URL]);
 
   const currentWeekInfo = getMonToSatWeekRange(new Date());
@@ -185,15 +185,15 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
               const tlGradient = idx === 0
                 ? 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)'
                 : idx === 1
-                ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
-                : idx === 2
-                ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
-                : 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)';
+                  ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
+                  : idx === 2
+                    ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
+                    : 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)';
               const tlShadow = idx === 0
                 ? '0 6px 18px rgba(37, 99, 235, 0.3)'
                 : idx === 1
-                ? '0 6px 18px rgba(124, 58, 237, 0.3)'
-                : '0 4px 12px rgba(15, 23, 42, 0.25)';
+                  ? '0 6px 18px rgba(124, 58, 237, 0.3)'
+                  : '0 4px 12px rgba(15, 23, 42, 0.25)';
 
               return (
                 <div
@@ -393,8 +393,8 @@ export default function TeamLeadersLeaderboardCard({ hrs = [], hrStats = [], tea
               background: isCurrent
                 ? 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)'
                 : isBlr
-                ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
-                : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                  ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
+                  : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
               borderRadius: '12px',
               color: '#ffffff',
               gap: '12px',
