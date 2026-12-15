@@ -100,6 +100,13 @@ export default function HrDailyReportManager({
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [isMobileView, setIsMobileView] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
+
+  useEffect(() => {
+    const onResize = () => setIsMobileView(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -321,6 +328,21 @@ export default function HrDailyReportManager({
     hrName: currentUser.name || 'HR',
     branch: currentUser.branch || 'Branch',
   }), [form, selectedDate, currentUser.name, currentUser.branch]);
+
+  const renderCompactMetricGrid = (sourceObj = {}, isGrandTotal = false) => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
+      {HR_REPORT_METRICS.map((m) => (
+        <div key={m.key} style={{ background: isGrandTotal ? '#ffffff' : m.bg, border: `1px solid ${m.border}`, borderRadius: '8px', padding: '5px 7px' }}>
+          <div style={{ fontSize: '0.62rem', fontWeight: 800, color: m.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {m.short}
+          </div>
+          <div style={{ fontSize: '0.92rem', fontWeight: 900, color: isGrandTotal ? m.color : '#0f172a' }}>
+            {sourceObj[m.key] || 0}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 
   const branchOptions = useMemo(() => {
     const base = new Set(['Krishnagiri', 'Bengaluru', 'Tirupattur', 'Work From Home']);
@@ -599,9 +621,9 @@ export default function HrDailyReportManager({
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))', gap: '0.65rem', width: '100%' }}>
-          {HR_REPORT_METRICS.map((m) => (
-            <div key={m.key} style={{ background: m.bg, border: `1px solid ${m.border}`, borderRadius: '10px', padding: '0.65rem 0.75rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isMobileView ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(128px, 1fr))', gap: '0.65rem', width: '100%' }}>
+          {HR_REPORT_METRICS.map((m, idx) => (
+            <div key={m.key} style={{ background: m.bg, border: `1px solid ${m.border}`, borderRadius: '10px', padding: '0.65rem 0.75rem', gridColumn: isMobileView && idx === HR_REPORT_METRICS.length - 1 ? '1 / -1' : undefined }}>
               <div style={{ fontSize: '0.71rem', fontWeight: 800, color: m.color }}>{m.label}</div>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>
                 {Number(totals[m.key] || 0)}
@@ -611,16 +633,41 @@ export default function HrDailyReportManager({
         </div>
       </div>
 
-      {/* HR-WISE MONTH SUMMARY TABLE (ADMIN/MANAGERS) */}
+      {/* HR-WISE MONTH SUMMARY (ADMIN/MANAGERS) */}
       {!isHr && viewMode === 'month_summary' && (
-        <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '1.15rem 1.25rem' }}>
+        <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: isMobileView ? '0.95rem' : '1.15rem 1.25rem', width: '100%', boxSizing: 'border-box' }}>
           <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
-            📊 Month-End HR Summary Table ({selectedMonth})
+            📊 Month-End HR Summary ({selectedMonth})
           </h3>
           {loading ? (
             <div style={{ padding: '1.5rem', color: '#64748b' }}>Loading summary...</div>
           ) : hrSummary.length === 0 ? (
             <div style={{ padding: '1.5rem', color: '#64748b', textAlign: 'center' }}>No HR reports found for {selectedMonth}.</div>
+          ) : isMobileView ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {hrSummary.map((h) => (
+                <div key={h.hrId} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '0.85rem', background: '#f8fafc' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>{h.hrName}</div>
+                      <div style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
+                        📍 {h.branch}{h.referralCode ? ` • ${h.referralCode}` : ''}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, background: '#dbeafe', color: '#1d4ed8', padding: '3px 9px', borderRadius: '14px' }}>
+                      {h.daysSubmitted || 0} Day(s)
+                    </span>
+                  </div>
+                  {renderCompactMetricGrid(h)}
+                </div>
+              ))}
+              <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '0.85rem', background: '#f1f5f9' }}>
+                <div style={{ fontWeight: 900, fontSize: '0.85rem', color: '#0f172a', marginBottom: '6px' }}>
+                  GRAND TOTAL ({hrSummary.length} HRs • {totals.reportCount || reports.length} Reports)
+                </div>
+                {renderCompactMetricGrid(totals, true)}
+              </div>
+            </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="custom-table" style={{ width: '100%', fontSize: '0.82rem' }}>
@@ -664,8 +711,8 @@ export default function HrDailyReportManager({
         </div>
       )}
 
-      {/* DAILY REPORTS HISTORY TABLE */}
-      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '1.15rem 1.25rem' }}>
+      {/* DAILY REPORTS HISTORY */}
+      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: isMobileView ? '0.95rem' : '1.15rem 1.25rem', width: '100%', boxSizing: 'border-box' }}>
         <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
           📋 {isHr ? `My Daily Submissions (${selectedMonth})` : `Daily Report Submissions (${viewMode === 'daily' ? selectedDate : selectedMonth})`}
         </h3>
@@ -673,6 +720,55 @@ export default function HrDailyReportManager({
           <div style={{ padding: '1.5rem', color: '#64748b' }}>Loading reports...</div>
         ) : reports.length === 0 ? (
           <div style={{ padding: '1.5rem', color: '#64748b', textAlign: 'center' }}>No daily HR reports submitted yet for this period.</div>
+        ) : isMobileView ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {reports.map((r) => (
+              <div key={r.id} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '0.85rem', background: '#f8fafc' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
+                      {isHr ? r.date : r.hrName}
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
+                      {isHr ? `📍 ${r.branch || 'Branch'}` : `📅 ${r.date} • 📍 ${r.branch || 'Branch'}`}
+                    </div>
+                  </div>
+                  <div style={{ display: 'inline-flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(r.id, r)}
+                      style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid #86efac', background: '#f0fdf4', color: '#15803d', fontWeight: 700, fontSize: '0.74rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      {copiedId === r.id ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedId === r.id ? 'Copied' : 'Copy'}
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(r.id)}
+                        style={{ padding: '5px 8px', borderRadius: '7px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', cursor: 'pointer' }}
+                        title="Delete report"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {renderCompactMetricGrid(r)}
+                {r.notes ? (
+                  <div style={{ marginTop: '6px', fontSize: '0.76rem', color: '#475569', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '5px 8px' }}>
+                    📝 {r.notes}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+            <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '0.85rem', background: '#f1f5f9' }}>
+              <div style={{ fontWeight: 900, fontSize: '0.85rem', color: '#0f172a', marginBottom: '6px' }}>
+                TOTAL ({reports.length} Entries)
+              </div>
+              {renderCompactMetricGrid(totals, true)}
+            </div>
+          </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="custom-table" style={{ width: '100%', fontSize: '0.82rem' }}>
