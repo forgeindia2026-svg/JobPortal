@@ -18,7 +18,7 @@ const ASSET_CATEGORIES = [
 
 const ASSET_STATUSES = ['In Use', 'Available', 'Under Repair', 'Returned', 'Retired'];
 const ASSET_CONDITIONS = ['Good', 'Fair', 'Needs Repair', 'Damaged'];
-const ASSIGNEE_ROLES = ['HR', 'Branch Manager', 'HR Manager', 'Team Leader', 'Office / Common', 'Other'];
+const ASSIGNEE_ROLES = ['HR', 'Branch Manager', 'HR Manager', 'Team Leader', 'IT Team', 'Telecaller', 'Office / Common', 'Other'];
 
 const normalizeBranch = (b) => {
   const raw = String(b || '').trim();
@@ -49,6 +49,30 @@ export default function AssetsManager({ API_URL, currentUser, userRole = 'admin'
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [previewPhoto, setPreviewPhoto] = useState(null);
+  const [customRoles, setCustomRoles] = useState([]);
+  const [showAddRoleInput, setShowAddRoleInput] = useState(false);
+  const [customRoleInput, setCustomRoleInput] = useState('');
+
+  const availableRoles = useMemo(() => {
+    const roleSet = new Set(ASSIGNEE_ROLES.filter((r) => r !== 'Other'));
+    customRoles.forEach((r) => { if (r && r !== 'Other') roleSet.add(r); });
+    assets.forEach((a) => {
+      const r = String(a.assignedToRole || '').trim();
+      if (r && r !== 'Other') roleSet.add(r);
+    });
+    return [...Array.from(roleSet), 'Other'];
+  }, [assets, customRoles]);
+
+  const handleAddCustomRole = () => {
+    const clean = customRoleInput.trim();
+    if (!clean) return;
+    if (!availableRoles.includes(clean)) {
+      setCustomRoles((prev) => [...prev, clean]);
+    }
+    setFormData((prev) => ({ ...prev, assignedToRole: clean }));
+    setCustomRoleInput('');
+    setShowAddRoleInput(false);
+  };
 
   const [formData, setFormData] = useState({
     assetName: '',
@@ -125,6 +149,8 @@ export default function AssetsManager({ API_URL, currentUser, userRole = 'admin'
 
   const openModal = (asset = null) => {
     setErrorMsg('');
+    setShowAddRoleInput(false);
+    setCustomRoleInput('');
     if (asset) {
       setEditingAsset(asset);
       setFormData({
@@ -195,6 +221,10 @@ export default function AssetsManager({ API_URL, currentUser, userRole = 'admin'
       const url = editId ? `${API_URL}/api/assets/${editId}` : `${API_URL}/api/assets`;
       const method = editId ? 'PUT' : 'POST';
 
+      const resolvedRole = (formData.assignedToRole === 'Other' && customRoleInput.trim())
+        ? customRoleInput.trim()
+        : formData.assignedToRole;
+
       const payload = {
         assetName: formData.assetName.trim(),
         assetCode: formData.assetCode.trim(),
@@ -202,7 +232,7 @@ export default function AssetsManager({ API_URL, currentUser, userRole = 'admin'
         serialNumber: formData.serialNumber.trim(),
         branch: lockedBranch || formData.branch,
         assignedToName: formData.assignedToName.trim(),
-        assignedToRole: formData.assignedToRole,
+        assignedToRole: resolvedRole,
         quantity: Math.max(1, Number(formData.quantity) || 1),
         purchaseDate: formData.purchaseDate,
         purchaseValue: Number(formData.purchaseValue) || 0,
@@ -619,14 +649,70 @@ export default function AssetsManager({ API_URL, currentUser, userRole = 'admin'
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>Assigned Role</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                    <label style={{ fontSize: '0.76rem', fontWeight: 800, color: '#334155', margin: 0 }}>Assigned Role</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddRoleInput((prev) => !prev)}
+                      style={{
+                        border: '1px solid #bfdbfe',
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
+                        borderRadius: '6px',
+                        padding: '2px 8px',
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {showAddRoleInput ? 'Cancel' : '+ Add Role'}
+                    </button>
+                  </div>
                   <select
                     value={formData.assignedToRole}
-                    onChange={(e) => setFormData({ ...formData, assignedToRole: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData({ ...formData, assignedToRole: val });
+                      if (val === 'Other') setShowAddRoleInput(true);
+                    }}
                     style={{ width: '100%', padding: '9px 11px', borderRadius: '9px', border: '1.5px solid #cbd5e1', fontSize: '0.86rem' }}
                   >
-                    {ASSIGNEE_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                    {availableRoles.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
+                  {(showAddRoleInput || formData.assignedToRole === 'Other') && (
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      <input
+                        type="text"
+                        value={customRoleInput}
+                        onChange={(e) => setCustomRoleInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomRole();
+                          }
+                        }}
+                        placeholder="Enter role (e.g. Developer, Accountant)"
+                        style={{ flex: 1, minWidth: 0, padding: '7px 10px', borderRadius: '8px', border: '1.5px solid #93c5fd', fontSize: '0.82rem', background: '#f8fafc' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomRole}
+                        style={{
+                          background: '#2563eb',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0 12px',
+                          fontWeight: 800,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer',
+                          flexShrink: 0
+                        }}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
