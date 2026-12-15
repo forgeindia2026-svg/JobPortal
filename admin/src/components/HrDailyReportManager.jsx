@@ -88,7 +88,7 @@ export default function HrDailyReportManager({
   const isAdmin = userRole === 'admin';
   const [selectedDate, setSelectedDate] = useState(getTodayYMD);
   const [selectedMonth, setSelectedMonth] = useState(getCurrentYM);
-  const [viewMode, setViewMode] = useState(isHr ? 'daily' : 'month_summary'); // 'daily' | 'month_summary'
+  const [viewMode, setViewMode] = useState('daily'); // 'daily' | 'month_summary'
   const [branchFilter, setBranchFilter] = useState(lockedBranch || 'all');
   const [hrFilter, setHrFilter] = useState('all');
 
@@ -547,6 +547,18 @@ export default function HrDailyReportManager({
           <div style={{ display: 'flex', width: '100%', maxWidth: '380px', background: '#f1f5f9', borderRadius: '10px', padding: '3px', boxSizing: 'border-box' }}>
             <button
               type="button"
+              onClick={() => setViewMode('daily')}
+              style={{
+                flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
+                background: viewMode === 'daily' ? '#2563eb' : 'transparent',
+                color: viewMode === 'daily' ? '#ffffff' : '#475569',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center'
+              }}
+            >
+              📆 Today / Daily ({selectedDate === getTodayYMD() ? 'Today' : selectedDate})
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('month_summary')}
               style={{
                 flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
@@ -556,18 +568,6 @@ export default function HrDailyReportManager({
               }}
             >
               📊 Month ({selectedMonth})
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('daily')}
-              style={{
-                flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
-                background: viewMode === 'daily' ? '#2563eb' : 'transparent',
-                color: viewMode === 'daily' ? '#ffffff' : '#475569',
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center'
-              }}
-            >
-              📆 Daily View
             </button>
           </div>
 
