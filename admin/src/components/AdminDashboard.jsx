@@ -763,12 +763,23 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   
   const [bankInfoModal, setBankInfoModal] = useState(null);
 
+  const isEnquiryRecord = (app) => {
+    if (!app) return false;
+    const st = String(app.status || '').toLowerCase().trim();
+    const pid = String(app.paymentId || '').toUpperCase().trim();
+    return Boolean(app.isEnquiry) || st === 'enquiry' || pid.startsWith('ENQUIRY_');
+  };
+
   const getAppPaymentAmount = (app) => {
+    if (isEnquiryRecord(app)) return 0;
     if (app.paymentAmount && Number(app.paymentAmount) > 0) {
       return Number(app.paymentAmount);
     }
     const title = (app.jobTitle || app.title || '').toLowerCase();
     const company = (app.companyName || '').toLowerCase();
+    const pid = String(app.paymentId || '').toUpperCase();
+    if (pid.startsWith('FREE_') || pid.startsWith('FIC_HR_FREE_')) return 0;
+    if (app.jobId === 'job_fic_hr_wfo' || app.jobId === 'job_fic_hr_wfh' || /fic\s*hr\s*(hiring|executive)/i.test(`${title} ${company}`)) return 0;
     if (company.includes('suryoday')) return 49;
     if (title.includes('casa')) return 149;
     if (title.includes('free') || title.includes('internship') || company.includes('free') || company.includes('internship')) return 0;
@@ -2303,6 +2314,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const exportPaymentsToCSV = () => {
     const list = applications.filter(app => 
+      !isEnquiryRecord(app) &&
       getAppPaymentAmount(app) > 0 && 
       (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')
     );
@@ -5195,7 +5207,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   </tr>
                 </thead>
                 <tbody>
-                  {applications.filter(app => getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).map((app, index) => (
+                  {applications.filter(app => !isEnquiryRecord(app) && getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).map((app, index) => (
                     <tr key={app.id}>
                       <td style={{ fontWeight: 700, color: '#64748b', textAlign: 'center', fontSize: '0.88rem', width: '50px' }}>
                         {index + 1}
@@ -5268,7 +5280,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       </td>
                     </tr>
                   ))}
-                  {applications.filter(app => getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).length === 0 && (
+                  {applications.filter(app => !isEnquiryRecord(app) && getAppPaymentAmount(app) > 0 && (paymentSubTab === 'pending' ? app.status === 'Payment Pending' : app.status !== 'Payment Pending')).length === 0 && (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                         No {paymentSubTab} payment records found.

@@ -61,11 +61,16 @@ const getBankShadowColor = (name) => {
 };
 
 const getAppPaymentAmount = (app) => {
+  if (!app) return 0;
+  const st = String(app.status || '').toLowerCase().trim();
+  const pid = String(app.paymentId || '').toUpperCase().trim();
+  if (Boolean(app.isEnquiry) || st === 'enquiry' || pid.startsWith('ENQUIRY_') || pid.startsWith('FREE_') || pid.startsWith('FIC_HR_FREE_')) return 0;
   if (app.paymentAmount && Number(app.paymentAmount) > 0) {
     return Number(app.paymentAmount);
   }
   const title = (app.jobTitle || app.title || '').toLowerCase();
   const company = (app.companyName || '').toLowerCase();
+  if (app.jobId === 'job_fic_hr_wfo' || app.jobId === 'job_fic_hr_wfh' || /fic\s*hr\s*(hiring|executive)/i.test(`${title} ${company}`)) return 0;
   if (company.includes('suryoday')) return 49;
   if (title.includes('casa')) return 149;
   if (title.includes('free') || title.includes('internship') || company.includes('free') || company.includes('internship')) return 0;

@@ -3155,9 +3155,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 return 'linear-gradient(135deg, #1e293b 0%, #334155 100%)';
               };
               const getHrPaymentAmount = (app) => {
+                if (!app) return 0;
+                const st = String(app.status || '').toLowerCase().trim();
+                const pid = String(app.paymentId || '').toUpperCase().trim();
+                if (Boolean(app.isEnquiry) || st === 'enquiry' || pid.startsWith('ENQUIRY_') || pid.startsWith('FREE_') || pid.startsWith('FIC_HR_FREE_')) return 0;
                 if (app.paymentAmount && Number(app.paymentAmount) > 0) return Number(app.paymentAmount);
                 const t = (app.jobTitle || '').toLowerCase();
                 const c = (app.companyName || '').toLowerCase();
+                if (app.jobId === 'job_fic_hr_wfo' || app.jobId === 'job_fic_hr_wfh' || /fic\s*hr\s*(hiring|executive)/i.test(`${t} ${c}`)) return 0;
                 if (c.includes('suryoday')) return 49;
                 if (t.includes('casa')) return 149;
                 if (t.includes('free') || t.includes('internship') || c.includes('free') || c.includes('internship')) return 0;
