@@ -2266,7 +2266,6 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
                           {selectedCompany?.isFicFlow ? (
                             <div
-                              onClick={(e) => e.stopPropagation()}
                               style={{
                                 marginTop: '0.85rem',
                                 background: 'rgba(255, 255, 255, 0.96)',
@@ -2277,7 +2276,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
                                 flexDirection: 'column',
                                 gap: '0.65rem',
                                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-                                cursor: 'default'
+                                cursor: 'pointer'
                               }}
                             >
                               {job.programName && (
