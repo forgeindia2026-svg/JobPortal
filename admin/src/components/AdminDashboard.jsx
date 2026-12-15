@@ -857,6 +857,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const [appDateFilter, setAppDateFilter] = useState('all');
   const [appBranchFilter, setAppBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru'
+  const [appBankFilter, setAppBankFilter] = useState('all');
+  const [bankPickerOpen, setBankPickerOpen] = useState(false);
   const [appCustomStartDate, setAppCustomStartDate] = useState('');
   const [appCustomEndDate, setAppCustomEndDate] = useState('');
   const [appSearchQuery, setAppSearchQuery] = useState('');
@@ -1784,14 +1786,66 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return map;
   }, [validApplications, availableBranches, hrs]);
 
-  // 1. Applications strictly scoped to the selected branch / agent filter
-  const branchScopedApplications = useMemo(() => {
+  const ADMIN_FILTER_BANKS = [
+    { key: 'bandhan', label: 'Bandhan Bank', color: '#0284c7' },
+    { key: 'aditya_birla', label: 'Aditya Birla Capital', color: '#dc2626' },
+    { key: 'tata_aig', label: 'TATA AIG', color: '#1d4ed8' },
+    { key: 'suryoday', label: 'Suryoday Small Finance Bank', color: '#ea580c' },
+    { key: 'axis', label: 'Axis Bank', color: '#97144D' },
+    { key: 'hdfc', label: 'HDFC Life', color: '#004C8F' },
+    { key: 'mahindra_finance', label: 'Mahindra Finance', color: '#b91c1c' },
+    { key: 'kotak', label: 'Kotak Mahindra Bank', color: '#ED1C24' },
+    { key: 'idfc', label: 'IDFC First Bank', color: '#9C1D26' },
+    { key: 'hero', label: 'Hero Housing Finance', color: '#b45309' },
+  ];
+
+  const doesAppMatchBank = (app, bankKey) => {
+    if (!bankKey || bankKey === 'all') return true;
+    const comp = String(app?.companyName || '').toLowerCase().trim();
+    const title = String(app?.jobTitle || app?.title || '').toLowerCase().trim();
+    const src = comp && !comp.includes('corporate') ? comp : `${comp} ${title}`;
+    switch (bankKey) {
+      case 'bandhan': return src.includes('bandhan');
+      case 'aditya_birla': return src.includes('aditya') || src.includes('birla');
+      case 'tata_aig': return src.includes('tata');
+      case 'suryoday': return src.includes('suryoday');
+      case 'axis': return src.includes('axis');
+      case 'hdfc': return src.includes('hdfc');
+      case 'mahindra_finance': return src.includes('mahindra') && !src.includes('kotak') && !src.includes('tech mahindra');
+      case 'kotak': return src.includes('kotak');
+      case 'idfc': return src.includes('idfc');
+      case 'hero': return src.includes('hero');
+      default: return true;
+    }
+  };
+
+  // 1. Applications strictly scoped to selected branch / agent first (before bank filter)
+  const branchOnlyApplications = useMemo(() => {
     if (appBranchFilter === 'all') return validApplications;
     if (appBranchFilter === 'agent') {
       return validApplications.filter(app => isAgentApplication(app, allAgents));
     }
     return validApplications.filter(app => isCandidateInBranch(app, appBranchFilter, hrs));
   }, [validApplications, appBranchFilter, hrs, allAgents]);
+
+  const bankCountsMap = useMemo(() => {
+    const map = { all: branchOnlyApplications.length };
+    ADMIN_FILTER_BANKS.forEach(b => {
+      map[b.key] = branchOnlyApplications.filter(app => doesAppMatchBank(app, b.key)).length;
+    });
+    return map;
+  }, [branchOnlyApplications]);
+
+  const selectedBankInfo = useMemo(
+    () => ADMIN_FILTER_BANKS.find(b => b.key === appBankFilter) || null,
+    [appBankFilter]
+  );
+
+  // 1b. Applications strictly scoped to selected branch / agent + selected bank
+  const branchScopedApplications = useMemo(() => {
+    if (appBankFilter === 'all') return branchOnlyApplications;
+    return branchOnlyApplications.filter(app => doesAppMatchBank(app, appBankFilter));
+  }, [branchOnlyApplications, appBankFilter]);
 
   // 2. Date counts dynamically computed from the selected branch applications
   const todayAppCount = useMemo(() => branchScopedApplications.filter(a => isToday(a.appliedAt)).length, [branchScopedApplications]);
@@ -6058,6 +6112,22 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   }}
                 >
                   🤝 Agent ({agentAppCount})
+                </button>
+                <button
+                  onClick={() => setBankPickerOpen(true)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    background: appBankFilter !== 'all' ? '#0f766e' : '#fff',
+                    color: appBankFilter !== 'all' ? '#fff' : '#0f766e',
+                    border: '1px solid ' + (appBankFilter !== 'all' ? '#0f766e' : '#99f6e4')
+                  }}
+                >
+                  {selectedBankInfo ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0}) ▾` : `🏦 All Bank ▾`}
                 </button>
               </div>
 
@@ -12759,6 +12829,112 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   {updatingJob ? 'Updating Job...' : 'Update Applied Job'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bankPickerOpen && (
+        <div
+          onClick={() => setBankPickerOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            zIndex: 2500,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '440px',
+              padding: '1.15rem',
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)',
+              maxHeight: '85vh',
+              overflowY: 'auto'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>🏦 Select Bank</h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>Filter applications by Bank partner</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBankPickerOpen(false)}
+                style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '30px', height: '30px', fontWeight: 800, cursor: 'pointer', color: '#475569' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAppBankFilter('all');
+                setBankPickerOpen(false);
+              }}
+              style={{
+                width: '100%',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: `1.5px solid ${appBankFilter === 'all' ? '#0f172a' : '#cbd5e1'}`,
+                background: appBankFilter === 'all' ? '#0f172a' : '#f8fafc',
+                color: appBankFilter === 'all' ? '#ffffff' : '#0f172a',
+                fontWeight: 800,
+                fontSize: '0.84rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                cursor: 'pointer',
+                marginBottom: '10px'
+              }}
+            >
+              <span>🏦 All Banks (Show All)</span>
+              <span style={{ fontSize: '0.78rem', opacity: 0.85 }}>{bankCountsMap.all || 0}</span>
+            </button>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+              {ADMIN_FILTER_BANKS.map((bank) => {
+                const isActive = appBankFilter === bank.key;
+                const bCount = bankCountsMap[bank.key] || 0;
+                return (
+                  <button
+                    key={bank.key}
+                    type="button"
+                    onClick={() => {
+                      setAppBankFilter(bank.key);
+                      setBankPickerOpen(false);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      borderRadius: '12px',
+                      padding: '12px 10px',
+                      border: `1.5px solid ${isActive ? bank.color : '#cbd5e1'}`,
+                      background: isActive ? bank.color : '#ffffff',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      minHeight: '64px'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.8rem', fontWeight: 800, color: isActive ? '#ffffff' : '#0f172a', lineHeight: 1.3 }}>
+                      {bank.label}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: isActive ? 'rgba(255,255,255,0.92)' : bank.color, marginTop: '4px' }}>
+                      {bCount} Applied
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
