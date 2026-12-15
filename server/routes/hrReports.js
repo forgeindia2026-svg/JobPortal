@@ -286,7 +286,7 @@ router.post('/', async (req, res) => {
 
     sendAdminPushNotification({
       title: `📋 ${hrName} HR Daily Report`,
-      body: `Leads: ${saved.leadsAssigned} | Calls: ${saved.callsDone} | Applied: ${saved.appliedCount} | Closer: ${saved.todayCloserCount} | Doc Closer: ${saved.todayDocCloserCount}`,
+      body: `Leads: ${saved.leadsAssigned} | Calls: ${saved.callsDone} | Applied: ${saved.appliedCount} | Closer: ${saved.todayCloserCount} | Doc Submitted: ${saved.todayDocCloserCount}`,
       data: {
         type: 'hr_daily_report',
         reportId: String(saved.id),

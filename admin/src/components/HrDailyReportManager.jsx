@@ -18,7 +18,7 @@ export const HR_REPORT_METRICS = [
   { key: 'notResponseCount', label: 'Not Response', short: 'No Resp', color: '#d97706', bg: '#fffbeb', border: '#fde68a', group: 'funnel' },
   { key: 'rejectedCount', label: 'Rejected', short: 'Rejected', color: '#dc2626', bg: '#fef2f2', border: '#fecaca', group: 'funnel', autoHint: 'Auto-synced + Editable' },
   { key: 'todayCloserCount', label: 'Today Closer', short: 'Closer', color: '#16a34a', bg: '#f0fdf4', border: '#86efac', group: 'outcome', autoHint: 'Auto-synced + Editable' },
-  { key: 'todayDocCloserCount', label: 'Today Document Closer', short: 'Doc Closer', color: '#0d9488', bg: '#f0fdfa', border: '#99f6e4', group: 'outcome' },
+  { key: 'todayDocCloserCount', label: 'Today Document Submitted', short: 'Doc Submitted', color: '#0d9488', bg: '#f0fdfa', border: '#99f6e4', group: 'outcome' },
   { key: 'interviewSchedulesCount', label: 'Interview Schedules', short: 'Interviews', color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe', group: 'outcome', autoHint: 'Auto-synced + Editable' },
 ];
 
@@ -36,7 +36,7 @@ export function formatHrWhatsAppText(report) {
     '',
     `🏆 *Closures & Schedules:*`,
     `• Today Closer: ${Number(report.todayCloserCount || 0)}`,
-    `• Today Document Closer: ${Number(report.todayDocCloserCount || 0)}`,
+    `• Today Document Submitted: ${Number(report.todayDocCloserCount || 0)}`,
     `• Interview Schedules: ${Number(report.interviewSchedulesCount || 0)}`,
   ];
   if (report.notes) {
@@ -249,7 +249,7 @@ export default function HrDailyReportManager({
       rows.push([
         'S.No', 'HR Name', 'HR Code', 'Branch', 'Days Submitted',
         'Leads Assigned', 'Calls Done', 'Link Shared', 'Applied',
-        'Not Response', 'Rejected', 'Today Closer', 'Today Doc Closer', 'Interview Schedules',
+        'Not Response', 'Rejected', 'Today Closer', 'Today Document Submitted', 'Interview Schedules',
       ]);
       hrSummary.forEach((h, idx) => {
         rows.push([
@@ -282,7 +282,7 @@ export default function HrDailyReportManager({
     rows.push([
       'S.No', 'Date', 'HR Name', 'Branch',
       'Leads Assigned', 'Calls Done', 'Link Shared', 'Applied',
-      'Not Response', 'Rejected', 'Today Closer', 'Today Doc Closer', 'Interview Schedules', 'Notes',
+      'Not Response', 'Rejected', 'Today Closer', 'Today Document Submitted', 'Interview Schedules', 'Notes',
     ]);
     reports.forEach((r, idx) => {
       rows.push([
@@ -455,7 +455,7 @@ export default function HrDailyReportManager({
           {/* SECTION 2: CLOSERS & INTERVIEW SCHEDULES (BELOW) */}
           <div>
             <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.6rem' }}>
-              🏆 Today Closers, Document Closers & Interview Schedules
+              🏆 Today Closers, Document Submitted & Interview Schedules
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
               {HR_REPORT_METRICS.filter((m) => m.group === 'outcome').map((m) => (
