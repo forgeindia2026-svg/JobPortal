@@ -484,6 +484,32 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [copiedBanking, setCopiedBanking] = useState(false);
   const ficBankingTrainingLink = `${candidatePortalBaseUrl}?category=fic_banking_training&ref=${currentUser.referralCode}`;
   const getFicBankingBankLink = (comp) => `${candidatePortalBaseUrl}?category=fic_banking_training&bank=${encodeURIComponent(comp.id || comp.name)}&ref=${currentUser.referralCode}`;
+  const getFicRoleLink = (job) => `${candidatePortalBaseUrl}?job=${encodeURIComponent(job.id || job._id)}&ref=${currentUser.referralCode}`;
+  const getFicBankRoles = (comp) => {
+    const compId = String(comp?.id || '').trim();
+    const cn = String(comp?.name || '').toLowerCase().trim();
+    const matchKey = cn.includes('mahindra finance')
+      ? 'mahindra finance'
+      : cn.includes('kotak')
+      ? 'kotak'
+      : cn.includes('aditya')
+      ? 'aditya'
+      : cn.includes('idfc')
+      ? 'idfc'
+      : cn.includes('fic hr')
+      ? 'fic hr'
+      : cn.split(' ')[0];
+    return (directJobs || []).filter((j) => {
+      if (compId && String(j.companyId || '') === compId) return true;
+      const jc = String(j.companyName || '').toLowerCase();
+      if (!jc || !matchKey) return false;
+      if (cn.includes('mahindra finance')) return jc.includes('mahindra') && !jc.includes('kotak');
+      if (cn.includes('kotak')) return jc.includes('kotak');
+      if (cn.includes('hdfc life')) return jc.includes('hdfc') && jc.includes('life');
+      if (cn.includes('hdfc bank')) return jc.includes('hdfc') && !jc.includes('life');
+      return jc.includes(matchKey);
+    });
+  };
   const copyFicBankingLink = (comp = null) => {
     const url = comp ? getFicBankingBankLink(comp) : ficBankingTrainingLink;
     const key = comp ? `bank_${comp.id || comp.name}` : 'main';
@@ -492,11 +518,24 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     showToast(comp ? `${comp.name} FIC Training link copied!` : 'FIC Banking Training referral link copied!');
     setTimeout(() => setCopiedFicBankKey(null), 2500);
   };
+  const copyFicRoleLink = (job, comp) => {
+    const url = getFicRoleLink(job);
+    const key = `role_${job.id || job._id}`;
+    navigator.clipboard.writeText(url);
+    setCopiedFicBankKey(key);
+    showToast(`${comp?.name || ''} — ${job.title} link copied!`);
+    setTimeout(() => setCopiedFicBankKey(null), 2500);
+  };
   const shareFicBankingOnWhatsApp = (comp = null) => {
     const url = comp ? getFicBankingBankLink(comp) : ficBankingTrainingLink;
     const text = comp
       ? `🏦 *FIC Banking Training — 100% Placement or Refund (${comp.name})*\n\n👉 *View ${comp.name} Program Roadmap & Apply:* ${url}`
       : `🏦 *FIC Banking Training — 100% Placement or Refund*\n\nExplore partner banks & apply directly:\n👉 ${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
+  const shareFicRoleOnWhatsApp = (job, comp) => {
+    const url = getFicRoleLink(job);
+    const text = `🏦 *${comp?.name || job.companyName} — ${job.title}*\n\n👉 *View Paid Process & Apply Directly:* ${url}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
   const copyBankingLink = () => {
@@ -3784,6 +3823,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     const bankKey = `bank_${comp.id || comp.name}`;
                     const bankUrl = getFicBankingBankLink(comp);
                     const isCopied = copiedFicBankKey === bankKey;
+                    const bankRoles = getFicBankRoles(comp);
                     return (
                       <div
                         key={comp.id || comp.name}
@@ -3845,6 +3885,86 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                             WhatsApp
                           </button>
                         </div>
+
+                        {bankRoles.length > 0 && (
+                          <div style={{
+                            marginTop: '4px',
+                            paddingTop: '8px',
+                            borderTop: '1px dashed rgba(255,255,255,0.25)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px'
+                          }}>
+                            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#fbcfe8', letterSpacing: '0.3px' }}>
+                              🎯 ROLE-WISE LINKS ({bankRoles.length}):
+                            </div>
+                            {bankRoles.map((roleJob) => {
+                              const rKey = `role_${roleJob.id || roleJob._id}`;
+                              const rCopied = copiedFicBankKey === rKey;
+                              const roleUrl = getFicRoleLink(roleJob);
+                              return (
+                                <div
+                                  key={roleJob.id || roleJob._id}
+                                  style={{
+                                    background: 'rgba(0,0,0,0.22)',
+                                    borderRadius: '8px',
+                                    padding: '6px 8px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '5px',
+                                    border: '1px solid rgba(255,255,255,0.14)'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                    <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#ffffff', lineHeight: 1.25 }} title={roleUrl}>
+                                      • {roleJob.title}
+                                    </span>
+                                    {(roleJob.interviewCrackFee || roleJob.trainingFee) && (
+                                      <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap' }}>
+                                        {roleJob.interviewCrackFee || roleJob.trainingFee}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => copyFicRoleLink(roleJob, comp)}
+                                      style={{
+                                        flex: 1,
+                                        background: rCopied ? '#10b981' : 'rgba(255,255,255,0.94)',
+                                        color: rCopied ? '#ffffff' : '#831843',
+                                        border: 'none',
+                                        padding: '4px 8px',
+                                        borderRadius: '5px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 800,
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      {rCopied ? '✓ Copied!' : '📋 Copy Role'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => shareFicRoleOnWhatsApp(roleJob, comp)}
+                                      style={{
+                                        background: '#25D366',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        padding: '4px 8px',
+                                        borderRadius: '5px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 800,
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      WhatsApp
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

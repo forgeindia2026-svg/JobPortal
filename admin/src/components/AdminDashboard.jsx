@@ -6265,6 +6265,28 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     setAppBranchFilter('all');
                     setAppBankFilter('all');
                     setAppHrFilter('all');
+                    setBankPickerOpen(false);
+                    setBranchDrillMode('branches');
+                  }}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    background: (branchDrillMode && appBankFilter === 'all') ? '#1d4ed8' : '#fff',
+                    color: (branchDrillMode && appBankFilter === 'all') ? '#fff' : '#1d4ed8',
+                    border: '1px solid ' + ((branchDrillMode && appBankFilter === 'all') ? '#1d4ed8' : '#bfdbfe')
+                  }}
+                >
+                  👥 HRs
+                </button>
+                <button
+                  onClick={() => {
+                    setAppBranchFilter('all');
+                    setAppBankFilter('all');
+                    setAppHrFilter('all');
                     setBranchDrillMode(null);
                     setBankPickerOpen(true);
                   }}
@@ -6275,16 +6297,16 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     fontWeight: 700,
                     cursor: 'pointer',
                     flexShrink: 0,
-                    background: (appBankFilter !== 'all' || bankPickerOpen || branchDrillMode) ? '#0f766e' : '#fff',
-                    color: (appBankFilter !== 'all' || bankPickerOpen || branchDrillMode) ? '#fff' : '#0f766e',
-                    border: '1px solid ' + ((appBankFilter !== 'all' || bankPickerOpen || branchDrillMode) ? '#0f766e' : '#99f6e4')
+                    background: (appBankFilter !== 'all' || bankPickerOpen) ? '#0f766e' : '#fff',
+                    color: (appBankFilter !== 'all' || bankPickerOpen) ? '#fff' : '#0f766e',
+                    border: '1px solid ' + ((appBankFilter !== 'all' || bankPickerOpen) ? '#0f766e' : '#99f6e4')
                   }}
                 >
-                  {selectedBankInfo && !bankPickerOpen ? '🏦 All Bank' : '🏦 All Bank'}
+                  🏦 All Bank
                 </button>
               </div>
 
-              {branchDrillMode === 'branches' && (
+              {branchDrillMode === 'branches' && appBankFilter !== 'all' && (
                 <div style={{
                   display: 'flex',
                   alignItems: 'center',
