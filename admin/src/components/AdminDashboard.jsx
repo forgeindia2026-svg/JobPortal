@@ -1904,6 +1904,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return map;
   }, [branchAndDateOnlyApplications]);
 
+  const inlineBankCountsMap = useMemo(() => {
+    let basePool = branchAndDateOnlyApplications;
+    if (branchDrillMode === 'apps' && appHrFilter !== 'all') {
+      basePool = branchAndDateOnlyApplications.filter(app => doesAppMatchHrFilter(app, appHrFilter));
+    }
+    const map = { all: basePool.length };
+    ADMIN_FILTER_BANKS.forEach(b => {
+      map[b.key] = basePool.filter(app => doesAppMatchBank(app, b.key)).length;
+    });
+    return map;
+  }, [branchAndDateOnlyApplications, branchDrillMode, appHrFilter]);
+
   // Bank + Branch + active Date scoped applications (ensures Branch & HR counts respect selected Bank!)
   const bankScopedDateApplications = useMemo(() => {
     if (appBankFilter === 'all') return branchAndDateOnlyApplications;
@@ -6638,6 +6650,98 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       />
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Row 3b: Inline Swipeable Bank Filter Pills inside HRs & HR Applications Drill-Down */}
+              {(branchDrillMode === 'hrs' || branchDrillMode === 'apps') && (
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  overflowX: 'auto',
+                  whiteSpace: 'nowrap',
+                  paddingBottom: '4px',
+                  marginTop: '6px',
+                  WebkitOverflowScrolling: 'touch',
+                  scrollbarWidth: 'none'
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => setAppBankFilter('all')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 11px',
+                      borderRadius: '16px',
+                      fontSize: '0.75rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      background: appBankFilter === 'all' ? '#0f766e' : '#f8fafc',
+                      color: appBankFilter === 'all' ? '#ffffff' : '#0f172a',
+                      border: '1px solid ' + (appBankFilter === 'all' ? '#0f766e' : '#cbd5e1')
+                    }}
+                  >
+                    🏦 All Banks ({inlineBankCountsMap.all || 0})
+                  </button>
+                  {[...ADMIN_FILTER_BANKS]
+                    .sort((a, b) => {
+                      const ca = inlineBankCountsMap[a.key] || 0;
+                      const cb = inlineBankCountsMap[b.key] || 0;
+                      const aActive = appBankFilter === a.key ? 1 : 0;
+                      const bActive = appBankFilter === b.key ? 1 : 0;
+                      if (aActive !== bActive) return bActive - aActive;
+                      const aPos = ca > 0 ? 1 : 0;
+                      const bPos = cb > 0 ? 1 : 0;
+                      if (aPos !== bPos) return bPos - aPos;
+                      return 0;
+                    })
+                    .map((bank) => {
+                      const cnt = inlineBankCountsMap[bank.key] || 0;
+                      const isSelected = appBankFilter === bank.key;
+                      const logoSrc = getBankLogo(bank.label);
+                      return (
+                        <button
+                          key={bank.key}
+                          type="button"
+                          onClick={() => setAppBankFilter(isSelected ? 'all' : bank.key)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '4px 10px',
+                            borderRadius: '16px',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            background: isSelected ? bank.color : '#ffffff',
+                            color: isSelected ? '#ffffff' : '#334155',
+                            border: '1px solid ' + (isSelected ? bank.color : '#e2e8f0'),
+                            opacity: !isSelected && cnt === 0 ? 0.55 : 1
+                          }}
+                        >
+                          {logoSrc && (
+                            <span style={{
+                              width: '17px',
+                              height: '17px',
+                              borderRadius: '4px',
+                              background: '#ffffff',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              overflow: 'hidden',
+                              flexShrink: 0
+                            }}>
+                              <img src={logoSrc} alt={bank.label} style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
+                            </span>
+                          )}
+                          <span>{bank.label} ({cnt})</span>
+                        </button>
+                      );
+                    })}
                 </div>
               )}
 
