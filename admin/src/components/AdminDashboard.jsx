@@ -13120,7 +13120,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     {groupedSheetModalFormat === 'pdf' ? '📄 Download Grouped PDF Sheet' : '📊 Download Grouped Excel Sheet'}
                   </h3>
                   <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'rgba(255,255,255,0.88)' }}>
-                    Columns: S.NO • Name • Mobile • Job Title • Application No (Empty for entry)
+                    Columns: S.NO • Name • Mobile • Job Title • Application No • Status (Empty for entry)
                   </p>
                 </div>
                 <button onClick={() => setGroupedSheetModalFormat(null)} style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: 'none', borderRadius: '50%', padding: '5px', cursor: 'pointer' }}>

@@ -166,20 +166,21 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
 
   sections.forEach(sec => {
     bodyBlocks.push(
-      `<tr><td colspan="5" style="text-align:center;font-weight:bold;font-size:13pt;padding:12px 6px 6px 6px;border:none;">${escapeHtml(sec.title)}</td></tr>`
+      `<tr><td colspan="6" style="text-align:center;font-weight:bold;font-size:13pt;padding:12px 6px 6px 6px;border:none;">${escapeHtml(sec.title)}</td></tr>`
     );
 
     sec.banks.forEach(bank => {
       bodyBlocks.push(
-        `<tr><td colspan="5" style="text-align:center;font-weight:bold;font-size:11pt;padding:8px 6px 4px 6px;border:none;">${escapeHtml(bank.bankName)}</td></tr>`
+        `<tr><td colspan="6" style="text-align:center;font-weight:bold;font-size:11pt;padding:8px 6px 4px 6px;border:none;">${escapeHtml(bank.bankName)}</td></tr>`
       );
       bodyBlocks.push(
         `<tr>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:55px;">S.NO</th>` +
-          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:180px;">Name</th>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:120px;">Mobile</th>` +
-          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:320px;">Job Title</th>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:190px;">Application No</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:50px;">S.NO</th>` +
+          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:165px;">Name</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:110px;">Mobile</th>` +
+          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:280px;">Job Title</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:160px;">Application No</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:140px;">Status</th>` +
         `</tr>`
       );
 
@@ -191,11 +192,12 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
             `<td style="border:1px solid #000;text-align:center;padding:5px;mso-number-format:'\\@';">${escapeHtml(row.mobile)}</td>` +
             `<td style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(row.jobTitle)}</td>` +
             `<td style="border:1px solid #000;padding:5px;"></td>` +
+            `<td style="border:1px solid #000;padding:5px;"></td>` +
           `</tr>`
         );
       });
 
-      bodyBlocks.push(`<tr><td colspan="5" style="height:8px;border:none;"></td></tr>`);
+      bodyBlocks.push(`<tr><td colspan="6" style="height:8px;border:none;"></td></tr>`);
     });
   });
 
@@ -226,9 +228,9 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   const topMargin = 38;
   const bottomMargin = 36;
 
-  // 5 columns totaling 769pt (Application No left blank for manual entry)
-  const colWidths = [46, 155, 98, 285, 185];
-  const headers = ['S.NO', 'Name', 'Mobile', 'Job Title', 'Application No'];
+  // 6 columns totaling 769pt (Application No & Status left blank for manual entry)
+  const colWidths = [42, 130, 86, 236, 145, 130];
+  const headers = ['S.NO', 'Name', 'Mobile', 'Job Title', 'Application No', 'Status'];
 
   let y = topMargin;
 
@@ -298,7 +300,7 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
 
       drawRow(headers, { isHeader: true });
       bank.rows.forEach((row, rIdx) => {
-        drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, '']);
+        drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, '', '']);
       });
 
       y += 14;
