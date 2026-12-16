@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
 const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
+const { isClosedAppStatus, isSalaryModeActiveForDate } = require('../utils/hrPayHelper');
 
 // In-memory cache for reference metadata to avoid querying 8 collections on every request
 let metaCache = {
@@ -21,6 +22,7 @@ const APPS_STALE_TTL_MS = 600000; // 10 min stale-while-revalidate
 
 function invalidateAppsCache() {
   appsListCache.timestamp = 0;
+  metaCache.timestamp = 0;
   // Re-warm in background so next user never waits
   setTimeout(() => warmAppsCache().catch(() => {}), 50);
 }
@@ -40,7 +42,7 @@ async function getCachedMeta() {
     return metaCache.data;
   }
   const [users, jobs, companies, itProcesses] = await Promise.all([
-    UserModel.find({}, 'id name referralCode role parentHrId').lean(),
+    UserModel.find({}, 'id name referralCode role parentHrId hrPayType salaryModeChangedAt').lean(),
     JobModel.find({}).lean(),
     CompanyModel.find({}).lean(),
     ItTrainingProcessModel.find({}).lean().catch(() => []),
@@ -190,10 +192,15 @@ router.get('/', async (req, res) => {
              actualHrIncentive = fallbackHrIncentive;
          }
       }
+      const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
+      const isAppClosed = isClosedAppStatus(app.status);
+      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
+      const salaryBlocked = effectiveHr && isSalaryModeActiveForDate(effectiveHr, isAppClosed ? appCheckDate : null);
+      const resolvedHrIncentive = salaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
 
       return {
         ...app,
-        incentiveAmount: actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive,
+        incentiveAmount: resolvedHrIncentive,
         candidateName: candidate.name || cDet.name || 'Anonymous',
         candidateEmail: candidate.email || cDet.email || '',
         candidateMobile: candidate.mobile || cDet.mobile || '',
@@ -348,16 +355,23 @@ router.post('/', async (req, res) => {
       if (referrer) {
         let hrId = ['hr', 'wfh_hr'].includes(referrer.role) ? referrer.id : referrer.parentHrId;
         
-        // 1. Calculate HR Incentive
-        const itProc = db.itTrainingProcesses?.find(p => p.id === jobId);
-        if (itProc && itProc.itCategory === 'Placement') {
-          // IT Training Placement process
-          const globalIncentives = await GlobalSettingsModel.findOne({ type: 'it-training-incentives' }).lean();
-          const gData = globalIncentives ? globalIncentives.data : {};
-          hrIncentive = Number(gData[itProc.processName?.toUpperCase().trim()]) || 0;
+        // 1. Calculate HR Incentive (0 if referring HR is in Salary mode)
+        const targetHrForPay = ['hr', 'wfh_hr'].includes(referrer.role)
+          ? referrer
+          : (hrId ? await UserModel.findOne({ id: hrId }).lean() : null);
+        if (targetHrForPay && isSalaryModeActiveForDate(targetHrForPay)) {
+          hrIncentive = 0;
         } else {
-          // Regular job
-          hrIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(job.hrIncentivePaid) || 0) : (job?.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job?.hrIncentiveAmount) || 0));
+          const itProc = db.itTrainingProcesses?.find(p => p.id === jobId);
+          if (itProc && itProc.itCategory === 'Placement') {
+            // IT Training Placement process
+            const globalIncentives = await GlobalSettingsModel.findOne({ type: 'it-training-incentives' }).lean();
+            const gData = globalIncentives ? globalIncentives.data : {};
+            hrIncentive = Number(gData[itProc.processName?.toUpperCase().trim()]) || 0;
+          } else {
+            // Regular job
+            hrIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(job.hrIncentivePaid) || 0) : (job?.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job?.hrIncentiveAmount) || 0));
+          }
         }
 
         // 2. Calculate Agent Incentive if referred by Agent
@@ -412,7 +426,7 @@ router.post('/', async (req, res) => {
           }
           existingApp.paymentAmount = Number(finalPaymentAmount);
           if (referredBy) existingApp.referredBy = referredBy;
-          if (hrIncentive) existingApp.incentiveAmount = hrIncentive;
+          existingApp.incentiveAmount = hrIncentive;
           if (agentIncentive) existingApp.agentIncentiveAmount = agentIncentive;
           existingApp.updatedAt = new Date().toISOString();
 
@@ -500,8 +514,20 @@ router.put('/:id/status', async (req, res) => {
         }
       }
       if (sLower.includes('select') || sLower.includes('closed') || sLower.includes('join') || sLower.includes('hired') || sLower.includes('convert') || sLower.includes('enroll')) {
-        updateObj.selectedAt = new Date().toISOString();
-        updateObj.closedAt = new Date().toISOString();
+        const nowIso = new Date().toISOString();
+        updateObj.selectedAt = nowIso;
+        updateObj.closedAt = nowIso;
+        const effectiveRef = String(referredBy !== undefined ? (referredBy || '') : (previousDoc?.referredBy || '')).trim();
+        if (effectiveRef && effectiveRef.toLowerCase() !== 'direct') {
+          const escapedRef = effectiveRef.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const refUser = await UserModel.findOne({ referralCode: new RegExp(`^${escapedRef}$`, 'i') }).lean();
+          const hrOwner = refUser && ['hr', 'wfh_hr'].includes(refUser.role)
+            ? refUser
+            : (refUser?.parentHrId ? await UserModel.findOne({ id: refUser.parentHrId }).lean() : null);
+          if (hrOwner && isSalaryModeActiveForDate(hrOwner, nowIso)) {
+            updateObj.incentiveAmount = 0;
+          }
+        }
       }
     }
     if (adminNotes !== undefined) updateObj.adminNotes = adminNotes;
@@ -786,6 +812,11 @@ async function warmAppsCache() {
           actualHrIncentive = fallbackHrIncentive;
         }
       }
+      const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
+      const isAppClosed = isClosedAppStatus(app.status);
+      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
+      const salaryBlocked = effectiveHr && isSalaryModeActiveForDate(effectiveHr, isAppClosed ? appCheckDate : null);
+      const resolvedHrIncentive = salaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
       return {
         ...app,
         candidateName: candidate.name || app.candidateDetails?.name || 'Unknown Candidate',
@@ -795,7 +826,7 @@ async function warmAppsCache() {
         candidateQualification: candidate.qualification || app.candidateDetails?.qualification || '',
         candidateExperience: candidate.experience || app.candidateDetails?.experience || '',
         resumeUrl: app.resumeUrl || candidate.resumeUrl || '',
-        incentiveAmount: actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive,
+        incentiveAmount: resolvedHrIncentive,
         referringHrName: refHrName,
         isPartnerApplication: isAgent,
         partnerName: isAgent ? refUser.name : null,
@@ -818,6 +849,8 @@ async function warmAppsCache() {
 }
 
 setTimeout(() => warmAppsCache().catch(() => {}), 2500);
+
+router.invalidateAppsCache = invalidateAppsCache;
 
 module.exports = router;
 

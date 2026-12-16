@@ -276,6 +276,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
   const [leaderboardProcessFilter, setLeaderboardProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
   const [hrListProcessFilter, setHrListProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
+  const [hrListPayFilter, setHrListPayFilter] = useState('all'); // 'all' | 'training' | 'salary'
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -807,7 +808,25 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const [hrModalOpen, setHrModalOpen] = useState(false);
   const [hrToEdit, setHrToEdit] = useState(null);
-  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '' });
+  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '', hrPayType: 'training' });
+
+  const handleToggleHrPayType = async (hr) => {
+    const currentPayType = hr?.hrPayType === 'salary' ? 'salary' : 'training';
+    const nextPayType = currentPayType === 'salary' ? 'training' : 'salary';
+    try {
+      const res = await fetch(`${API_URL}/api/users/hr/${hr.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hrPayType: nextPayType })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, hrPayType: updated.hrPayType || nextPayType, salaryModeChangedAt: updated.salaryModeChangedAt || null } : h));
+      }
+    } catch (err) {
+      console.error('Failed to switch HR pay mode:', err);
+    }
+  };
   const [hrSaving, setHrSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [hrError, setHrError] = useState('');
@@ -8756,7 +8775,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </button>
                 <button className="btn-primary" onClick={() => {
                   setHrToEdit(null);
-                  setHrForm({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '', processType: 'regular' });
+                  setHrForm({ name: '', email: '', password: '', mobile: '', profilePhoto: '', branch: '', processType: 'regular', hrPayType: 'training' });
                   setHrError('');
                   setHrModalOpen(true);
                 }}>
@@ -8765,8 +8784,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </div>
             </div>
 
-            {/* Process Type Filter Tabs for HR List */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            {/* Process & Pay Mode Filter Tabs for HR List */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
               {[
                 { id: 'all', label: `All HRs (${hrs.length})` },
                 { id: 'regular', label: `💼 Regular Process (${hrs.filter(h => (h.processType || 'regular') === 'regular').length})` },
@@ -8795,6 +8814,35 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               })}
             </div>
 
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+              {[
+                { id: 'all', label: `All Pay Modes (${hrs.length})` },
+                { id: 'training', label: `🎓 Training HR (${hrs.filter(h => (h.hrPayType || 'training') !== 'salary').length})` },
+                { id: 'salary', label: `💰 Salary HR (${hrs.filter(h => h.hrPayType === 'salary').length})` }
+              ].map((p) => {
+                const active = hrListPayFilter === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setHrListPayFilter(p.id)}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '999px',
+                      fontSize: '0.78rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: active ? 'none' : '1px solid #cbd5e1',
+                      background: active ? (p.id === 'salary' ? '#047857' : p.id === 'training' ? '#0284c7' : '#334155') : '#f8fafc',
+                      color: active ? '#ffffff' : '#334155'
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="table-container hrs-desktop-table">
               <table className="custom-table">
                 <thead>
@@ -8813,6 +8861,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <tbody>
                   {hrs
                     .filter(hr => hrListProcessFilter === 'all' || (hr.processType || 'regular') === hrListProcessFilter)
+                    .filter(hr => hrListPayFilter === 'all' || (hr.hrPayType || 'training') === hrListPayFilter)
                     .map(hr => (
                     <tr key={hr.id}>
                       <td>
@@ -8849,6 +8898,23 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               }}>
                                 {hr.processType === 'training' ? '🎓 Training' : '💼 Regular'}
                               </span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleHrPayType(hr)}
+                                title={hr.hrPayType === 'salary' ? 'Salary HR (No closer incentives). Click to switch to Training' : 'Training HR (Closer incentives active). Click to switch to Salary'}
+                                style={{
+                                  background: hr.hrPayType === 'salary' ? '#ecfdf5' : '#e0f2fe',
+                                  color: hr.hrPayType === 'salary' ? '#047857' : '#0369a1',
+                                  border: hr.hrPayType === 'salary' ? '1px solid #6ee7b7' : '1px solid #7dd3fc',
+                                  padding: '2px 8px',
+                                  borderRadius: '12px',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {hr.hrPayType === 'salary' ? '💰 Salary HR' : '🎓 Training HR'}
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -9028,7 +9094,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 mobile: hr.mobile || '',
                                 profilePhoto: currentPhoto,
                                 branch: hr.branch || '',
-                                processType: hr.processType === 'training' ? 'training' : 'regular'
+                                processType: hr.processType === 'training' ? 'training' : 'regular',
+                                hrPayType: hr.hrPayType === 'salary' ? 'salary' : 'training'
                               });
                               setHrError('');
                               setHrModalOpen(true);
@@ -9082,7 +9149,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   No HRs found. Add one to get started.
                 </div>
               ) : (
-                hrs.map(hr => {
+                hrs
+                  .filter(hr => hrListProcessFilter === 'all' || (hr.processType || 'regular') === hrListProcessFilter)
+                  .filter(hr => hrListPayFilter === 'all' || (hr.hrPayType || 'training') === hrListPayFilter)
+                  .map(hr => {
                   const appliedCount = validApplications.filter(app => String(app.referredBy || '').toLowerCase() === String(hr.referralCode || '').toLowerCase()).length;
                   const closedCount = getHrClosedApps(hr).filter(a => CLOSED_STATUSES.includes(String(a.status || '').toLowerCase())).length;
                   return (
@@ -9150,8 +9220,24 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             )}
                           </div>
                         </div>
-                        <div style={{ flexShrink: 0 }}>
+                        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                           <span className="badge badge-active" style={{ fontSize: '0.7rem', padding: '3px 8px' }}>Active</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHrPayType(hr)}
+                            style={{
+                              background: hr.hrPayType === 'salary' ? '#ecfdf5' : '#e0f2fe',
+                              color: hr.hrPayType === 'salary' ? '#047857' : '#0369a1',
+                              border: hr.hrPayType === 'salary' ? '1px solid #6ee7b7' : '1px solid #7dd3fc',
+                              padding: '3px 8px',
+                              borderRadius: '12px',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {hr.hrPayType === 'salary' ? '💰 Salary HR' : '🎓 Training HR'}
+                          </button>
                         </div>
                       </div>
 
@@ -9295,7 +9381,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               password: '',
                               mobile: hr.mobile || '',
                               profilePhoto: currentPhoto,
-                              branch: hr.branch || ''
+                              branch: hr.branch || '',
+                              processType: hr.processType === 'training' ? 'training' : 'regular',
+                              hrPayType: hr.hrPayType === 'salary' ? 'salary' : 'training'
                             });
                             setHrError('');
                             setHrModalOpen(true);
@@ -10336,8 +10424,24 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             )}
                           </div>
                         </div>
-                        <div style={{ flexShrink: 0 }}>
+                        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                           <span className="badge badge-active" style={{ fontSize: '0.7rem', padding: '3px 8px' }}>Active</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHrPayType(hr)}
+                            style={{
+                              background: hr.hrPayType === 'salary' ? '#ecfdf5' : '#e0f2fe',
+                              color: hr.hrPayType === 'salary' ? '#047857' : '#0369a1',
+                              border: hr.hrPayType === 'salary' ? '1px solid #6ee7b7' : '1px solid #7dd3fc',
+                              padding: '3px 8px',
+                              borderRadius: '12px',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {hr.hrPayType === 'salary' ? '💰 Salary HR' : '🎓 Training HR'}
+                          </button>
                         </div>
                       </div>
 
@@ -12676,6 +12780,39 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       ✕ Clear
                     </button>
                   ) : null}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '1.2rem' }}>
+                <label style={{ display: 'block', marginBottom: '6px', color: '#374151', fontWeight: 600, fontSize: '0.875rem' }}>
+                  HR Pay Mode (Training / Salary)
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  {[
+                    { val: 'training', label: '🎓 Training', desc: 'Closer incentives active' },
+                    { val: 'salary', label: '💰 Salary', desc: 'No closer incentives & no Incentives tabs' }
+                  ].map((opt) => {
+                    const selected = (hrForm.hrPayType || 'training') === opt.val;
+                    return (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setHrForm(f => ({ ...f, hrPayType: opt.val }))}
+                        style={{
+                          padding: '9px 10px',
+                          borderRadius: '10px',
+                          border: selected ? (opt.val === 'salary' ? '2px solid #059669' : '2px solid #0284c7') : '1.5px solid #e2e8f0',
+                          background: selected ? (opt.val === 'salary' ? '#ecfdf5' : '#e0f2fe') : '#f8fafc',
+                          color: selected ? (opt.val === 'salary' ? '#065f46' : '#0c4a6e') : '#475569',
+                          textAlign: 'left',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: '0.85rem' }}>{opt.label}</div>
+                        <div style={{ fontSize: '0.7rem', opacity: 0.85, marginTop: '2px' }}>{opt.desc}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

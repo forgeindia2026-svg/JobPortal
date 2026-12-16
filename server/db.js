@@ -48,6 +48,8 @@ const userSchema = new mongoose.Schema({
   allowedBanks: [String],
   allowedJobs: [String],
   baseSalary: { type: Number, default: 0 },
+  hrPayType: { type: String, default: 'training' }, // 'training' | 'salary'
+  salaryModeChangedAt: { type: String, default: null },
   monthlyWorkingDays: { type: Number, default: 26 },
   designation: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() }

@@ -80,6 +80,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const isWfhUser = isWfh || currentUser?.role === 'wfh_hr';
   const roleLabel = isAgent ? 'Partner' : isWfhUser ? 'Work From HR' : 'HR';
   const [stats, setStats] = useState(null);
+  const hrPayType = (stats?.hrPayType || currentUser?.hrPayType) === 'salary' ? 'salary' : 'training';
+  const isSalaryHr = !isAgent && hrPayType === 'salary';
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [expandedApp, setExpandedApp] = useState(null);
@@ -103,6 +105,12 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [itProgramSearch, setItProgramSearch] = useState('');
   const [itCategoryFilter, setItCategoryFilter] = useState('all');
   const [copiedItId, setCopiedItId] = useState(null);
+
+  useEffect(() => {
+    if (isSalaryHr && ['jobs', 'incentives', 'wallet'].includes(activeTab)) {
+      setActiveTab('overview');
+    }
+  }, [isSalaryHr, activeTab]);
 
   useEffect(() => {
     if (activeTab) {
@@ -1064,6 +1072,9 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   }, [stats]);
 
   const { totalIncentiveAmount, upcomingIncentiveAmount, upcomingCount } = useMemo(() => {
+    if (isSalaryHr) {
+      return { totalIncentiveAmount: 0, upcomingIncentiveAmount: 0, upcomingCount: 0 };
+    }
     let total = 0;
     let upcoming = 0;
     let upcomingCnt = 0;
@@ -1102,7 +1113,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       });
     }
     return { totalIncentiveAmount: total, upcomingIncentiveAmount: upcoming, upcomingCount: upcomingCnt };
-  }, [stats, jobs, currentUser.role]);
+  }, [stats, jobs, currentUser.role, isSalaryHr]);
 
   const verticalApps = recentIncentiveApps.slice(0, visibleAlertsCount);
 
@@ -1270,17 +1281,21 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             <UserCog size={18} /><span>{isAgent ? 'My Partners' : 'Partners'}</span>
           </button>
 
-          <button className={`nav-item ${activeTab === 'jobs' ? 'active' : ''}`} onClick={() => { setActiveTab('jobs'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
-            <Award size={18} /><span>Incentive Slot</span>
-          </button>
+          {!isSalaryHr && (
+            <>
+              <button className={`nav-item ${activeTab === 'jobs' ? 'active' : ''}`} onClick={() => { setActiveTab('jobs'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+                <Award size={18} /><span>Incentive Slot</span>
+              </button>
 
-          <button className={`nav-item ${activeTab === 'incentives' ? 'active' : ''}`} onClick={() => { setActiveTab('incentives'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
-            <Gift size={18} /><span>Incentives</span>
-          </button>
+              <button className={`nav-item ${activeTab === 'incentives' ? 'active' : ''}`} onClick={() => { setActiveTab('incentives'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+                <Gift size={18} /><span>Incentives</span>
+              </button>
 
-          <button className={`nav-item ${activeTab === 'wallet' ? 'active' : ''}`} onClick={() => { setActiveTab('wallet'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
-            <Wallet size={18} /><span>My Wallet 💼</span>
-          </button>
+              <button className={`nav-item ${activeTab === 'wallet' ? 'active' : ''}`} onClick={() => { setActiveTab('wallet'); setSidebarOpen && setSidebarOpen(false); }} style={{ whiteSpace: 'nowrap' }}>
+                <Wallet size={18} /><span>My Wallet 💼</span>
+              </button>
+            </>
+          )}
 
           {!isAgent && (
             <>
@@ -1545,7 +1560,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           />
         )}
 
-        {activeTab === 'wallet' && (
+        {!isSalaryHr && activeTab === 'wallet' && (
           <PartnerWalletManager
             API_URL={API_URL}
             currentUser={currentUser}
@@ -2600,17 +2615,21 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 <div className="kpi-icon" style={{ background: '#fecaca', color: '#b91c1c' }}><X size={20} /></div>
                 <div><div className="kpi-val">{stats?.applications?.filter(a => ['Rejected', 'Not Interested'].includes(a.status)).length || 0}</div><div className="kpi-label">Rejected</div></div>
               </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('incentives'); }} style={{ borderLeft: '4px solid #8b5cf6', background: '#f5f3ff', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#ddd6fe', color: '#6d28d9' }}><Gift size={20} /></div>
-                <div><div className="kpi-val">₹{totalIncentiveAmount.toLocaleString()}</div><div className="kpi-label">Total Incentive</div></div>
-              </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #f97316', background: '#fff7ed', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#ffedd5', color: '#c2410c' }}><TrendingUp size={20} /></div>
-                <div>
-                  <div className="kpi-val">₹{upcomingIncentiveAmount.toLocaleString()}</div>
-                  <div className="kpi-label">Upcoming ({upcomingCount} Candidates) Incentives</div>
-                </div>
-              </div>
+              {!isSalaryHr && (
+                <>
+                  <div className="kpi-card" onClick={() => { setActiveTab('incentives'); }} style={{ borderLeft: '4px solid #8b5cf6', background: '#f5f3ff', cursor: 'pointer' }}>
+                    <div className="kpi-icon" style={{ background: '#ddd6fe', color: '#6d28d9' }}><Gift size={20} /></div>
+                    <div><div className="kpi-val">₹{totalIncentiveAmount.toLocaleString()}</div><div className="kpi-label">Total Incentive</div></div>
+                  </div>
+                  <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Processing'); }} style={{ borderLeft: '4px solid #f97316', background: '#fff7ed', cursor: 'pointer' }}>
+                    <div className="kpi-icon" style={{ background: '#ffedd5', color: '#c2410c' }}><TrendingUp size={20} /></div>
+                    <div>
+                      <div className="kpi-val">₹{upcomingIncentiveAmount.toLocaleString()}</div>
+                      <div className="kpi-label">Upcoming ({upcomingCount} Candidates) Incentives</div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: '2rem' }}>
@@ -2939,7 +2958,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                       </div>
                       <div style={{ flex: 1, lineHeight: '1.4' }}>
                         ⚡ Candidate <span style={{ fontWeight: 600 }}>{app.candidateName}</span> just applied for <span style={{ fontWeight: 600 }}>{app.jobTitle || 'a role'}</span> at <span style={{ fontWeight: 600 }}>{app.companyName || 'our partner company'}</span>!
-                        {amt && amt > 0 ? (
+                        {!isSalaryHr && amt && amt > 0 ? (
                           <> <br />Incentive: <span style={{ color: '#059669', fontWeight: 'bold' }}>₹{amt}</span>. {MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
                         ) : (
                           <> <br />{MOTIVATIONAL_QUOTES[(idx + 3) % MOTIVATIONAL_QUOTES.length]}</>
@@ -3282,7 +3301,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                           <th>Applied On</th>
                           <th>Referred By</th>
                           <th>Payment</th>
-                          <th>My Incentive</th>
+                          {!isSalaryHr && <th>My Incentive</th>}
                           <th>Status</th>
                           <th>Actions</th>
                         </tr>
@@ -3338,12 +3357,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                   </div>
                                 )}
                               </td>
-                              <td>
-                                <div style={{ fontWeight: 700, color: myInc > 0 ? '#10b981' : '#64748b', fontSize: '0.9rem' }}>₹{myInc}</div>
-                                {myInc > 0 && app.incentiveStatus === 'Paid' && (
-                                  <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>Paid ✓</span>
-                                )}
-                              </td>
+                              {!isSalaryHr && (
+                                <td>
+                                  <div style={{ fontWeight: 700, color: myInc > 0 ? '#10b981' : '#64748b', fontSize: '0.9rem' }}>₹{myInc}</div>
+                                  {myInc > 0 && app.incentiveStatus === 'Paid' && (
+                                    <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>Paid ✓</span>
+                                  )}
+                                </td>
+                              )}
                               <td>
                                 <div>{getStatusBadge(app.status, app)}</div>
                                 {(app.followUpAssignedName || app.followUpStatus) && (
@@ -3463,7 +3484,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                             <div>
                               <span style={{ color: 'rgba(255, 255, 255, 0.8)' }}>Fee: </span>
                               <span style={{ fontWeight: 800, color: '#fef08a' }}>₹{paymentAmt}</span>
-                              {myInc > 0 && <span style={{ marginLeft: '6px', color: '#bbf7d0', fontWeight: 800 }}>(Inc: ₹{myInc})</span>}
+                              {!isSalaryHr && myInc > 0 && <span style={{ marginLeft: '6px', color: '#bbf7d0', fontWeight: 800 }}>(Inc: ₹{myInc})</span>}
                             </div>
                           </div>
 
@@ -4696,7 +4717,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         )}
 
         {/* Settings Tab */}
-        {activeTab === 'jobs' && (
+        {!isSalaryHr && activeTab === 'jobs' && (
           <div className="animate-fade">
             <div style={{ marginBottom: '1.5rem' }}>
               <h2 style={{ fontSize: '1.5rem', color: '#0f172a', margin: 0 }}>Incentive Slot</h2>
@@ -5108,7 +5129,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
 
         {/* Incentives Tab */}
-        {activeTab === 'incentives' && (
+        {!isSalaryHr && activeTab === 'incentives' && (
           <div className="animate-fade">
             {(() => {
               const closedApps = (stats?.applications || []).filter(a => isCandidateClosedForIncentive(a));

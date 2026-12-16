@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { UserModel, ApplicationModel, PartnerIncentiveModel, GlobalSettingsModel, readDBAsync, JobModel, CandidateModel, CompanyModel, InterviewModel, BranchItProjectModel, ItTrainingProcessModel } = require('../db');
+const { isClosedAppStatus, isSalaryModeActiveForDate, normalizeHrPayType } = require('../utils/hrPayHelper');
 
 const formatItProcessAsJob = (itProc) => {
   if (!itProc) return null;
@@ -56,6 +57,8 @@ router.get('/hr', async (req, res) => {
     const populatedHrs = hrs.map(hr => ({
       ...hr,
       processType: hr.processType === 'training' ? 'training' : 'regular',
+      hrPayType: normalizeHrPayType(hr.hrPayType),
+      salaryModeChangedAt: hr.salaryModeChangedAt || null,
       agentCodes: hrAgentsMap[hr.id] || [],
       teamLeaderName: tlMap[hr.teamLeaderId]?.name || '',
       teamLeaderBranch: tlMap[hr.teamLeaderId]?.branch || '',
@@ -124,6 +127,8 @@ router.post('/hr', async (req, res) => {
       branchManagerId: assignedBmId,
       branch: assignedBranch,
       processType: req.body.processType === 'training' ? 'training' : 'regular',
+      hrPayType: normalizeHrPayType(req.body.hrPayType),
+      salaryModeChangedAt: normalizeHrPayType(req.body.hrPayType) === 'salary' ? new Date().toISOString() : null,
       referralCode,
       linkClicks: 0,
       canAccessQrCode: Boolean(req.body.canAccessQrCode || false),
@@ -135,6 +140,10 @@ router.post('/hr', async (req, res) => {
     };
 
     const savedUser = await UserModel.create(newUser);
+    try {
+      const appsRouter = require('./applications');
+      if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
+    } catch (_) {}
     const { passwordHash, ...safe } = savedUser.toObject();
     res.status(201).json(safe);
   } catch (error) {
@@ -183,6 +192,17 @@ router.put('/hr/:id', async (req, res) => {
     if (profilePhoto !== undefined) hrUser.profilePhoto = profilePhoto;
     if (branch !== undefined) hrUser.branch = branch;
     if (req.body.processType !== undefined) hrUser.processType = req.body.processType === 'training' ? 'training' : 'regular';
+    if (req.body.hrPayType !== undefined) {
+      const nextPayType = normalizeHrPayType(req.body.hrPayType);
+      if (nextPayType === 'salary') {
+        if (hrUser.hrPayType !== 'salary' || !hrUser.salaryModeChangedAt) {
+          hrUser.salaryModeChangedAt = req.body.salaryModeChangedAt || new Date().toISOString();
+        }
+      } else {
+        hrUser.salaryModeChangedAt = null;
+      }
+      hrUser.hrPayType = nextPayType;
+    }
     if (req.body.isFollowUpHr !== undefined) hrUser.isFollowUpHr = Boolean(req.body.isFollowUpHr);
     if (req.body.followUpAssignedSources !== undefined) hrUser.followUpAssignedSources = req.body.followUpAssignedSources;
     if (req.body.canAccessQrCode !== undefined) hrUser.canAccessQrCode = Boolean(req.body.canAccessQrCode);
@@ -194,6 +214,10 @@ router.put('/hr/:id', async (req, res) => {
     }
 
     await hrUser.save();
+    try {
+      const appsRouter = require('./applications');
+      if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
+    } catch (_) {}
     const { passwordHash, ...safe } = hrUser.toObject();
     res.json(safe);
   } catch (error) {
@@ -316,6 +340,10 @@ router.post('/client', async (req, res) => {
     };
 
     const savedUser = await UserModel.create(newUser);
+    try {
+      const appsRouter = require('./applications');
+      if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
+    } catch (_) {}
     const { passwordHash, ...safe } = savedUser.toObject();
     res.status(201).json(safe);
   } catch (error) {
@@ -991,13 +1019,17 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
 
       const refAgent = (agents || []).find(a => a.referralCode && String(a.referralCode).toLowerCase() === String(app.referredBy).toLowerCase());
       const partnerDisplayName = refAgent ? refAgent.name : null;
+      const isAppClosed = isClosedAppStatus(app.status);
+      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
+      const isSalaryBlocked = hrUser && ['hr', 'wfh_hr'].includes(hrUser.role) && isSalaryModeActiveForDate(hrUser, isAppClosed ? appCheckDate : null);
+      const finalHrIncentive = isSalaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
 
       return {
         ...app,
         partnerName: partnerDisplayName,
         referringHrName: partnerDisplayName || hrUser?.name || 'Assigned HR',
         hrName: partnerDisplayName || hrUser?.name || 'Assigned HR',
-        incentiveAmount: actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive,
+        incentiveAmount: finalHrIncentive,
         agentIncentiveAmount: app.agentIncentiveAmount || (fallbackHrIncentive * agentCut / 100),
         candidateName: candidate.name || cDet.name || 'Anonymous',
         candidateEmail: candidate.email || cDet.email || '',
@@ -1031,6 +1063,8 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       totalApplications: applications.length,
       linkClicks: hrUser ? (hrUser.linkClicks || 0) : 0,
       totalIncentives: hrUser ? (hrUser.incentives || 0) : 0,
+      hrPayType: normalizeHrPayType(hrUser?.hrPayType),
+      salaryModeChangedAt: hrUser?.salaryModeChangedAt || null,
       branch: hrUser?.branch || '',
       teamLeader: teamLeaderInfo,
       tlHistory: Array.isArray(hrUser?.tlHistory) ? hrUser.tlHistory : [],

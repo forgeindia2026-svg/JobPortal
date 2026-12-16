@@ -1,4 +1,5 @@
 const { UserModel, GlobalSettingsModel, WalletTransactionModel, ApplicationModel } = require('../db');
+const { isSalaryModeActiveForDate } = require('../utils/hrPayHelper');
 
 const DEFAULT_MLM_SETTINGS = {
   maxDepth: 50,
@@ -215,10 +216,13 @@ async function distributeMlmCommission(application) {
       }
     }
 
-    // 3. Root HR Commission
-    const rootHrId = referrer.role === 'hr' ? referrer.id : referrer.parentHrId;
+    // 3. Root HR Commission (skip if Root HR is in Salary mode from salaryModeChangedAt onward)
+    const rootHrId = referrer.role === 'hr' || referrer.role === 'wfh_hr' ? referrer.id : referrer.parentHrId;
     if (rootHrId) {
-      const hrIncentive = Number(application.incentiveAmount) || (isPaid ? 300 : 100);
+      const rootHrDoc = await UserModel.findOne({ id: rootHrId }).lean();
+      const closureTime = application.closedAt || application.joinedAt || application.selectedAt || new Date().toISOString();
+      const isSalaryBlocked = rootHrDoc && isSalaryModeActiveForDate(rootHrDoc, closureTime);
+      const hrIncentive = isSalaryBlocked ? 0 : (Number(application.incentiveAmount) || (isPaid ? 300 : 100));
       if (hrIncentive > 0) {
         const hrTx = await creditUserWallet({
           userId: rootHrId,

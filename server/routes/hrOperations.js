@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { isSalaryModeActiveForDate } = require('../utils/hrPayHelper');
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
@@ -926,7 +927,9 @@ router.get('/salary/calculate', async (req, res) => {
           const appMonth = getIstDateInfo(dateStr).month;
           if (appMonth !== targetMonth) return;
           closedAppsCount += 1;
-          earnedIncentives += getAppIncentiveAmount(app, jobsList);
+          if (!isSalaryModeActiveForDate(hr, dateStr)) {
+            earnedIncentives += getAppIncentiveAmount(app, jobsList);
+          }
         });
       }
 
@@ -945,6 +948,8 @@ router.get('/salary/calculate', async (req, res) => {
         branch: hr.branch || (hr.role === 'wfh_hr' ? 'Work From Home' : ''),
         referralCode: hr.referralCode || '',
         profilePhoto: hr.profilePhoto || '',
+        hrPayType: hr.hrPayType === 'salary' ? 'salary' : 'training',
+        salaryModeChangedAt: hr.salaryModeChangedAt || null,
         month: targetMonth,
         baseSalary,
         workingDays,

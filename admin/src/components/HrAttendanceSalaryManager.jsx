@@ -1076,9 +1076,15 @@ export default function HrAttendanceSalaryManager({
                     <div style={{ fontSize: '0.74rem', color: '#3b82f6' }}>{mySalaryRecord.presentDays} Full + {mySalaryRecord.halfDays} Half / {mySalaryRecord.workingDays} days</div>
                   </div>
                   <div style={{ padding: '12px', background: '#ecfdf5', borderRadius: '10px', border: '1px solid #a7f3d0' }}>
-                    <div style={{ fontSize: '0.76rem', color: '#047857', fontWeight: 700 }}>Earned Incentives ({mySalaryRecord.closedAppsCount} Closed)</div>
+                    <div style={{ fontSize: '0.76rem', color: '#047857', fontWeight: 700 }}>
+                      Earned Incentives ({mySalaryRecord.closedAppsCount} Closed)
+                    </div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#065f46' }}>+ ₹{mySalaryRecord.earnedIncentives.toLocaleString('en-IN')}</div>
-                    <div style={{ fontSize: '0.74rem', color: '#059669' }}>From Joined / Closed candidates in {selectedMonth}</div>
+                    <div style={{ fontSize: '0.74rem', color: '#059669' }}>
+                      {mySalaryRecord.hrPayType === 'salary'
+                        ? 'Salary HR Mode (No closer incentives from switch date)'
+                        : `From Joined / Closed candidates in ${selectedMonth}`}
+                    </div>
                   </div>
                   <div style={{ padding: '12px', background: '#fefce8', borderRadius: '10px', border: '1px solid #fde047' }}>
                     <div style={{ fontSize: '0.76rem', color: '#a16207', fontWeight: 700 }}>Bonus & Deductions</div>
@@ -1442,7 +1448,10 @@ export default function HrAttendanceSalaryManager({
                         <td style={{ padding: '10px 12px', fontWeight: 700, color: '#64748b' }}>{idx + 1}</td>
                         <td style={{ padding: '10px 12px' }}>
                           <div style={{ fontWeight: 700, color: '#0f172a' }}>{r.hrName}</div>
-                          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{r.referralCode} • {r.branch || 'N/A'} {r.hrRole === 'wfh_hr' ? '(WFH)' : ''}</div>
+                          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>
+                            {r.referralCode} • {r.branch || 'N/A'} {r.hrRole === 'wfh_hr' ? '(WFH)' : ''}{' '}
+                            {r.hrPayType === 'salary' ? '• 💰 Salary HR' : '• 🎓 Training HR'}
+                          </div>
                         </td>
                         <td style={{ padding: '10px 12px', fontWeight: 700 }}>₹{r.baseSalary.toLocaleString('en-IN')}</td>
                         <td style={{ padding: '10px 12px' }}>{r.effectiveDays} / {r.workingDays}</td>

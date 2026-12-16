@@ -175,6 +175,8 @@ router.post('/login', async (req, res) => {
         followUpAssignedSources: Array.isArray(user.followUpAssignedSources) ? user.followUpAssignedSources : [],
         designation: user.designation || '',
         baseSalary: Number(user.baseSalary) || 0,
+        hrPayType: user.hrPayType === 'salary' ? 'salary' : 'training',
+        salaryModeChangedAt: user.salaryModeChangedAt || null,
         approvalStatus: user.approvalStatus || 'approved'
       }
     });
