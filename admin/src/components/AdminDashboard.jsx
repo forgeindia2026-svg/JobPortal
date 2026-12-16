@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 import JobFormModal from './JobFormModal';
+import { buildGroupedSheetSections, exportGroupedApplicationsExcel, exportGroupedApplicationsPdf } from '../utils/groupedSheetExport';
 import CategoryFormModal from './CategoryFormModal';
 import CompanyFormModal from './CompanyFormModal';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
@@ -2526,6 +2527,49 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     }
     link.download = `Admin_Candidates_Export_${dateSuffix}.csv`;
     link.click();
+  };
+
+  const [groupedSheetModalFormat, setGroupedSheetModalFormat] = useState(null); // null | 'excel' | 'pdf'
+
+  const getGroupedSheetMeta = (tagFilter = 'all') => {
+    let dateSuffix = new Date().toISOString().split('T')[0];
+    if (appDateFilter === 'custom' && (appCustomStartDate || appCustomEndDate)) {
+      dateSuffix = `${appCustomStartDate || 'start'}_to_${appCustomEndDate || 'end'}`;
+    } else if (appDateFilter !== 'all') {
+      dateSuffix = `${appDateFilter}_${dateSuffix}`;
+    }
+    return { hrs, allAgents, jobs, availableBranches, dateSuffix, tagFilter };
+  };
+
+  const runGroupedSheetExport = (format, tagFilter = 'all') => {
+    const meta = getGroupedSheetMeta(tagFilter);
+    const sections = buildGroupedSheetSections(filteredApplications, meta);
+    if (!sections.length) {
+      alert(`No ${tagFilter === 'all' ? '' : tagFilter + ' '}applications found for the current filter.`);
+      return;
+    }
+    if (format === 'excel') {
+      exportGroupedApplicationsExcel(filteredApplications, meta);
+    } else {
+      exportGroupedApplicationsPdf(filteredApplications, meta);
+    }
+    setGroupedSheetModalFormat(null);
+  };
+
+  const handleExportGroupedExcel = () => {
+    if (!filteredApplications || !filteredApplications.length) {
+      alert('No applications to export for current filter.');
+      return;
+    }
+    setGroupedSheetModalFormat('excel');
+  };
+
+  const handleExportGroupedPdf = () => {
+    if (!filteredApplications || !filteredApplications.length) {
+      alert('No applications to export for current filter.');
+      return;
+    }
+    setGroupedSheetModalFormat('pdf');
   };
 
   const exportPaymentsToCSV = () => {
@@ -6242,13 +6286,29 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </select>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', flexWrap: 'wrap' }}>
                 <button 
                   onClick={exportToCSV} 
                   className="btn-primary" 
-                  style={{ width: '100%', background: '#0f172a', border: 'none', padding: '9px 16px', display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'center', fontSize: '0.875rem' }}
+                  style={{ flex: 1, minWidth: '105px', background: '#0f172a', border: 'none', padding: '9px 12px', display: 'flex', gap: '5px', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem' }}
                 >
-                  <Download size={16} /> Export CSV
+                  <Download size={15} /> Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportGroupedExcel}
+                  title="Download Branch + Manipal/Cracket + Bank grouped Excel sheet with empty entry column"
+                  style={{ flex: 1, minWidth: '105px', background: '#047857', color: '#fff', border: 'none', borderRadius: '8px', padding: '9px 10px', fontWeight: 700, display: 'flex', gap: '5px', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', cursor: 'pointer' }}
+                >
+                  📊 Excel Sheet
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportGroupedPdf}
+                  title="Download Branch + Manipal/Cracket + Bank grouped PDF sheet with empty entry box"
+                  style={{ flex: 1, minWidth: '95px', background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '8px', padding: '9px 10px', fontWeight: 700, display: 'flex', gap: '5px', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', cursor: 'pointer' }}
+                >
+                  📄 PDF Sheet
                 </button>
               </div>
             </div>
@@ -6266,12 +6326,26 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     {filteredApplications.length}
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '5px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <button
                     onClick={exportToCSV}
-                    style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px 10px', fontSize: '0.75rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                    style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px 9px', fontSize: '0.73rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
                   >
                     <Download size={13} /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportGroupedExcel}
+                    style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #6ee7b7', borderRadius: '8px', padding: '6px 9px', fontSize: '0.73rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                  >
+                    📊 XLS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportGroupedPdf}
+                    style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '8px', padding: '6px 9px', fontSize: '0.73rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                  >
+                    📄 PDF
                   </button>
                   {currentUser?.role === 'admin' && (
                     <button
@@ -13029,6 +13103,60 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           </div>
         </div>
       )}
+
+      {/* Grouped Sheet Process Picker Modal (Manipal / Cracket / All) */}
+      {groupedSheetModalFormat && (() => {
+        const manipalSecs = buildGroupedSheetSections(filteredApplications, getGroupedSheetMeta('Manipal'));
+        const cracketSecs = buildGroupedSheetSections(filteredApplications, getGroupedSheetMeta('Cracket'));
+        const countRows = (secs) => secs.reduce((s, sec) => s + sec.banks.reduce((bs, b) => bs + b.rows.length, 0), 0);
+        const manipalCount = countRows(manipalSecs);
+        const cracketCount = countRows(cracketSecs);
+        return (
+          <div className="modal-overlay" onClick={() => setGroupedSheetModalFormat(null)}>
+            <div className="modal-content animate-fade" style={{ maxWidth: '420px', borderRadius: '16px', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+              <div className="modal-header" style={{ background: groupedSheetModalFormat === 'pdf' ? 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)' : 'linear-gradient(135deg, #047857 0%, #059669 100%)', color: '#fff', padding: '1rem 1.25rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#fff' }}>
+                    {groupedSheetModalFormat === 'pdf' ? '📄 Download Grouped PDF Sheet' : '📊 Download Grouped Excel Sheet'}
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'rgba(255,255,255,0.88)' }}>
+                    Columns: S.NO • Name • Mobile • Job Title • Application No (Empty for entry)
+                  </p>
+                </div>
+                <button onClick={() => setGroupedSheetModalFormat(null)} style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: 'none', borderRadius: '50%', padding: '5px', cursor: 'pointer' }}>
+                  <XCircle size={18} />
+                </button>
+              </div>
+              <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'Manipal')}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1e3a8a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <span>🏛️ Manipal Only Sheet</span>
+                  <span style={{ background: '#1d4ed8', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{manipalCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'Cracket')}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#4c1d95', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <span>⚡ Cracket Only Sheet</span>
+                  <span style={{ background: '#7c3aed', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{cracketCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'all')}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <span>📋 All Combined (Manipal + Cracket + Other)</span>
+                  <span style={{ background: '#0f172a', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{filteredApplications.length}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Update Incentive Modal */}
       {incentiveModalOpen && selectedHrForIncentive && (
