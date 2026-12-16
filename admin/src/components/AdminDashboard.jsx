@@ -2542,17 +2542,54 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   };
 
   const runGroupedSheetExport = (format, tagFilter = 'all') => {
+    const triggerDownload = (metaObj) => {
+      if (format === 'excel') {
+        exportGroupedApplicationsExcel(filteredApplications, metaObj);
+      } else {
+        exportGroupedApplicationsPdf(filteredApplications, metaObj);
+      }
+    };
+
+    if (tagFilter === 'all') {
+      const candidates = [
+        { tag: 'Manipal', keepBranchGrouping: true, includeHrName: true },
+        { tag: 'Cracket', keepBranchGrouping: true, includeHrName: true },
+        { tag: 'other', keepBranchGrouping: true, includeHrName: true },
+      ].filter(c => buildGroupedSheetSections(filteredApplications, {
+        ...getGroupedSheetMeta(c.tag),
+        keepBranchGrouping: c.keepBranchGrouping,
+        includeHrName: c.includeHrName,
+      }).length > 0);
+
+      if (!candidates.length) {
+        alert('No applications found for the current filter.');
+        return;
+      }
+
+      candidates.forEach((c, idx) => {
+        const metaObj = {
+          ...getGroupedSheetMeta(c.tag),
+          keepBranchGrouping: c.keepBranchGrouping,
+          includeHrName: c.includeHrName,
+        };
+        if (idx === 0) {
+          triggerDownload(metaObj);
+        } else {
+          // Slight stagger prevents browser multi-download blocking
+          setTimeout(() => triggerDownload(metaObj), idx * 400);
+        }
+      });
+      setGroupedSheetModalFormat(null);
+      return;
+    }
+
     const meta = getGroupedSheetMeta(tagFilter);
     const sections = buildGroupedSheetSections(filteredApplications, meta);
     if (!sections.length) {
-      alert(`No ${tagFilter === 'all' ? '' : tagFilter + ' '}applications found for the current filter.`);
+      alert(`No ${tagFilter} applications found for the current filter.`);
       return;
     }
-    if (format === 'excel') {
-      exportGroupedApplicationsExcel(filteredApplications, meta);
-    } else {
-      exportGroupedApplicationsPdf(filteredApplications, meta);
-    }
+    triggerDownload(meta);
     setGroupedSheetModalFormat(null);
   };
 
@@ -13120,7 +13157,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     {groupedSheetModalFormat === 'pdf' ? '📄 Download Grouped PDF Sheet' : '📊 Download Grouped Excel Sheet'}
                   </h3>
                   <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'rgba(255,255,255,0.88)' }}>
-                    Columns: S.NO • Name • Mobile • Job Title • Application No • Status (Empty for entry)
+                    Manipal: App No • Status | Cracket: Status (No App No) | Branch-Wise: HR Name • Status
                   </p>
                 </div>
                 <button onClick={() => setGroupedSheetModalFormat(null)} style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: 'none', borderRadius: '50%', padding: '5px', cursor: 'pointer' }}>
@@ -13147,10 +13184,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <button
                   type="button"
                   onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'all')}
-                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left', gap: '8px' }}
                 >
-                  <span>📋 All Combined (Manipal + Cracket + Other)</span>
-                  <span style={{ background: '#0f172a', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{filteredApplications.length}</span>
+                  <div>
+                    <div>🏢 Branch-Wise (Manipal & Cracket Separate)</div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', marginTop: '2px' }}>
+                      Branch • HR Name • Status (downloads Manipal & Cracket separately)
+                    </div>
+                  </div>
+                  <span style={{ background: '#0f172a', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem', flexShrink: 0 }}>{filteredApplications.length}</span>
                 </button>
               </div>
             </div>

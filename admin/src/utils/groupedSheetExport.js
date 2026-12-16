@@ -66,7 +66,21 @@ const resolveAppBranchLabel = (app, hr, allAgents, availableBranches = []) => {
   return 'Other Branch';
 };
 
-export function buildGroupedSheetSections(filteredApps, { hrs = [], allAgents = [], jobs = [], availableBranches = [], tagFilter = 'all' } = {}) {
+const resolveHrDisplay = (app, hr, agent) => {
+  if (hr?.name) {
+    return hr.referralCode ? `${hr.name} (${hr.referralCode})` : hr.name;
+  }
+  if (agent?.name) {
+    return agent.referralCode ? `${agent.name} (${agent.referralCode})` : agent.name;
+  }
+  const ref = String(app?.referredBy || '').trim();
+  return ref || 'Direct';
+};
+
+export function buildGroupedSheetSections(
+  filteredApps,
+  { hrs = [], allAgents = [], jobs = [], availableBranches = [], tagFilter = 'all', keepBranchGrouping = false } = {}
+) {
   const hrByRef = new Map();
   (hrs || []).forEach(h => {
     const code = String(h.referralCode || '').trim().toLowerCase();
@@ -103,18 +117,25 @@ export function buildGroupedSheetSections(filteredApps, { hrs = [], allAgents = 
     }
 
     const adminTag = normalizeAdminTag(matchedJob?.adminProcessTag || app?.adminProcessTag);
+    const lowTagFilter = String(tagFilter || '').trim().toLowerCase();
     const wantedTag = normalizeAdminTag(tagFilter);
-    if (wantedTag && adminTag !== wantedTag) {
+    if (lowTagFilter === 'other') {
+      if (adminTag) return;
+    } else if (wantedTag && adminTag !== wantedTag) {
       return;
     }
-    const sectionTitle = adminTag ? `${branchLabel} (${adminTag})` : branchLabel;
+    const flattenBranch = Boolean(wantedTag) && !keepBranchGrouping;
+    const effectiveBranch = flattenBranch ? '' : branchLabel;
+    const sectionTitle = flattenBranch
+      ? wantedTag
+      : (adminTag ? `${branchLabel} (${adminTag})` : branchLabel);
 
     const bankTitle = normalizeBankDisplay(app?.companyName || matchedJob?.companyName);
 
     if (!sectionMap.has(sectionTitle)) {
       sectionMap.set(sectionTitle, {
         title: sectionTitle,
-        branchLabel,
+        branchLabel: effectiveBranch,
         adminTag,
         banksMap: new Map(),
       });
@@ -129,6 +150,7 @@ export function buildGroupedSheetSections(filteredApps, { hrs = [], allAgents = 
       name: app?.candidateName || app?.candidateDetails?.name || 'N/A',
       mobile: app?.candidateMobile || app?.candidateDetails?.mobile || app?.candidateDetails?.phone || 'N/A',
       jobTitle: app?.jobTitle || matchedJob?.title || 'N/A',
+      hrName: resolveHrDisplay(app, hr, agent),
     });
   });
 
@@ -162,42 +184,47 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
   const sections = buildGroupedSheetSections(filteredApps, meta);
   if (!sections.length) return false;
 
+  const includeHrName = Boolean(meta.includeHrName);
+  const omitAppNo = Boolean(!includeHrName && (meta.omitApplicationNo || (!meta.keepBranchGrouping && normalizeAdminTag(meta.tagFilter) === 'Cracket')));
+  const colSpan = omitAppNo ? 5 : 6;
+  const fifthHeader = includeHrName ? 'HR Name' : 'Application No';
   const bodyBlocks = [];
 
   sections.forEach(sec => {
     bodyBlocks.push(
-      `<tr><td colspan="6" style="text-align:center;font-weight:bold;font-size:13pt;padding:12px 6px 6px 6px;border:none;">${escapeHtml(sec.title)}</td></tr>`
+      `<tr><td colspan="${colSpan}" style="text-align:center;font-weight:bold;font-size:13pt;padding:12px 6px 6px 6px;border:none;">${escapeHtml(sec.title)}</td></tr>`
     );
 
     sec.banks.forEach(bank => {
       bodyBlocks.push(
-        `<tr><td colspan="6" style="text-align:center;font-weight:bold;font-size:11pt;padding:8px 6px 4px 6px;border:none;">${escapeHtml(bank.bankName)}</td></tr>`
+        `<tr><td colspan="${colSpan}" style="text-align:center;font-weight:bold;font-size:11pt;padding:8px 6px 4px 6px;border:none;">${escapeHtml(bank.bankName)}</td></tr>`
       );
       bodyBlocks.push(
         `<tr>` +
           `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:50px;">S.NO</th>` +
-          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:165px;">Name</th>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:110px;">Mobile</th>` +
-          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:280px;">Job Title</th>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:160px;">Application No</th>` +
-          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:140px;">Status</th>` +
+          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:${omitAppNo ? '185px' : '165px'};">Name</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:${omitAppNo ? '120px' : '110px'};">Mobile</th>` +
+          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;width:${omitAppNo ? '340px' : '270px'};">Job Title</th>` +
+          (omitAppNo ? '' : `<th style="border:1px solid #000;text-align:${includeHrName ? 'left' : 'center'};font-weight:bold;padding:5px;width:170px;">${fifthHeader}</th>`) +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;width:${omitAppNo ? '175px' : '140px'};">Status</th>` +
         `</tr>`
       );
 
       bank.rows.forEach((row, idx) => {
+        const fifthCell = includeHrName ? escapeHtml(row.hrName) : '';
         bodyBlocks.push(
           `<tr>` +
             `<td style="border:1px solid #000;text-align:center;padding:5px;">${idx + 1}</td>` +
             `<td style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(row.name)}</td>` +
             `<td style="border:1px solid #000;text-align:center;padding:5px;mso-number-format:'\\@';">${escapeHtml(row.mobile)}</td>` +
             `<td style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(row.jobTitle)}</td>` +
-            `<td style="border:1px solid #000;padding:5px;"></td>` +
+            (omitAppNo ? '' : `<td style="border:1px solid #000;text-align:left;padding:5px;">${fifthCell}</td>`) +
             `<td style="border:1px solid #000;padding:5px;"></td>` +
           `</tr>`
         );
       });
 
-      bodyBlocks.push(`<tr><td colspan="6" style="height:8px;border:none;"></td></tr>`);
+      bodyBlocks.push(`<tr><td colspan="${colSpan}" style="height:8px;border:none;"></td></tr>`);
     });
   });
 
@@ -210,8 +237,10 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   const suffix = meta.dateSuffix || new Date().toISOString().split('T')[0];
-  const tagPrefix = normalizeAdminTag(meta.tagFilter) || 'Grouped';
-  link.download = `Admin_${tagPrefix}_Sheet_${suffix}.xls`;
+  const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
+  const tagPart = normalizeAdminTag(meta.tagFilter) || (lowTag === 'other' ? 'Other' : 'Grouped');
+  const filePrefix = meta.filePrefix || (meta.keepBranchGrouping ? `Admin_BranchWise_${tagPart}_Sheet` : `Admin_${tagPart}_Sheet`);
+  link.download = `${filePrefix}_${suffix}.xls`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   return true;
@@ -221,6 +250,8 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   const sections = buildGroupedSheetSections(filteredApps, meta);
   if (!sections.length) return false;
 
+  const includeHrName = Boolean(meta.includeHrName);
+  const omitAppNo = Boolean(!includeHrName && (meta.omitApplicationNo || (!meta.keepBranchGrouping && normalizeAdminTag(meta.tagFilter) === 'Cracket')));
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth(); // 841.89
   const pageHeight = doc.internal.pageSize.getHeight(); // 595.28
@@ -228,9 +259,17 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   const topMargin = 38;
   const bottomMargin = 36;
 
-  // 6 columns totaling 769pt (Application No & Status left blank for manual entry)
-  const colWidths = [42, 130, 86, 236, 145, 130];
-  const headers = ['S.NO', 'Name', 'Mobile', 'Job Title', 'Application No', 'Status'];
+  // All column configs total 769pt
+  const colWidths = includeHrName
+    ? [40, 122, 82, 225, 165, 135]
+    : omitAppNo
+    ? [46, 150, 96, 312, 165]
+    : [42, 130, 86, 236, 145, 130];
+  const headers = includeHrName
+    ? ['S.NO', 'Name', 'Mobile', 'Job Title', 'HR Name', 'Status']
+    : omitAppNo
+    ? ['S.NO', 'Name', 'Mobile', 'Job Title', 'Status']
+    : ['S.NO', 'Name', 'Mobile', 'Job Title', 'Application No', 'Status'];
 
   let y = topMargin;
 
@@ -300,7 +339,11 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
 
       drawRow(headers, { isHeader: true });
       bank.rows.forEach((row, rIdx) => {
-        drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, '', '']);
+        if (omitAppNo) {
+          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, '']);
+        } else {
+          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, includeHrName ? row.hrName : '', '']);
+        }
       });
 
       y += 14;
@@ -308,7 +351,9 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   });
 
   const suffix = meta.dateSuffix || new Date().toISOString().split('T')[0];
-  const tagPrefix = normalizeAdminTag(meta.tagFilter) || 'Grouped';
-  doc.save(`Admin_${tagPrefix}_Sheet_${suffix}.pdf`);
+  const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
+  const tagPart = normalizeAdminTag(meta.tagFilter) || (lowTag === 'other' ? 'Other' : 'Grouped');
+  const filePrefix = meta.filePrefix || (meta.keepBranchGrouping ? `Admin_BranchWise_${tagPart}_Sheet` : `Admin_${tagPart}_Sheet`);
+  doc.save(`${filePrefix}_${suffix}.pdf`);
   return true;
 }
