@@ -2,6 +2,13 @@ const express = require('express');
 const router = express.Router();
 const { JobModel, CompanyModel, CategoryModel, invalidateDBCache } = require('../db');
 
+const normalizeAdminProcessTag = (val) => {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'manipal') return 'Manipal';
+  if (s === 'cracket' || s === 'crackit') return 'Cracket';
+  return '';
+};
+
 // In-memory cache for companies & categories (rarely change)
 let metaCache = { companies: null, categories: null, timestamp: 0 };
 const META_TTL = 30000; // 30s cache
@@ -43,6 +50,7 @@ router.get('/', async (req, res) => {
     ]);
 
     // Populate company and category details for easy UI rendering
+    const isPublicScope = String(req.query.scope || '').toLowerCase() === 'public';
     const baseUrl = process.env.API_BASE_URL || `${req.protocol}://${req.get('host')}`;
     const populated = (jobs || []).map(job => {
       const company = companies.find(c => c.id === job.companyId);
@@ -53,12 +61,16 @@ router.get('/', async (req, res) => {
       } else if (companyLogo.startsWith('/')) {
         companyLogo = `${baseUrl}${companyLogo}`;
       }
-      return {
+      const mapped = {
         ...job,
         companyName: company ? company.name : 'Unknown Company',
         companyLogo,
         categoryName: category ? category.name : 'Uncategorized'
       };
+      if (isPublicScope) {
+        delete mapped.adminProcessTag;
+      }
+      return mapped;
     });
 
     populated.sort((a, b) => {
@@ -97,14 +109,18 @@ router.get('/:id', async (req, res) => {
       companyLogo = `${baseUrl}${companyLogo}`;
     }
 
-    res.json({
+    const responseObj = {
       ...job,
       companyName: company ? company.name : 'Unknown Company',
       companyLogo,
       companyDescription: company ? company.description : '',
       companyWebsite: company ? company.website : '',
       categoryName: category ? category.name : 'Uncategorized'
-    });
+    };
+    if (String(req.query.scope || '').toLowerCase() === 'public') {
+      delete responseObj.adminProcessTag;
+    }
+    res.json(responseObj);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch job from MongoDB Atlas.' });
   }
@@ -148,6 +164,7 @@ router.post('/', async (req, res) => {
       lastDate,
       hrIncentiveFree = 0,
       hrIncentivePaid = 0,
+      adminProcessTag = '',
       status = 'Active'
     } = req.body;
 
@@ -191,6 +208,7 @@ router.post('/', async (req, res) => {
       lastDate: lastDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       hrIncentiveFree: Number(hrIncentiveFree) || 0,
       hrIncentivePaid: Number(hrIncentivePaid) || 0,
+      adminProcessTag: normalizeAdminProcessTag(adminProcessTag),
       status,
       createdAt: new Date().toISOString()
     };
@@ -210,6 +228,9 @@ router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const updateObj = { ...req.body, updatedAt: new Date().toISOString() };
+    if (req.body.adminProcessTag !== undefined) {
+      updateObj.adminProcessTag = normalizeAdminProcessTag(req.body.adminProcessTag);
+    }
     const updated = await JobModel.findOneAndUpdate({ id }, { $set: updateObj }, { new: true }).lean();
 
     if (!updated) {

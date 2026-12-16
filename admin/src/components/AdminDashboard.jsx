@@ -763,6 +763,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const [jobModalOpen, setJobModalOpen] = useState(false);
   const [jobToEdit, setJobToEdit] = useState(null);
+  const [adminJobTagFilter, setAdminJobTagFilter] = useState('all'); // 'all' | 'Manipal' | 'Cracket' | 'unset'
   
   const [bankInfoModal, setBankInfoModal] = useState(null);
 
@@ -5641,6 +5642,40 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </button>
             </div>
 
+            {/* Admin-Only Manipal / Cracket Filter Pills */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+              {[
+                { id: 'all', label: `All Jobs (${jobs.length})`, activeBg: '#0f172a' },
+                { id: 'Manipal', label: `🏛️ Manipal (${jobs.filter(j => String(j.adminProcessTag || '').toLowerCase() === 'manipal').length})`, activeBg: '#1d4ed8' },
+                { id: 'Cracket', label: `⚡ Cracket (${jobs.filter(j => ['cracket', 'crackit'].includes(String(j.adminProcessTag || '').toLowerCase())).length})`, activeBg: '#7c3aed' },
+                { id: 'unset', label: `Not Set (${jobs.filter(j => !j.adminProcessTag).length})`, activeBg: '#475569' }
+              ].map((t) => {
+                const active = adminJobTagFilter === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setAdminJobTagFilter(t.id)}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: '999px',
+                      fontSize: '0.82rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: active ? 'none' : '1px solid #cbd5e1',
+                      background: active ? t.activeBg : '#ffffff',
+                      color: active ? '#ffffff' : '#334155'
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+              <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+                🔒 Admin-only tag (Hidden from HR &amp; Candidates)
+              </span>
+            </div>
+
             <div className="table-container">
               <table className="custom-table">
                 <thead>
@@ -5648,6 +5683,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     <th>Job Title</th>
                     <th>Company</th>
                     <th>Category</th>
+                    <th>Admin Tag 🔒</th>
                     <th>Location</th>
                     <th>Salary</th>
                     <th>Openings</th>
@@ -5656,11 +5692,52 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   </tr>
                 </thead>
                 <tbody>
-                  {jobs.map(job => (
+                  {jobs
+                    .filter((job) => {
+                      const tag = String(job.adminProcessTag || '').trim().toLowerCase();
+                      if (adminJobTagFilter === 'Manipal') return tag === 'manipal';
+                      if (adminJobTagFilter === 'Cracket') return tag === 'cracket' || tag === 'crackit';
+                      if (adminJobTagFilter === 'unset') return !tag;
+                      return true;
+                    })
+                    .map(job => (
                     <tr key={job.id}>
                       <td style={{ fontWeight: 700, color: '#0f172a' }}>{job.title}</td>
                       <td>{job.companyName}</td>
                       <td><span style={{ color: '#2563eb', fontWeight: 600 }}>{job.categoryName}</span></td>
+                      <td>
+                        <select
+                          value={job.adminProcessTag || ''}
+                          onChange={async (e) => {
+                            const nextTag = e.target.value;
+                            try {
+                              setJobs(prev => prev.map(j => j.id === job.id ? { ...j, adminProcessTag: nextTag } : j));
+                              await fetch(`${API_URL}/api/jobs/${job.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ adminProcessTag: nextTag })
+                              });
+                            } catch (err) {
+                              console.error('Error updating admin process tag:', err);
+                            }
+                          }}
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            fontWeight: 700,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                            border: job.adminProcessTag === 'Manipal' ? '1.5px solid #2563eb' : job.adminProcessTag === 'Cracket' ? '1.5px solid #7c3aed' : '1px solid #cbd5e1',
+                            background: job.adminProcessTag === 'Manipal' ? '#eff6ff' : job.adminProcessTag === 'Cracket' ? '#f5f3ff' : '#f8fafc',
+                            color: job.adminProcessTag === 'Manipal' ? '#1d4ed8' : job.adminProcessTag === 'Cracket' ? '#6d28d9' : '#64748b',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value="">Not Set</option>
+                          <option value="Manipal">🏛️ Manipal</option>
+                          <option value="Cracket">⚡ Cracket</option>
+                        </select>
+                      </td>
                       <td>{job.location}</td>
                       <td style={{ color: '#047857', fontWeight: 600 }}>{job.salary}</td>
                       <td style={{ fontWeight: 700 }}>{job.openings}</td>

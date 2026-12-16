@@ -469,7 +469,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
         })
         .catch(err => console.error('Companies fetch error:', err));
 
-      const fetchJobs = fetch(`${API_URL}/api/jobs`)
+      const fetchJobs = fetch(`${API_URL}/api/jobs?scope=public`)
         .then(res => res.ok ? res.json() : null)
         .then(jbs => {
           if (Array.isArray(jbs) && jbs.length > 0) {
@@ -505,7 +505,7 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
 
       let fetchTarget = Promise.resolve();
       if (targetJobId) {
-        fetchTarget = fetch(`${API_URL}/api/jobs/${targetJobId}`)
+        fetchTarget = fetch(`${API_URL}/api/jobs/${targetJobId}?scope=public`)
           .then(res => res.ok ? res.json() : null)
           .then(single => {
             if (single && single.id) {

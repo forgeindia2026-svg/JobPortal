@@ -36,6 +36,7 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
 
   const [hrIncentiveFree, setHrIncentiveFree] = useState('');
   const [hrIncentivePaid, setHrIncentivePaid] = useState('');
+  const [adminProcessTag, setAdminProcessTag] = useState('');
   const [openings, setOpenings] = useState('');
   const [description, setDescription] = useState('');
   const [lastDate, setLastDate] = useState('');
@@ -99,6 +100,7 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
 
       setHrIncentiveFree(jobToEdit.hrIncentiveFree || '');
       setHrIncentivePaid(jobToEdit.hrIncentivePaid || '');
+      setAdminProcessTag(jobToEdit.adminProcessTag || '');
       setOpenings(jobToEdit.openings || '');
       setDescription(jobToEdit.description || '');
       setLastDate(jobToEdit.lastDate || '');
@@ -138,6 +140,7 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
 
       setHrIncentiveFree('');
       setHrIncentivePaid('');
+      setAdminProcessTag('');
       setOpenings('');
       setDescription('');
       setLastDate('');
@@ -218,6 +221,7 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
         hasTraining,
         hrIncentiveFree: Number(hrIncentiveFree) || 0,
         hrIncentivePaid: Number(hrIncentivePaid) || 0,
+        adminProcessTag,
         openings: Number(openings),
         description,
         responsibilities: responsibilities.filter(r => r.trim() !== ''),
@@ -328,6 +332,39 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
                   <option value="Contract">Contract</option>
                   <option value="Internship">Internship</option>
                 </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Admin Tag (Internal Only — Hidden Outside)</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '2px' }}>
+                  {[
+                    { val: '', label: 'None', bg: '#f8fafc', activeBg: '#334155', border: '#cbd5e1', color: '#475569' },
+                    { val: 'Manipal', label: '🏛️ Manipal', bg: '#eff6ff', activeBg: '#1d4ed8', border: '#bfdbfe', color: '#1d4ed8' },
+                    { val: 'Cracket', label: '⚡ Cracket', bg: '#f5f3ff', activeBg: '#7c3aed', border: '#ddd6fe', color: '#6d28d9' }
+                  ].map((opt) => {
+                    const isSelected = (adminProcessTag || '') === opt.val;
+                    return (
+                      <button
+                        key={opt.val || 'none'}
+                        type="button"
+                        onClick={() => setAdminProcessTag(opt.val)}
+                        style={{
+                          flex: 1,
+                          minWidth: '88px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          fontWeight: 800,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          border: isSelected ? `2px solid ${opt.activeBg}` : `1.5px solid ${opt.border}`,
+                          background: isSelected ? opt.activeBg : opt.bg,
+                          color: isSelected ? '#ffffff' : opt.color
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

@@ -110,6 +110,7 @@ const jobSchema = new mongoose.Schema({
     stipend: String
   }],
   openings: Number,
+  adminProcessTag: { type: String, default: '' }, // Admin-only internal tag: '' | 'Manipal' | 'Cracket'
   hrIncentiveAmount: { type: Number, default: 0 },
   hrIncentiveFree: { type: Number, default: 0 },
   hrIncentivePaid: { type: Number, default: 0 },
