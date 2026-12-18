@@ -26,12 +26,15 @@ import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
   filterApplicationsByProcess,
-  isTrainingProcessApp
+  isTrainingProcessApp,
+  isApplicationSelected,
+  isApplicationClosed
 } from '../utils/leaderboardDateFilter';
 import { uploadToCloudinary, fileToBase64 } from '../utils/cloudinary';
 
@@ -1067,7 +1070,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id)) && String(int.status || '').toLowerCase().includes('document'));
         matchesStatus = isDoc || hasDocInt;
       } else if (statusFilter !== 'All') {
-        matchesStatus = app.status === statusFilter;
+        const sLow = String(app.status || '').toLowerCase().trim();
+        const fLow = String(statusFilter || '').toLowerCase().trim();
+        matchesStatus = fLow === 'joined in cracket training'
+          ? (sLow === 'joined in cracket training' || sLow === 'joined in cracked training')
+          : sLow === fLow;
       }
 
       let matchesDate = true;
@@ -2069,6 +2076,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             {/* Leaderboards */}
             {(() => {
               const rawFilteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const rawSelectedFilteredByDate = filterSelectedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const rawClosedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const dateValidApps = rawFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
@@ -2077,45 +2085,53 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               const lbRegularCount = dateValidApps.filter(a => !isTrainingProcessApp(a)).length;
               const lbTrainingCount = dateValidApps.filter(a => isTrainingProcessApp(a)).length;
               const filteredByDate = filterApplicationsByProcess(rawFilteredByDate, leaderboardProcessFilter);
+              const selectedFilteredByDate = filterApplicationsByProcess(rawSelectedFilteredByDate, leaderboardProcessFilter);
               const closedFilteredByDate = filterApplicationsByProcess(rawClosedFilteredByDate, leaderboardProcessFilter);
               const validApps = filterApplicationsByProcess(dateValidApps, leaderboardProcessFilter);
+              const validSelectedApps = selectedFilteredByDate.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
+              });
               const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
               const hrStats = hrs.map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase().trim();
-                const matchCodes = [hrCode].filter(Boolean);
+                const hrAgentCodes = !isAgent && Array.isArray(hr.agentCodes)
+                  ? hr.agentCodes.map(c => String(c).toLowerCase().trim()).filter(c => c && c !== hrCode)
+                  : [];
+                const agentCodeSet = new Set(hrAgentCodes);
 
-                const hrApps = validApps.filter(app => {
+                const matchesDirect = (app) => {
                   const ref = String(app.referredBy || '').toLowerCase().trim();
                   const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
-                  if (isAgent) {
-                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
-                  }
-                  return matchCodes.includes(ref);
-                });
-                const hrClosedApps = validClosedApps.filter(app => {
-                  const ref = String(app.referredBy || '').toLowerCase().trim();
-                  const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
-                  if (isAgent) {
-                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
-                  }
-                  return matchCodes.includes(ref);
-                });
-                const closedApps = hrClosedApps.filter(app => {
-                  const s = String(app.status || '').toLowerCase().trim();
-                  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
-                  if (s.includes('l1') || s.includes('l2')) return false;
-                  return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
-                });
+                  if (isAgent) return ref === hrCode || agentRef === hrCode;
+                  return ref === hrCode;
+                };
+                const matchesOwnedAgent = (app) => !isAgent && agentCodeSet.has(String(app.referredBy || '').toLowerCase().trim());
+
+                const hrApps = validApps.filter(app => matchesDirect(app) || matchesOwnedAgent(app));
+                const directSelApps = validSelectedApps.filter(app => matchesDirect(app) && isApplicationSelected(app));
+                const agentSelApps = validSelectedApps.filter(app => matchesOwnedAgent(app) && isApplicationSelected(app));
+                const selectedApps = [...directSelApps, ...agentSelApps];
+
+                const directCloApps = validClosedApps.filter(app => matchesDirect(app) && isApplicationClosed(app));
+                const agentCloApps = validClosedApps.filter(app => matchesOwnedAgent(app) && isApplicationClosed(app));
+                const closedApps = [...directCloApps, ...agentCloApps];
                 return {
                   ...hr,
                   name: hr.name || 'HR Executive',
                   totalSourced: hrApps.length,
+                  directSelected: directSelApps.length,
+                  agentSelected: agentSelApps.length,
+                  totalSelected: selectedApps.length,
+                  directClosed: directCloApps.length,
+                  agentClosed: agentCloApps.length,
                   totalClosed: closedApps.length
                 };
               });
+              const topSelected = [...hrStats].sort((a, b) => b.totalSelected - a.totalSelected);
               const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
               const rawBranchStats = computeBranchLeaderboardStats(hrs, filteredByDate, isWfhUser ? [] : branchManagers, closedFilteredByDate);
@@ -2648,6 +2664,28 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 <div className="kpi-icon" style={{ background: '#fecaca', color: '#b91c1c' }}><X size={20} /></div>
                 <div><div className="kpi-val">{stats?.applications?.filter(a => ['Rejected', 'Not Interested'].includes(a.status)).length || 0}</div><div className="kpi-label">Rejected</div></div>
               </div>
+              {[
+                { status: 'Joined in Manipal Training', emoji: '🎓', border: '#2563eb', bg: '#eff6ff', iconBg: '#dbeafe', match: (s) => s === 'joined in manipal training' },
+                { status: 'Joined in Cracket Training', emoji: '⚡', border: '#7c3aed', bg: '#f5f3ff', iconBg: '#ede9fe', match: (s) => s === 'joined in cracket training' || s === 'joined in cracked training' },
+                { status: 'Loan Process Finished', emoji: '✅', border: '#059669', bg: '#ecfdf5', iconBg: '#d1fae5', match: (s) => s === 'loan process finished' },
+                { status: 'Loan Process Dropped', emoji: '⚠️', border: '#ea580c', bg: '#fff7ed', iconBg: '#ffedd5', match: (s) => s === 'loan process dropped' },
+                { status: 'Training Dropped', emoji: '🚫', border: '#d97706', bg: '#fffbeb', iconBg: '#fef3c7', match: (s) => s === 'training dropped' }
+              ].map((card) => (
+                <div
+                  key={card.status}
+                  className="kpi-card"
+                  onClick={() => { setActiveTab('applied'); setStatusFilter(card.status); }}
+                  style={{ borderLeft: `4px solid ${card.border}`, background: card.bg, cursor: 'pointer' }}
+                >
+                  <div className="kpi-icon" style={{ background: card.iconBg, fontSize: '1.1rem' }}>{card.emoji}</div>
+                  <div>
+                    <div className="kpi-val">
+                      {stats?.applications?.filter(a => card.match(String(a.status || '').toLowerCase().trim())).length || 0}
+                    </div>
+                    <div className="kpi-label">{card.status}</div>
+                  </div>
+                </div>
+              ))}
               {!isSalaryHr && (
                 <>
                   <div className="kpi-card" onClick={() => { setActiveTab('incentives'); }} style={{ borderLeft: '4px solid #8b5cf6', background: '#f5f3ff', cursor: 'pointer' }}>
@@ -2678,6 +2716,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
             {/* Leaderboards */}
             {(() => {
               const rawFilteredByDate = filterApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const rawSelectedFilteredByDate = filterSelectedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const rawClosedFilteredByDate = filterClosedApplicationsByDate(allApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const dateValidApps = rawFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
@@ -2686,45 +2725,53 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               const lbRegularCount = dateValidApps.filter(a => !isTrainingProcessApp(a)).length;
               const lbTrainingCount = dateValidApps.filter(a => isTrainingProcessApp(a)).length;
               const filteredByDate = filterApplicationsByProcess(rawFilteredByDate, leaderboardProcessFilter);
+              const selectedFilteredByDate = filterApplicationsByProcess(rawSelectedFilteredByDate, leaderboardProcessFilter);
               const closedFilteredByDate = filterApplicationsByProcess(rawClosedFilteredByDate, leaderboardProcessFilter);
               const validApps = filterApplicationsByProcess(dateValidApps, leaderboardProcessFilter);
+              const validSelectedApps = selectedFilteredByDate.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
+              });
               const validClosedApps = closedFilteredByDate.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !app.isEnquiry;
               });
               const hrStats = hrs.map(hr => {
                 const hrCode = String(hr.referralCode || '').toLowerCase().trim();
-                const matchCodes = [hrCode].filter(Boolean);
+                const hrAgentCodes = !isAgent && Array.isArray(hr.agentCodes)
+                  ? hr.agentCodes.map(c => String(c).toLowerCase().trim()).filter(c => c && c !== hrCode)
+                  : [];
+                const agentCodeSet = new Set(hrAgentCodes);
 
-                const hrApps = validApps.filter(app => {
+                const matchesDirect = (app) => {
                   const ref = String(app.referredBy || '').toLowerCase().trim();
                   const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
-                  if (isAgent) {
-                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
-                  }
-                  return matchCodes.includes(ref);
-                });
-                const hrClosedApps = validClosedApps.filter(app => {
-                  const ref = String(app.referredBy || '').toLowerCase().trim();
-                  const agentRef = String(app.referringAgentCode || '').toLowerCase().trim();
-                  if (isAgent) {
-                    return matchCodes.includes(ref) || matchCodes.includes(agentRef);
-                  }
-                  return matchCodes.includes(ref);
-                });
-                const closedApps = hrClosedApps.filter(app => {
-                  const s = String(app.status || '').toLowerCase().trim();
-                  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
-                  if (s.includes('l1') || s.includes('l2')) return false;
-                  return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
-                });
+                  if (isAgent) return ref === hrCode || agentRef === hrCode;
+                  return ref === hrCode;
+                };
+                const matchesOwnedAgent = (app) => !isAgent && agentCodeSet.has(String(app.referredBy || '').toLowerCase().trim());
+
+                const hrApps = validApps.filter(app => matchesDirect(app) || matchesOwnedAgent(app));
+                const directSelApps = validSelectedApps.filter(app => matchesDirect(app) && isApplicationSelected(app));
+                const agentSelApps = validSelectedApps.filter(app => matchesOwnedAgent(app) && isApplicationSelected(app));
+                const selectedApps = [...directSelApps, ...agentSelApps];
+
+                const directCloApps = validClosedApps.filter(app => matchesDirect(app) && isApplicationClosed(app));
+                const agentCloApps = validClosedApps.filter(app => matchesOwnedAgent(app) && isApplicationClosed(app));
+                const closedApps = [...directCloApps, ...agentCloApps];
                 return {
                   ...hr,
                   name: hr.name || 'HR Executive',
                   totalSourced: hrApps.length,
+                  directSelected: directSelApps.length,
+                  agentSelected: agentSelApps.length,
+                  totalSelected: selectedApps.length,
+                  directClosed: directCloApps.length,
+                  agentClosed: agentCloApps.length,
                   totalClosed: closedApps.length
                 };
               });
+              const topSelected = [...hrStats].sort((a, b) => b.totalSelected - a.totalSelected);
               const topClosers = [...hrStats].sort((a, b) => b.totalClosed - a.totalClosed);
               const topSourcers = [...hrStats].sort((a, b) => b.totalSourced - a.totalSourced);
               const rawBranchStats = computeBranchLeaderboardStats(hrs, filteredByDate, isWfhUser ? [] : branchManagers, closedFilteredByDate);
@@ -2853,10 +2900,57 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                       </div>
                     </div>
 
-                    {/* Top Closers Card */}
+                    {/* Top Selected Card (Selected Only) */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners' : isWfhUser ? 'WFH HRs • Selected & Closed' : 'Selected & Closed'})</span>
+                        🏆 Top Selected <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners • Selected' : isWfhUser ? 'WFH HRs • Selected Only' : 'Selected Only'})</span>
+                      </h3>
+                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1.25rem' }}>
+                        {activeRangeSubtext}
+                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '4px' }}>
+                        {topSelected.map((hr, idx) => {
+                          const isMe = String(hr.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase();
+                          const isScored = Number(hr.totalSelected || 0) > 0;
+                          return (
+                            <div key={`sel-${hr.id || idx}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: isMe ? '#eff6ff' : '#f8fafc', border: isMe ? '1px solid #bfdbfe' : '1px solid #f1f5f9', borderRadius: '12px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{
+                                  width: '44px',
+                                  height: '44px',
+                                  borderRadius: '50%',
+                                  overflow: 'hidden',
+                                  border: isScored ? '2px solid #3b82f6' : '2px solid #e2e8f0',
+                                  background: hr.profilePhoto ? '#f8fafc' : '#dbeafe',
+                                  color: '#1d4ed8',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontWeight: '800'
+                                }}>
+                                  {hr.profilePhoto ? <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (hr.name || 'HR').charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    {hr.name}
+                                    {isMe && <span style={{ fontSize: '0.7rem', background: '#dbeafe', color: '#1d4ed8', padding: '2px 6px', borderRadius: '4px', fontWeight: '700' }}>You</span>}
+                                  </div>
+                                  <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                                </div>
+                              </div>
+                              <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.2rem' }}>
+                                {hr.totalSelected || 0}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Top Closers Card (Joined & Closed Only) */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        🤝 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({isAgent ? 'Top Partners • Joined/Closed' : isWfhUser ? 'WFH HRs • Joined & Closed' : 'Joined & Closed'})</span>
                       </h3>
                       <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0', marginBottom: '1.25rem' }}>
                         {activeRangeSubtext}
@@ -2918,7 +3012,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                     {hr.name}
                                     {isMe && <span style={{ fontSize: '0.7rem', background: '#dcfce7', color: '#15803d', padding: '2px 6px', borderRadius: '4px', fontWeight: '700' }}>You</span>}
                                   </div>
-                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span>{hr.referralCode}</span>
+                                    {Number(hr.agentClosed || 0) > 0 && (
+                                      <span style={{ background: '#faf5ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                        🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                               <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>

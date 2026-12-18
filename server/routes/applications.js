@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
 const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
-const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
+const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isSelectedAppStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 
 // In-memory cache for reference metadata to avoid querying 8 collections on every request
 let metaCache = {
@@ -465,7 +465,7 @@ router.post('/', async (req, res) => {
 router.put('/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNotes, rejectionReason, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, updatedBy, updatedByRole, updatedByName, razorpayOrderId, paymentLinkId } = req.body;
+    const { status, adminNotes, rejectionReason, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, updatedBy, updatedByRole, updatedByName, razorpayOrderId, paymentLinkId, selectedDate } = req.body;
 
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
@@ -481,11 +481,11 @@ router.put('/:id/status', async (req, res) => {
       ApplicationModel.findOne(query).lean(),
       updatedBy
         ? UserModel.findOne({
-            $or: [
-              { id: String(updatedBy) },
-              ...(mongoose.Types.ObjectId.isValid(String(updatedBy)) ? [{ _id: new mongoose.Types.ObjectId(String(updatedBy)) }] : [])
-            ]
-          }).select('id name role').lean()
+          $or: [
+            { id: String(updatedBy) },
+            ...(mongoose.Types.ObjectId.isValid(String(updatedBy)) ? [{ _id: new mongoose.Types.ObjectId(String(updatedBy)) }] : [])
+          ]
+        }).select('id name role').lean()
         : Promise.resolve(null),
     ]);
     const previousStatus = previousDoc?.status || '';
@@ -515,15 +515,36 @@ router.put('/:id/status', async (req, res) => {
           updateObj.adminNotes = `Rejected: ${rawReason}`;
         }
       }
-      if (isClosedAppStatus(status)) {
+      const parseSelectedDateIso = (raw) => {
+        const clean = String(raw || '').trim();
+        if (!clean) return null;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+          const d = new Date(`${clean}T12:00:00.000Z`);
+          return isNaN(d.getTime()) ? null : d.toISOString();
+        }
+        const d = new Date(clean);
+        return isNaN(d.getTime()) ? null : d.toISOString();
+      };
+      const overrideSelectedIso = parseSelectedDateIso(selectedDate);
+
+      if (isSelectedAppStatus(status)) {
         const nowIso = new Date().toISOString();
-        updateObj.selectedAt = nowIso;
-        updateObj.closedAt = nowIso;
+        const fallbackSelIso = isSelectedAppStatus(previousStatus) ? (previousDoc?.statusUpdatedAt || null) : null;
+        updateObj.selectedAt = overrideSelectedIso || previousDoc?.selectedAt || fallbackSelIso || nowIso;
+      } else if (isClosedAppStatus(status) || isWalletApproval) {
+        const nowIso = new Date().toISOString();
+        const fallbackClosedIso = (isClosedAppStatus(previousStatus) || isWalletApprovalStatus(previousStatus)) ? (previousDoc?.statusUpdatedAt || null) : null;
+        const effectiveClosedAt = overrideSelectedIso || previousDoc?.closedAt || previousDoc?.selectedAt || fallbackClosedIso || nowIso;
+        const effectiveSelectedAt = overrideSelectedIso || previousDoc?.selectedAt || effectiveClosedAt;
+        updateObj.selectedAt = effectiveSelectedAt;
+        if (isClosedAppStatus(status)) {
+          updateObj.closedAt = effectiveClosedAt;
+        }
         if (isWalletApproval) {
           updateObj.walletApprovedBy = actorUser?.id || updatedBy || '';
           updateObj.walletApprovedByName = actorUser?.name || updatedByName || '';
           updateObj.walletApprovedByRole = resolvedActorRole;
-          updateObj.walletApprovedAt = nowIso;
+          updateObj.walletApprovedAt = previousDoc?.walletApprovedAt || nowIso;
         }
         const effectiveRef = String(referredBy !== undefined ? (referredBy || '') : (previousDoc?.referredBy || '')).trim();
         if (effectiveRef && effectiveRef.toLowerCase() !== 'direct') {
@@ -532,7 +553,7 @@ router.put('/:id/status', async (req, res) => {
           const hrOwner = refUser && ['hr', 'wfh_hr'].includes(refUser.role)
             ? refUser
             : (refUser?.parentHrId ? await UserModel.findOne({ id: refUser.parentHrId }).lean() : null);
-          if (hrOwner && isSalaryModeActiveForDate(hrOwner, nowIso)) {
+          if (hrOwner && isSalaryModeActiveForDate(hrOwner, effectiveClosedAt)) {
             updateObj.incentiveAmount = 0;
           }
         }

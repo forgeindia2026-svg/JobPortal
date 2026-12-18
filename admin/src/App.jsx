@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import AdminNavbar from './components/AdminNavbar';
 import AdminDashboard from './components/AdminDashboard';
@@ -38,6 +38,26 @@ export default function App() {
     localStorage.setItem('admin_user', JSON.stringify(updatedUser));
     setCurrentUser(updatedUser);
   };
+
+  useEffect(() => {
+    const uid = currentUser?.id;
+    if (!uid || uid === 'admin_fixed') return;
+    let cancelled = false;
+    fetch(`${API_URL}/api/auth/me/${encodeURIComponent(uid)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.user) return;
+        const nextUser = { ...currentUser, ...data.user };
+        if (JSON.stringify(nextUser) !== JSON.stringify(currentUser)) {
+          localStorage.setItem('admin_user', JSON.stringify(nextUser));
+          setCurrentUser(nextUser);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   const handleLogin = async (e) => {
     e.preventDefault();

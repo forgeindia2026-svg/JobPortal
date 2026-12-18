@@ -22,11 +22,15 @@ import QuickAttendanceBar from './QuickAttendanceBar';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   getEarliestApplicationTime,
-  getEarliestClosedTime
+  getEarliestSelectedTime,
+  getEarliestClosedTime,
+  isApplicationSelected,
+  isApplicationClosed
 } from '../utils/leaderboardDateFilter';
 
 export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onBack, onLogout }) {
@@ -1543,8 +1547,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             {/* 2 Leadership Boards: Top Applications Received & Top Closers (Branch HRs Only) */}
             {(() => {
               const dateFilteredApps = filterApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
+              const selectedFilteredApps = filterSelectedApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const closedFilteredApps = filterClosedApplicationsByDate(validApplications || [], leaderboardDateFilter, leaderboardCustomMonth);
               const validApps = dateFilteredApps.filter(app => {
+                const s = String(app.status || '').toLowerCase().trim();
+                return s !== 'payment pending' && s !== 'unpaid';
+              });
+              const validSelectedApps = selectedFilteredApps.filter(app => {
                 const s = String(app.status || '').toLowerCase().trim();
                 return s !== 'payment pending' && s !== 'unpaid';
               });
@@ -1557,28 +1566,33 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 const agentCodes = Array.isArray(hr.agentCodes) ? hr.agentCodes.map(c => String(c).toLowerCase().trim()) : [];
                 const matchCodes = [hrCode, ...agentCodes].filter(Boolean);
 
-                const hrApps = validApps.filter(app => {
+                const agentCodeSet = new Set(agentCodes.filter(c => c && c !== hrCode));
+                const isDirectApp = (app) => {
                   const ref = String(app.referredBy || '').toLowerCase().trim();
                   const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
-                  return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
-                });
-                const hrClosedApps = validClosedApps.filter(app => {
-                  const ref = String(app.referredBy || '').toLowerCase().trim();
-                  const appHrCode = String(app.hrCode || app.referringHrCode || '').toLowerCase().trim();
-                  return matchCodes.includes(ref) || (hrCode && appHrCode === hrCode);
-                });
-                const closedApps = hrClosedApps.filter(app => {
-                  const s = String(app.status || '').toLowerCase().trim();
-                  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
-                  if (s.includes('l1') || s.includes('l2')) return false;
-                  return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
-                });
+                  return ref === hrCode || (hrCode && appHrCode === hrCode && !agentCodeSet.has(ref));
+                };
+                const isAgentApp = (app) => agentCodeSet.has(String(app.referredBy || '').toLowerCase().trim());
+
+                const hrApps = validApps.filter(app => isDirectApp(app) || isAgentApp(app));
+                const directSelApps = validSelectedApps.filter(app => isDirectApp(app) && isApplicationSelected(app));
+                const agentSelApps = validSelectedApps.filter(app => isAgentApp(app) && isApplicationSelected(app));
+                const selectedApps = [...directSelApps, ...agentSelApps];
+                const directCloApps = validClosedApps.filter(app => isDirectApp(app) && isApplicationClosed(app));
+                const agentCloApps = validClosedApps.filter(app => isAgentApp(app) && isApplicationClosed(app));
+                const closedApps = [...directCloApps, ...agentCloApps];
                 return {
                   ...hr,
                   name: hr.name || hr.hrName || 'HR Executive',
                   totalSourced: hrApps.length,
+                  directSelected: directSelApps.length,
+                  agentSelected: agentSelApps.length,
+                  totalSelected: selectedApps.length,
+                  directClosed: directCloApps.length,
+                  agentClosed: agentCloApps.length,
                   totalClosed: closedApps.length,
                   earliestSourcedTime: getEarliestApplicationTime(hrApps),
+                  earliestSelectedTime: getEarliestSelectedTime(selectedApps),
                   earliestClosedTime: getEarliestClosedTime(closedApps)
                 };
               });
@@ -1587,6 +1601,12 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   return b.totalSourced - a.totalSourced;
                 }
                 return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+              });
+              const topSelected = [...hrStats].sort((a, b) => {
+                if (b.totalSelected !== a.totalSelected) {
+                  return b.totalSelected - a.totalSelected;
+                }
+                return (a.earliestSelectedTime || Infinity) - (b.earliestSelectedTime || Infinity);
               });
               const topClosers = [...hrStats].sort((a, b) => {
                 if (b.totalClosed !== a.totalClosed) {
@@ -1777,6 +1797,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                                       <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
                                         {hr.referralCode}
                                       </span>
+                                      {Number(hr.agentClosed || 0) > 0 && (
+                                        <span style={{ background: '#faf5ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                          🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -1800,13 +1825,56 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                       )}
                     </div>
 
-                    {/* Top Closers Card */}
+                    {/* Top Selected Card (Selected Only) */}
                     <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
                       <div style={{ marginBottom: '1.25rem' }}>
                         <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                          🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Branch HRs - Selected & Closed)</span>
+                          🏆 Top Selected <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topSelected.length} Branch HRs - Selected Only)</span>
                         </h3>
-                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by selected & closed candidates</p>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by Selected candidates only</p>
+                      </div>
+                      {topSelected.length === 0 ? (
+                        <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found in this branch yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '6px' }}>
+                          {topSelected.map((hr, idx) => {
+                            const isScored = Number(hr.totalSelected || 0) > 0;
+                            return (
+                              <div
+                                key={`sel-${hr.id || idx}`}
+                                onClick={() => handleOpenHrCandidates(hr, 'selected')}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #f1f5f9', cursor: 'pointer', transition: 'all 0.2s ease', userSelect: 'none' }}
+                                title={`Click to view Selected candidates of ${hr.name}`}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: isScored ? '#dbeafe' : '#f1f5f9', color: isScored ? '#1d4ed8' : '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, overflow: 'hidden' }}>
+                                    {hr.profilePhoto ? <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (hr.name || 'H').substring(0, 2).toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem' }}>{hr.name}</div>
+                                    <div style={{ fontSize: '0.75rem', color: '#64748b', fontFamily: 'monospace' }}>{hr.referralCode}</div>
+                                  </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <span style={{ fontSize: '1.05rem', fontWeight: 800, color: isScored ? '#2563eb' : '#94a3b8', background: isScored ? '#dbeafe' : '#f1f5f9', padding: '4px 10px', borderRadius: '8px' }}>
+                                    {hr.totalSelected || 0}
+                                  </span>
+                                  <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>Selected</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Top Closers Card (Joined & Closed Only) */}
+                    <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🤝 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>({topClosers.length} Branch HRs - Joined & Closed)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Ranked by Joined / Closed candidates</p>
                       </div>
                       {topClosers.length === 0 ? (
                         <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No HRs found in this branch yet.</div>
@@ -1898,6 +1966,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                                       <span style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
                                         {hr.referralCode}
                                       </span>
+                                      {Number(hr.agentClosed || 0) > 0 && (
+                                        <span style={{ background: '#faf5ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                          🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 </div>

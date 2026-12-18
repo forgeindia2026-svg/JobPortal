@@ -70,6 +70,18 @@ export default function ItTeamAdminManager({ API_URL, currentUser, userRole = 'a
   const [reviewModal, setReviewModal] = useState(null);
   const [savingReview, setSavingReview] = useState(false);
   const [previewImg, setPreviewImg] = useState('');
+  const [expandedReports, setExpandedReports] = useState({});
+
+  const toggleReportExpand = (key) => {
+    setExpandedReports((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const formatReportDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
 
   const showToast = (type, text) => {
     setToast({ type, text });
@@ -360,67 +372,165 @@ export default function ItTeamAdminManager({ API_URL, currentUser, userRole = 'a
         </button>
       </div>
 
-      {/* REPORTS TABLE */}
+      {/* REPORTS CARD LIST */}
       {subTab === 'reports' && (
-        <div style={{ background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569', borderBottom: '1px solid #e2e8f0' }}>
-                  <th style={{ padding: '10px 12px', width: '50px' }}>S.No</th>
-                  <th style={{ padding: '10px 12px' }}>Date</th>
-                  <th style={{ padding: '10px 12px' }}>IT Member</th>
-                  <th style={{ padding: '10px 12px' }}>Project & Status</th>
-                  <th style={{ padding: '10px 12px' }}>Tasks Completed & Plan</th>
-                  <th style={{ padding: '10px 12px' }}>Demo / Commit Link</th>
-                  <th style={{ padding: '10px 12px' }}>Review</th>
-                  <th style={{ padding: '10px 12px' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr><td colSpan={8} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading reports...</td></tr>
-                ) : filteredReports.length === 0 ? (
-                  <tr><td colSpan={8} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>No IT daily reports found.</td></tr>
-                ) : (
-                  filteredReports.map((r, idx) => {
-                    const rb = REVIEW_BADGE[r.reviewStatus] || REVIEW_BADGE.Submitted;
-                    return (
-                      <tr key={r.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '10px 12px', fontWeight: 700, color: '#64748b' }}>{idx + 1}</td>
-                        <td style={{ padding: '10px 12px', fontWeight: 700 }}>{r.date}</td>
-                        <td style={{ padding: '10px 12px' }}>
-                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{r.itUserName}</div>
-                          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{r.designation} • {r.branch}</div>
-                        </td>
-                        <td style={{ padding: '10px 12px' }}>
-                          <div style={{ fontWeight: 700 }}>{r.projectName}</div>
-                          <div style={{ fontSize: '0.73rem', color: '#2563eb' }}>{r.taskStatus}</div>
-                        </td>
-                        <td style={{ padding: '10px 12px', maxWidth: '320px', whiteSpace: 'pre-wrap' }}>
-                          <div>{r.tasksCompleted}</div>
-                          {r.adminFeedback && <div style={{ fontSize: '0.76rem', color: '#047857', marginTop: '2px', fontWeight: 700 }}>Feedback: {r.adminFeedback}</div>}
-                        </td>
-                        <td style={{ padding: '10px 12px' }}>
-                          {r.demoOrCommitLink ? <a href={r.demoOrCommitLink} target="_blank" rel="noreferrer" style={{ fontSize: '0.78rem', color: '#2563eb', fontWeight: 700 }}>🔗 Link</a> : <span style={{ color: '#cbd5e1' }}>—</span>}
-                        </td>
-                        <td style={{ padding: '10px 12px' }}>
-                          <span style={{ padding: '3px 9px', borderRadius: '14px', fontSize: '0.73rem', fontWeight: 700, background: rb.bg, color: rb.color, border: `1px solid ${rb.border}` }}>
-                            {r.reviewStatus || 'Submitted'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 12px' }}>
-                          <button type="button" onClick={() => setReviewModal({ ...r, reviewStatus: r.reviewStatus || 'Reviewed', adminFeedback: r.adminFeedback || '' })} style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}>
-                            ✅ Review
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {loading ? (
+            <div style={{ background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '2.5rem', textAlign: 'center', color: '#94a3b8' }}>
+              Loading reports...
+            </div>
+          ) : filteredReports.length === 0 ? (
+            <div style={{ background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '2.5rem', textAlign: 'center', color: '#94a3b8' }}>
+              No IT daily reports found.
+            </div>
+          ) : (
+            filteredReports.map((r, idx) => {
+              const rb = REVIEW_BADGE[r.reviewStatus] || REVIEW_BADGE.Submitted;
+              const rowKey = r.id || r._id || `${r.date}-${idx}`;
+              const isExpanded = Boolean(expandedReports[rowKey]);
+              const summaryText = String(r.tasksCompleted || '').trim();
+              const isLongText = summaryText.length > 280 || summaryText.split('\n').length > 4;
+              const taskStatusLower = String(r.taskStatus || '').toLowerCase();
+              const taskPill = taskStatusLower.includes('complete') || taskStatusLower.includes('done')
+                ? { bg: '#dcfce7', color: '#15803d', border: '#bbf7d0' }
+                : taskStatusLower.includes('block')
+                ? { bg: '#fee2e2', color: '#b91c1c', border: '#fecaca' }
+                : { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' };
+
+              return (
+                <div
+                  key={rowKey}
+                  style={{
+                    background: '#fff',
+                    borderRadius: '14px',
+                    border: '1px solid #e2e8f0',
+                    padding: '16px 20px',
+                    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+                  }}
+                >
+                  {/* Top Metadata Bar */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <span style={{ background: '#f1f5f9', color: '#475569', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '8px', whiteSpace: 'nowrap' }}>
+                        #{idx + 1}
+                      </span>
+                      <span style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', fontWeight: 700, fontSize: '0.8rem', padding: '4px 10px', borderRadius: '8px', whiteSpace: 'nowrap' }}>
+                        📅 {formatReportDate(r.date)}
+                      </span>
+                      <div>
+                        <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', lineHeight: 1.2 }}>{r.itUserName}</div>
+                        <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>
+                          {r.designation || 'IT Team'}{r.branch ? ` • ${r.branch}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ padding: '4px 10px', borderRadius: '14px', fontSize: '0.75rem', fontWeight: 700, background: rb.bg, color: rb.color, border: `1px solid ${rb.border}`, whiteSpace: 'nowrap' }}>
+                        {r.reviewStatus || 'Submitted'}
+                      </span>
+                      {r.demoOrCommitLink && (
+                        <a
+                          href={r.demoOrCommitLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '0.76rem', color: '#2563eb', fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap' }}
+                        >
+                          🔗 Demo / Link
+                        </a>
+                      )}
+                      {r.proofImage && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewImg(r.proofImage)}
+                          style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '0.76rem', color: '#334155', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                        >
+                          🖼️ Proof
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setReviewModal({ ...r, reviewStatus: r.reviewStatus || 'Reviewed', adminFeedback: r.adminFeedback || '' })}
+                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        ✅ Review
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Project & Progress Row */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px', paddingBottom: '10px', borderBottom: '1px solid #f1f5f9' }}>
+                    <span style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.86rem' }}>
+                      📁 {r.projectName || 'General IT Work'}
+                    </span>
+                    {r.taskStatus && (
+                      <span style={{ padding: '2px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: taskPill.bg, color: taskPill.color, border: `1px solid ${taskPill.border}`, whiteSpace: 'nowrap' }}>
+                        {r.taskStatus}
+                      </span>
+                    )}
+                    {r.hoursWorked && (
+                      <span style={{ padding: '2px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: '#f1f5f9', color: '#475569', whiteSpace: 'nowrap' }}>
+                        ⏱️ {r.hoursWorked} hrs
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Full-Width Readable Work Summary */}
+                  <div style={{ marginTop: '10px', background: '#f8fafc', border: '1px solid #f1f5f9', borderRadius: '10px', padding: '12px 14px' }}>
+                    <div
+                      style={{
+                        fontSize: '0.87rem',
+                        lineHeight: 1.6,
+                        color: '#334155',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                        ...(!isExpanded && isLongText
+                          ? {
+                              display: '-webkit-box',
+                              WebkitLineClamp: 4,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden'
+                            }
+                          : {})
+                      }}
+                    >
+                      {summaryText || 'No summary provided.'}
+                    </div>
+                    {isLongText && (
+                      <button
+                        type="button"
+                        onClick={() => toggleReportExpand(rowKey)}
+                        style={{
+                          marginTop: '6px',
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: '#2563eb',
+                          fontWeight: 700,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isExpanded ? 'Show Less ▲' : 'Read Full Report ▼'}
+                      </button>
+                    )}
+                  </div>
+
+                  {r.blockers && (
+                    <div style={{ marginTop: '8px', padding: '8px 12px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fde68a', fontSize: '0.8rem', color: '#92400e', fontWeight: 600 }}>
+                      ⚠️ Blockers: {r.blockers}
+                    </div>
+                  )}
+
+                  {r.adminFeedback && (
+                    <div style={{ marginTop: '8px', padding: '8px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: '0.8rem', color: '#065f46', fontWeight: 700 }}>
+                      💬 Admin Feedback: {r.adminFeedback}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
@@ -502,12 +612,22 @@ export default function ItTeamAdminManager({ API_URL, currentUser, userRole = 'a
 
       {/* REVIEW REPORT MODAL */}
       {reviewModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div style={{ background: '#fff', borderRadius: '16px', maxWidth: '440px', width: '100%', padding: '1.5rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, fontWeight: 800 }}>Review IT Report • {reviewModal.itUserName}</h3>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} onClick={() => setReviewModal(null)}>
+          <div style={{ background: '#fff', borderRadius: '16px', maxWidth: '540px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontWeight: 800, color: '#0f172a' }}>Review IT Report • {reviewModal.itUserName}</h3>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
+                  {formatReportDate(reviewModal.date)} • {reviewModal.projectName} ({reviewModal.taskStatus})
+                </div>
+              </div>
               <button type="button" onClick={() => setReviewModal(null)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
             </div>
+            {reviewModal.tasksCompleted && (
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px', fontSize: '0.83rem', lineHeight: 1.55, color: '#334155', whiteSpace: 'pre-wrap', maxHeight: '220px', overflowY: 'auto', marginBottom: '12px' }}>
+                {reviewModal.tasksCompleted}
+              </div>
+            )}
             <form onSubmit={handleSaveReview} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <select value={reviewModal.reviewStatus} onChange={(e) => setReviewModal({ ...reviewModal, reviewStatus: e.target.value })} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700 }}>
                 <option value="Reviewed">Reviewed (Approved)</option>

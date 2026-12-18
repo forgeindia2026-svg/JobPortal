@@ -20,20 +20,32 @@ function isWalletApprovalStatus(status) {
   );
 }
 
+function isSelectedAppStatus(status) {
+  const s = String(status || '').toLowerCase().trim();
+  if (!s || s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
+    return false;
+  }
+  return ['selected', 'final selected'].includes(s) || s.includes('select');
+}
+
 function isClosedAppStatus(status) {
   const s = String(status || '').toLowerCase().trim();
-  if (s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
+  if (
+    !s ||
+    isSelectedAppStatus(s) ||
+    s.includes('l1') ||
+    s.includes('l2') ||
+    s.includes('drop') ||
+    s.includes('reject') ||
+    s.includes('cancel') ||
+    s.includes('not interested')
+  ) {
     return false;
   }
   return (
-    s.includes('select') ||
-    s.includes('closed') ||
-    s.includes('join') ||
-    s.includes('hired') ||
-    s.includes('convert') ||
-    s.includes('enroll') ||
-    s.includes('loan process finished') ||
-    s.includes('process finished')
+    s === 'joined in manipal training' ||
+    s === 'joined in cracket training' ||
+    s === 'joined in cracked training'
   );
 }
 
@@ -101,6 +113,7 @@ module.exports = {
   WALLET_APPROVER_ROLES,
   normalizeHrPayType,
   isWalletApprovalStatus,
+  isSelectedAppStatus,
   isClosedAppStatus,
   isSalaryModeActiveForDate,
   resolveHrIncentiveForApp,

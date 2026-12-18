@@ -43,13 +43,17 @@ import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
   filterApplicationsByProcess,
   isTrainingProcessApp,
+  isApplicationSelected,
+  isApplicationClosed,
   getEarliestApplicationTime,
+  getEarliestSelectedTime,
   getEarliestClosedTime
 } from '../utils/leaderboardDateFilter';
 
@@ -898,6 +902,28 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [statusModalApp, setStatusModalApp] = useState(null);
   const [newAppStatus, setNewAppStatus] = useState('');
   const [adminNoteInput, setAdminNoteInput] = useState('');
+  const [selectedDateInput, setSelectedDateInput] = useState('');
+
+  useEffect(() => {
+    if (!statusModalApp) {
+      setSelectedDateInput('');
+      return;
+    }
+    const raw = statusModalApp.selectedAt || statusModalApp.closedAt || '';
+    if (!raw) {
+      setSelectedDateInput('');
+      return;
+    }
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) {
+      setSelectedDateInput('');
+      return;
+    }
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    setSelectedDateInput(`${y}-${m}-${day}`);
+  }, [statusModalApp]);
 
   const [hrModalOpen, setHrModalOpen] = useState(false);
   const [hrToEdit, setHrToEdit] = useState(null);
@@ -1438,6 +1464,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           adminNotes: adminNoteInput,
           rejectionReason: isRejected ? cleanReason : '',
           referredBy: selectedHrRef,
+          ...(selectedDateInput ? { selectedDate: selectedDateInput } : {}),
           updatedBy: currentUser?.id || currentUser?._id || '',
           updatedByRole: currentUser?.role || 'admin',
           updatedByName: currentUser?.name || 'Admin'
@@ -2365,8 +2392,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const hrAllCandidates = useMemo(() => {
     if (!selectedHrForCandidates) return [];
     const refCode = String(selectedHrForCandidates.referralCode || '').trim().toLowerCase();
-    return validApplications.filter(app => String(app.referredBy || '').trim().toLowerCase() === refCode);
-  }, [selectedHrForCandidates, validApplications]);
+    const hrId = String(selectedHrForCandidates.id || selectedHrForCandidates._id || '').trim();
+    const fromHr = Array.isArray(selectedHrForCandidates.agentCodes) ? selectedHrForCandidates.agentCodes.map(c => String(c).toLowerCase().trim()) : [];
+    const fromAll = (allAgents || [])
+      .filter(ag => hrId && String(ag.parentHrId || '').trim() === hrId && ag.referralCode)
+      .map(ag => String(ag.referralCode).toLowerCase().trim());
+    const matchCodes = new Set([refCode, ...fromHr, ...fromAll].filter(Boolean));
+    return validApplications.filter(app => matchCodes.has(String(app.referredBy || '').trim().toLowerCase()));
+  }, [selectedHrForCandidates, validApplications, allAgents]);
 
   const hrFilteredCandidates = useMemo(() => {
     if (!selectedHrForCandidates) return [];
@@ -2389,21 +2422,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
           if (!isDoc && !hasDocInt) return false;
         } else if (filterLower === 'selected_closed' || filterLower === 'selected & closed') {
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
-          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
-            !s.includes('l1') && !s.includes('l2') &&
-            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
-          if (!isFinalSel && !isFinalClo) return false;
+          if (!isApplicationSelected(app) && !isApplicationClosed(app)) return false;
         } else if (filterLower === 'selected') {
-          // Strictly final selection only - never include L1/L2
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
-          if (!isFinalSel) return false;
+          if (!isApplicationSelected(app)) return false;
         } else if (filterLower === 'closed') {
-          // Strictly closed / joined only - never include select or l1 selected
-          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
-            !s.includes('l1') && !s.includes('l2') &&
-            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
-          if (!isFinalClo) return false;
+          if (!isApplicationClosed(app)) return false;
         } else if (filterLower === 'rejected') {
           const isRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (!isRej) return false;
@@ -2447,19 +2470,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       return isDocStatus || hasDocInt;
     };
 
-    // Strictly final selected (excludes L1 and L2 interview clearances)
-    const isSel = (app) => {
-      const s = String(app.status || '').toLowerCase().trim();
-      if (s.includes('l1') || s.includes('l2')) return false;
-      return ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
-    };
+    // Strictly final selected (excludes L1, L2, Dropped)
+    const isSel = (app) => isApplicationSelected(app);
 
-    // Strictly closed (excludes select/l1/l2)
-    const isClo = (app) => {
-      const s = String(app.status || '').toLowerCase().trim();
-      if (isSel(app) || s.includes('l1') || s.includes('l2')) return false;
-      return ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined');
-    };
+    // Strictly closed / joined (excludes Selected, L1, L2, Dropped)
+    const isClo = (app) => isApplicationClosed(app);
 
     const isRej = (app) => {
       const s = String(app.status || '').toLowerCase().trim();
@@ -4784,6 +4799,36 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </div>
               </div>
 
+              {[
+                { status: 'Joined in Manipal Training', emoji: '🎓', bg: '#eff6ff', border: '#93c5fd', iconBg: '#dbeafe', color: '#1e3a8a', match: (s) => s === 'joined in manipal training' },
+                { status: 'Joined in Cracket Training', emoji: '⚡', bg: '#f5f3ff', border: '#c4b5fd', iconBg: '#ede9fe', color: '#4c1d95', match: (s) => s === 'joined in cracket training' || s === 'joined in cracked training' },
+                { status: 'Loan Process Finished', emoji: '✅', bg: '#ecfdf5', border: '#6ee7b7', iconBg: '#d1fae5', color: '#065f46', match: (s) => s === 'loan process finished' },
+                { status: 'Loan Process Dropped', emoji: '⚠️', bg: '#fff7ed', border: '#fdba74', iconBg: '#ffedd5', color: '#9a3412', match: (s) => s === 'loan process dropped' },
+                { status: 'Training Dropped', emoji: '🚫', bg: '#fffbeb', border: '#fcd34d', iconBg: '#fef3c7', color: '#92400e', match: (s) => s === 'training dropped' }
+              ].map((card) => (
+                <div
+                  key={card.status}
+                  className="kpi-card"
+                  onClick={() => { setActiveTab('applications'); setAppStatusFilter(card.status); }}
+                  style={{
+                    background: card.bg, border: `1px solid ${card.border}`, cursor: 'pointer',
+                    transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', alignItems: 'center', gap: '16px'
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
+                >
+                  <div className="kpi-icon" style={{ background: card.iconBg, fontSize: '1.25rem' }}>
+                    {card.emoji}
+                  </div>
+                  <div>
+                    <div className="kpi-val" style={{ color: card.color }}>
+                      {validApplications.filter(a => card.match(String(a.status || '').toLowerCase().trim())).length}
+                    </div>
+                    <div className="kpi-label" style={{ color: card.color, opacity: 0.85, fontWeight: 600 }}>{card.status}</div>
+                  </div>
+                </div>
+              ))}
+
               <div 
                 className="kpi-card" 
                 onClick={() => setActiveTab('jobs')}
@@ -4951,10 +4996,12 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
             {(() => {
               const dateFilteredLeaderboardApps = filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+              const dateFilteredSelectedApps = filterSelectedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
               const dateFilteredClosedApps = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
               const lbRegularCount = dateFilteredLeaderboardApps.filter(a => !isTrainingProcessApp(a)).length;
               const lbTrainingCount = dateFilteredLeaderboardApps.filter(a => isTrainingProcessApp(a)).length;
               const filteredLeaderboardApps = filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
+              const filteredSelectedApps = filterApplicationsByProcess(dateFilteredSelectedApps, leaderboardProcessFilter);
               const filteredClosedApps = filterApplicationsByProcess(dateFilteredClosedApps, leaderboardProcessFilter);
 
               const hrStats = hrs
@@ -4964,26 +5011,47 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   return (hr.processType || 'regular') === leaderboardProcessFilter;
                 })
                 .map(hr => {
-                const hrCode = String(hr.referralCode || '').toLowerCase();
-                const hrApps = filteredLeaderboardApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
-                const hrClosedApps = filteredClosedApps.filter(app => String(app.referredBy || '').toLowerCase() === hrCode);
-                const closedApps = hrClosedApps.filter(app => {
-                  const s = String(app.status || '').toLowerCase().trim();
-                  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
-                  if (s.includes('l1') || s.includes('l2')) return false;
-                  const isSel = ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
-                  const isClo = isCandidateClosedForIncentive(app) || ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired');
-                  return isSel || isClo;
+                const hrCode = String(hr.referralCode || '').toLowerCase().trim();
+                const hrId = String(hr.id || hr._id || '').trim();
+                const fromHrAgents = Array.isArray(hr.agentCodes) ? hr.agentCodes.map(c => String(c).toLowerCase().trim()) : [];
+                const fromAllAgents = (allAgents || [])
+                  .filter(ag => hrId && String(ag.parentHrId || '').trim() === hrId && ag.referralCode)
+                  .map(ag => String(ag.referralCode).toLowerCase().trim());
+                const agentCodeSet = new Set([...fromHrAgents, ...fromAllAgents].filter(c => c && c !== hrCode));
+
+                const hrApps = filteredLeaderboardApps.filter(app => {
+                  const ref = String(app.referredBy || '').toLowerCase().trim();
+                  return ref === hrCode || agentCodeSet.has(ref);
                 });
+                const directSelApps = filteredSelectedApps.filter(app => String(app.referredBy || '').toLowerCase().trim() === hrCode && isApplicationSelected(app));
+                const agentSelApps = filteredSelectedApps.filter(app => agentCodeSet.has(String(app.referredBy || '').toLowerCase().trim()) && isApplicationSelected(app));
+                const selectedApps = [...directSelApps, ...agentSelApps];
+
+                const directCloApps = filteredClosedApps.filter(app => String(app.referredBy || '').toLowerCase().trim() === hrCode && isApplicationClosed(app));
+                const agentCloApps = filteredClosedApps.filter(app => agentCodeSet.has(String(app.referredBy || '').toLowerCase().trim()) && isApplicationClosed(app));
+                const closedApps = [...directCloApps, ...agentCloApps];
+
                 return {
                   ...hr,
                   totalSourced: hrApps.length,
+                  directSelected: directSelApps.length,
+                  agentSelected: agentSelApps.length,
+                  totalSelected: selectedApps.length,
+                  directClosed: directCloApps.length,
+                  agentClosed: agentCloApps.length,
                   totalClosed: closedApps.length,
                   earliestSourcedTime: getEarliestApplicationTime(hrApps),
+                  earliestSelectedTime: getEarliestSelectedTime(selectedApps),
                   earliestClosedTime: getEarliestClosedTime(closedApps)
                 };
               });
 
+              const topSelected = [...hrStats].sort((a,b) => {
+                if (b.totalSelected !== a.totalSelected) {
+                  return b.totalSelected - a.totalSelected;
+                }
+                return (a.earliestSelectedTime || Infinity) - (b.earliestSelectedTime || Infinity);
+              });
               const topClosers = [...hrStats].sort((a,b) => {
                 if (b.totalClosed !== a.totalClosed) {
                   return b.totalClosed - a.totalClosed;
@@ -5406,23 +5474,23 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                       </div>
                     </div>
 
-                    {/* Card 3: Top Closers Card */}
+                    {/* Card 3: Top Selected Card (Selected Only) */}
                     <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
                       <div style={{ marginBottom: '1.25rem' }}>
                         <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                          🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topClosers.length} HRs - Selected & Closed)</span>
+                          🏆 Top Selected <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topSelected.length} HRs - Selected Only)</span>
                         </h3>
                         <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
-                          {activeRangeSubtext} • Click HR to view candidates
+                          {activeRangeSubtext} • Click HR to view selected candidates
                         </p>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '6px' }}>
-                        {topClosers.map((hr, idx) => {
-                          const isScored = Number(hr.totalClosed || 0) > 0;
+                        {topSelected.map((hr, idx) => {
+                          const isScored = Number(hr.totalSelected || 0) > 0;
                           return (
                             <div
-                              key={hr.id || idx}
-                              onClick={() => handleOpenHrCandidates(hr, 'selected_closed')}
+                              key={`sel-${hr.id || idx}`}
+                              onClick={() => handleOpenHrCandidates(hr, 'selected')}
                               style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -5436,10 +5504,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 userSelect: 'none'
                               }}
                               onMouseEnter={(e) => {
-                                e.currentTarget.style.background = '#ecfdf5';
-                                e.currentTarget.style.borderColor = '#a7f3d0';
+                                e.currentTarget.style.background = '#eff6ff';
+                                e.currentTarget.style.borderColor = '#bfdbfe';
                                 e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
                               }}
                               onMouseLeave={(e) => {
                                 e.currentTarget.style.background = '#f8fafc';
@@ -5447,7 +5515,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 e.currentTarget.style.transform = 'translateY(0)';
                                 e.currentTarget.style.boxShadow = 'none';
                               }}
-                              title={`Click to view all closed/selected candidates of ${hr.name}`}
+                              title={`Click to view Selected candidates of ${hr.name}`}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                                 <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -5497,7 +5565,126 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                                 </div>
                                 <div>
                                   <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
-                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span>{hr.referralCode}</span>
+                                    {Number(hr.agentSelected || 0) > 0 && (
+                                      <span style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700 }}>
+                                        Direct: {hr.directSelected || 0} • Agent: {hr.agentSelected} • Total: {hr.totalSelected}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center' }}>
+                                <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.25rem' }}>
+                                  {hr.totalSelected || 0}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Card 4: Top Closers Card (Joined & Closed Only) */}
+                    <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ marginBottom: '1.25rem' }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          🤝 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>({topClosers.length} HRs - Joined & Closed)</span>
+                        </h3>
+                        <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>
+                          {activeRangeSubtext} • Click HR to view closed candidates
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '358px', overflowY: 'auto', paddingRight: '6px' }}>
+                        {topClosers.map((hr, idx) => {
+                          const isScored = Number(hr.totalClosed || 0) > 0;
+                          return (
+                            <div
+                              key={hr.id || idx}
+                              onClick={() => handleOpenHrCandidates(hr, 'closed')}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px',
+                                background: '#f8fafc',
+                                borderRadius: '12px',
+                                border: '1px solid #f1f5f9',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                userSelect: 'none'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.background = '#ecfdf5';
+                                e.currentTarget.style.borderColor = '#a7f3d0';
+                                e.currentTarget.style.transform = 'translateY(-2px)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.background = '#f8fafc';
+                                e.currentTarget.style.borderColor = '#f1f5f9';
+                                e.currentTarget.style.transform = 'translateY(0)';
+                                e.currentTarget.style.boxShadow = 'none';
+                              }}
+                              title={`Click to view Closed / Joined candidates of ${hr.name}`}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                  <div style={{
+                                    width: '48px',
+                                    height: '48px',
+                                    borderRadius: '50%',
+                                    overflow: 'hidden',
+                                    boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                                    border: isScored ? (idx === 0 ? '2px solid #eab308' : idx === 1 ? '2px solid #94a3b8' : idx === 2 ? '2px solid #f97316' : '2px solid #e2e8f0') : '2px solid #e2e8f0',
+                                    background: hr.profilePhoto ? '#f8fafc' : (isScored ? (idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9') : '#f1f5f9'),
+                                    color: hr.profilePhoto ? '#0f172a' : (isScored ? (idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b') : '#64748b'),
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: '800',
+                                    fontSize: '1.15rem'
+                                  }}>
+                                    {hr.profilePhoto ? (
+                                      <img src={hr.profilePhoto} alt={hr.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                      (hr.name || 'HR').charAt(0).toUpperCase()
+                                    )}
+                                  </div>
+                                  {isScored && (
+                                    <div style={{
+                                      position: 'absolute',
+                                      bottom: '-2px',
+                                      right: '-4px',
+                                      minWidth: '20px',
+                                      height: '20px',
+                                      padding: '0 4px',
+                                      borderRadius: '10px',
+                                      background: idx === 0 ? 'linear-gradient(135deg, #eab308, #ca8a04)' : idx === 1 ? 'linear-gradient(135deg, #94a3b8, #64748b)' : idx === 2 ? 'linear-gradient(135deg, #f97316, #ea580c)' : '#64748b',
+                                      color: '#ffffff',
+                                      fontSize: '0.65rem',
+                                      fontWeight: '800',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      border: '2px solid #ffffff',
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                                    }}>
+                                      #{idx + 1}
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '1rem' }}>{hr.name}</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span>{hr.referralCode}</span>
+                                    {Number(hr.agentClosed || 0) > 0 && (
+                                      <span style={{ background: '#faf5ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700 }}>
+                                        🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -10516,18 +10703,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   const ref = String(a.referredBy || '').toLowerCase().trim();
                   return pCode && ref === pCode;
                 });
-                const closedApps = pApps.filter(a => {
-                  const s = String(a.status || '').toLowerCase().trim();
-                  return ['selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired'].includes(s) || s.includes('select');
-                });
+                const selectedApps = pApps.filter(isApplicationSelected);
+                const closedApps = pApps.filter(isApplicationClosed);
                 return {
                   ...p,
                   totalSourced: pApps.length,
+                  totalSelected: selectedApps.length,
                   totalClosed: closedApps.length
                 };
               });
 
               const topPartnerSourcers = [...partnerStats].sort((a,b) => b.totalSourced - a.totalSourced);
+              const topPartnerSelected = [...partnerStats].sort((a,b) => b.totalSelected - a.totalSelected);
               const topPartnerClosers = [...partnerStats].sort((a,b) => b.totalClosed - a.totalClosed);
 
               return (
@@ -10577,12 +10764,57 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     </div>
                   </div>
 
-                  {/* Card 2: Top Closers (Partners) */}
+                  {/* Card 2: Top Selected (Partners) */}
                   <div style={{ background: '#fff', borderRadius: '14px', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
                       <div>
-                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>🏆 Top Closers (Partners)</h4>
-                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Ranked by selected / closed candidates</span>
+                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>🏆 Top Selected (Partners)</h4>
+                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Ranked by Selected candidates only</span>
+                      </div>
+                      <span style={{ background: '#eff6ff', color: '#2563eb', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                        {topPartnerSelected.length} Partners
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {topPartnerSelected.slice(0, 5).map((partner, idx) => {
+                        const parentHr = hrs.find(h => String(h.id || h._id) === String(partner.parentHrId)) ||
+                          hrs.find(h => Array.isArray(h.agentCodes) && h.agentCodes.map(c => String(c).toLowerCase()).includes(String(partner.referralCode || '').toLowerCase()));
+                        return (
+                          <div
+                            key={`psel-${partner.id || idx}`}
+                            onClick={() => { setSelectedHrForCandidates(partner); setHrCandidateSearch(''); setHrCandidateStatusFilter('selected'); }}
+                            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: '#f8fafc', borderRadius: '10px', cursor: 'pointer' }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: idx === 0 ? '#fef08a' : '#dbeafe', color: idx === 0 ? '#a16207' : '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem' }}>
+                                {idx + 1}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem' }}>{partner.name}</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                  <span style={{ fontSize: '0.72rem', color: '#b45309', fontWeight: 600 }}>{partner.referralCode}</span>
+                                  {parentHr && (
+                                    <span style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 700 }}>• HR: {parentHr.name}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <span style={{ fontWeight: 800, color: '#2563eb', fontSize: '1rem' }}>{partner.totalSelected}</span>
+                              <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Selected</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Card 3: Top Closers (Partners) */}
+                  <div style={{ background: '#fff', borderRadius: '14px', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>🤝 Top Closers (Partners)</h4>
+                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Ranked by Joined / Closed candidates</span>
                       </div>
                       <span style={{ background: '#ecfdf5', color: '#059669', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
                         {topPartnerClosers.length} Closers
@@ -10595,7 +10827,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         return (
                           <div
                             key={partner.id || idx}
-                            onClick={() => { setSelectedHrForCandidates(partner); setHrCandidateSearch(''); setHrCandidateStatusFilter('all'); }}
+                            onClick={() => { setSelectedHrForCandidates(partner); setHrCandidateSearch(''); setHrCandidateStatusFilter('closed'); }}
                             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: '#f8fafc', borderRadius: '10px', cursor: 'pointer' }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -12772,6 +13004,21 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="Rejected">Rejected</option>
                 </select>
               </div>
+
+              {(isCandidateSelected(newAppStatus) || selectedDateInput) && (
+                <div className="form-group">
+                  <label className="form-label">Selection / Seal Date (Optional)</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={selectedDateInput}
+                    onChange={e => setSelectedDateInput(e.target.value)}
+                  />
+                  <small style={{ color: '#64748b', fontSize: '0.75rem', display: 'block', marginTop: '4px' }}>
+                    Leave blank for new selection (uses today). Pick a date to keep or fix the ★ FIC CLOSED ★ stamp date.
+                  </small>
+                </div>
+              )}
 
               <div className="form-group">
                 <label className="form-label">Recruiter Notes for Candidate</label>

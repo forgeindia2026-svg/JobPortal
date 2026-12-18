@@ -1,31 +1,32 @@
 // Utility for dynamic date filtering across Web & Mobile Leaderboards
 
-export const CANONICAL_CLOSED_STATUSES = [
+export const CANONICAL_SELECTED_STATUSES = [
   'selected',
-  'closed',
-  'joined',
-  'joined manipal',
-  'converted',
-  'hired',
-  'enrollment'
+  'final selected'
 ];
+
+export const CANONICAL_CLOSED_STATUSES = [
+  'joined in manipal training',
+  'joined in cracket training',
+  'joined in cracked training'
+];
+
+export function isApplicationSelected(app) {
+  if (!app) return false;
+  const s = String(app.status || '').toLowerCase().trim();
+  if (!s || s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
+    return false;
+  }
+  return CANONICAL_SELECTED_STATUSES.includes(s) || s.includes('select');
+}
 
 export function isApplicationClosed(app) {
   if (!app) return false;
   const s = String(app.status || '').toLowerCase().trim();
-  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) {
+  if (!s || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
     return false;
   }
-  if (s.includes('l1') || s.includes('l2')) return false;
-  return (
-    CANONICAL_CLOSED_STATUSES.includes(s) ||
-    s.includes('select') ||
-    s.includes('closed') ||
-    s.includes('joined') ||
-    s.includes('hired') ||
-    s.includes('convert') ||
-    s.includes('enroll')
-  );
+  return CANONICAL_CLOSED_STATUSES.includes(s);
 }
 
 /**
@@ -179,6 +180,20 @@ export function getEarliestApplicationTime(apps = []) {
 }
 
 /**
+ * Extract earliest selected application timestamp from a list of selected applications
+ */
+export function getEarliestSelectedTime(apps = []) {
+  let earliest = Infinity;
+  (apps || []).forEach(a => {
+    const d = getApplicationSelectedDate(a);
+    if (d && d.getTime() < earliest) {
+      earliest = d.getTime();
+    }
+  });
+  return earliest;
+}
+
+/**
  * Extract earliest closed application timestamp from a list of closed applications
  */
 export function getEarliestClosedTime(apps = []) {
@@ -214,11 +229,22 @@ export function getApplicationDate(app) {
 }
 
 /**
- * Extract a valid JavaScript Date representing when an application was closed / selected
+ * Extract a valid JavaScript Date representing when an application was marked Selected
+ */
+export function getApplicationSelectedDate(app) {
+  if (!app) return null;
+  const raw = app.selectedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Extract a valid JavaScript Date representing when an application was closed / joined training
  */
 export function getApplicationClosedDate(app) {
   if (!app) return null;
-  const raw = app.selectedAt || app.closedAt || app.joinedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
+  const raw = app.closedAt || app.selectedAt || app.joinedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
   if (!raw) return null;
   const d = new Date(raw);
   return isNaN(d.getTime()) ? null : d;
@@ -289,7 +315,52 @@ export function filterApplicationsByDate(applications = [], filterId = 'overall'
 }
 
 /**
- * Filter an array of applications specifically for Top Closers based on when status was updated to Selected/Closed
+ * Filter an array of applications specifically for Top Selected based on when status was updated to Selected
+ */
+export function filterSelectedApplicationsByDate(applications = [], filterId = 'overall', selectedMonthYear = '') {
+  if (!Array.isArray(applications) || applications.length === 0) return [];
+  if (!filterId || filterId === 'overall') return applications;
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+  const endOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+  const startOf7Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+  const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const endOfThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+  const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+
+  return applications.filter(app => {
+    const appDate = getApplicationSelectedDate(app);
+    if (!appDate) return filterId === 'overall';
+
+    switch (filterId) {
+      case 'today':
+        return appDate >= startOfToday && appDate <= endOfToday;
+      case 'yesterday':
+        return appDate >= startOfYesterday && appDate <= endOfYesterday;
+      case 'last_7_days':
+        return appDate >= startOf7Days && appDate <= endOfToday;
+      case 'this_month':
+        return appDate >= startOfThisMonth && appDate <= endOfThisMonth;
+      case 'last_month':
+        return appDate >= startOfLastMonth && appDate <= endOfLastMonth;
+      case 'month_wise': {
+        if (!selectedMonthYear) return true;
+        const [targetYear, targetMonth] = selectedMonthYear.split('-').map(Number);
+        if (!targetYear || !targetMonth) return true;
+        return appDate.getFullYear() === targetYear && (appDate.getMonth() + 1) === targetMonth;
+      }
+      default:
+        return true;
+    }
+  });
+}
+
+/**
+ * Filter an array of applications specifically for Top Closers based on when status was updated to Closed/Joined
  */
 export function filterClosedApplicationsByDate(applications = [], filterId = 'overall', selectedMonthYear = '') {
   if (!Array.isArray(applications) || applications.length === 0) return [];

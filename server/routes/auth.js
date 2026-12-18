@@ -71,6 +71,75 @@ router.post('/register', async (req, res) => {
   }
 });
 
+const buildAuthUserPayload = (user, candProfile) => ({
+  id: user.id,
+  candidateId: candProfile ? candProfile.id : null,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  mobile: user.mobile || (candProfile ? candProfile.mobile : ''),
+  location: user.location || (candProfile ? candProfile.location : ''),
+  qualification: user.qualification || (candProfile ? candProfile.qualification : ''),
+  experience: user.experience || (candProfile ? candProfile.experience : ''),
+  skills: user.skills || (candProfile ? candProfile.skills : []),
+  resumeUrl: candProfile ? candProfile.resumeUrl : '',
+  referralCode: user.referralCode || '',
+  parentHrId: user.parentHrId || null,
+  branch: user.branch || '',
+  branchManagerId: user.branchManagerId || null,
+  teamLeaderId: user.teamLeaderId || null,
+  tlAssignedAt: user.tlAssignedAt || null,
+  tlHistory: Array.isArray(user.tlHistory) ? user.tlHistory : [],
+  canAccessManipalPayout: Boolean(user.canAccessManipalPayout || false),
+  canAccessQrCode: Boolean(user.canAccessQrCode || false),
+  canAccessEnquiryLink: Boolean(user.canAccessEnquiryLink || false),
+  allowedBanks: Array.isArray(user.allowedBanks) ? user.allowedBanks : [],
+  allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
+  isFollowUpHr: Boolean(user.isFollowUpHr || false),
+  followUpAssignedSources: Array.isArray(user.followUpAssignedSources) ? user.followUpAssignedSources : [],
+  designation: user.designation || '',
+  baseSalary: Number(user.baseSalary) || 0,
+  hrPayType: user.hrPayType === 'salary' ? 'salary' : 'training',
+  salaryModeChangedAt: user.salaryModeChangedAt || null,
+  approvalStatus: user.approvalStatus || 'approved'
+});
+
+// GET /api/auth/me/:id (Sync logged-in staff/user profile on refresh without re-login)
+router.get('/me/:id', async (req, res) => {
+  try {
+    const rawId = String(req.params.id || '').trim();
+    if (!rawId) return res.status(400).json({ error: 'User ID is required.' });
+    if (rawId === 'admin_fixed') {
+      return res.json({
+        user: {
+          id: 'admin_fixed',
+          candidateId: null,
+          name: 'Super Admin',
+          email: 'admin@forgeindiaconnect.in',
+          role: 'admin',
+          mobile: '6369406416',
+          referralCode: 'ADMIN'
+        }
+      });
+    }
+    const mongoose = require('mongoose');
+    const query = {
+      $or: [
+        { id: rawId },
+        ...(mongoose.Types.ObjectId.isValid(rawId) ? [{ _id: new mongoose.Types.ObjectId(rawId) }] : [])
+      ]
+    };
+    const user = await UserModel.findOne(query).lean();
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    const candProfile = await CandidateModel.findOne({
+      $or: [{ userId: user.id }, { email: user.email }]
+    }).lean();
+    res.json({ user: buildAuthUserPayload(user, candProfile) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load user profile.' });
+  }
+});
+
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
@@ -147,38 +216,7 @@ router.post('/login', async (req, res) => {
 
     res.json({
       message: 'Login successful',
-      user: {
-        id: user.id,
-        candidateId: candProfile ? candProfile.id : null,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        mobile: user.mobile || (candProfile ? candProfile.mobile : ''),
-        location: user.location || (candProfile ? candProfile.location : ''),
-        qualification: user.qualification || (candProfile ? candProfile.qualification : ''),
-        experience: user.experience || (candProfile ? candProfile.experience : ''),
-        skills: user.skills || (candProfile ? candProfile.skills : []),
-        resumeUrl: candProfile ? candProfile.resumeUrl : '',
-        referralCode: user.referralCode || '',
-        parentHrId: user.parentHrId || null,
-        branch: user.branch || '',
-        branchManagerId: user.branchManagerId || null,
-        teamLeaderId: user.teamLeaderId || null,
-        tlAssignedAt: user.tlAssignedAt || null,
-        tlHistory: Array.isArray(user.tlHistory) ? user.tlHistory : [],
-        canAccessManipalPayout: Boolean(user.canAccessManipalPayout || false),
-        canAccessQrCode: Boolean(user.canAccessQrCode || false),
-        canAccessEnquiryLink: Boolean(user.canAccessEnquiryLink || false),
-        allowedBanks: Array.isArray(user.allowedBanks) ? user.allowedBanks : [],
-        allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
-        isFollowUpHr: Boolean(user.isFollowUpHr || false),
-        followUpAssignedSources: Array.isArray(user.followUpAssignedSources) ? user.followUpAssignedSources : [],
-        designation: user.designation || '',
-        baseSalary: Number(user.baseSalary) || 0,
-        hrPayType: user.hrPayType === 'salary' ? 'salary' : 'training',
-        salaryModeChangedAt: user.salaryModeChangedAt || null,
-        approvalStatus: user.approvalStatus || 'approved'
-      }
+      user: buildAuthUserPayload(user, candProfile)
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to authenticate user.' });
