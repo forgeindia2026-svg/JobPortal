@@ -309,9 +309,9 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
           {/* OFFICE / WFH Mode Pill */}
           <button
             type="button"
-            disabled={checkedIn}
+            disabled={checkedIn || checkedOut}
             onClick={() => setWorkMode((m) => (m === 'Office' ? 'Work From Home' : 'Office'))}
-            title={checkedIn ? 'Work mode locked during active session' : 'Click to switch Office / Work From Home'}
+            title={(checkedIn || checkedOut) ? 'Work mode locked for today' : 'Click to switch Office / Work From Home'}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -323,12 +323,12 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
               color: isWfh ? '#1d4ed8' : '#047857',
               fontSize: '0.78rem',
               fontWeight: 800,
-              cursor: checkedIn ? 'default' : 'pointer'
+              cursor: (checkedIn || checkedOut) ? 'default' : 'pointer'
             }}
           >
             {isWfh ? <Home size={14} /> : <Building2 size={14} />}
             <span>{isWfh ? 'WORK FROM HOME' : 'OFFICE'}</span>
-            {!checkedIn && <span style={{ fontSize: '0.7rem', opacity: 0.75 }}>⇄</span>}
+            {!checkedIn && !checkedOut && <span style={{ fontSize: '0.7rem', opacity: 0.75 }}>⇄</span>}
           </button>
 
           {/* Stopwatch Timer Pill */}
@@ -407,30 +407,30 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
         }}>
           <button
             type="button"
-            disabled={checkedIn || actionLoading}
+            disabled={checkedIn || checkedOut || actionLoading}
             onClick={() => openGpsCameraModal('in')}
             style={{
               flex: 1,
               height: '40px',
               borderRadius: '10px',
               border: 'none',
-              background: checkedIn
+              background: (checkedIn || checkedOut)
                 ? 'transparent'
                 : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-              color: checkedIn ? '#94a3b8' : '#ffffff',
+              color: (checkedIn || checkedOut) ? '#94a3b8' : '#ffffff',
               fontWeight: 800,
               fontSize: '0.84rem',
               letterSpacing: '0.4px',
-              cursor: checkedIn ? 'not-allowed' : 'pointer',
+              cursor: (checkedIn || checkedOut) ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              boxShadow: checkedIn ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
+              boxShadow: (checkedIn || checkedOut) ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
             }}
           >
             <CheckCircle2 size={16} />
-            <span>{checkedOut ? 'RE-IN' : 'IN'}</span>
+            <span>{checkedOut ? 'CHECKED OUT' : 'IN'}</span>
           </button>
 
           <button

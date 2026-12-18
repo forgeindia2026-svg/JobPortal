@@ -848,7 +848,7 @@ export default function HrAttendanceSalaryManager({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '240px' }}>
-                {!myStatus?.checkedIn && (
+                {!myStatus?.checkedIn && !myStatus?.checkedOut && !myStatus?.todayRecord?.checkOutAt && (
                   <select
                     value={workMode}
                     onChange={(e) => setWorkMode(e.target.value)}
@@ -892,6 +892,22 @@ export default function HrAttendanceSalaryManager({
                   }}>
                     ⏳ Checking Attendance Status...
                   </div>
+                ) : (!myStatus?.checkedIn && (myStatus?.checkedOut || myStatus?.todayRecord?.checkOutAt)) ? (
+                  <div
+                    style={{
+                      padding: '12px 18px',
+                      borderRadius: '10px',
+                      border: '1px solid rgba(148, 163, 184, 0.45)',
+                      background: 'rgba(255, 255, 255, 0.12)',
+                      color: '#cbd5e1',
+                      fontWeight: 800,
+                      fontSize: '0.92rem',
+                      textAlign: 'center',
+                      cursor: 'not-allowed'
+                    }}
+                  >
+                    ✓ Checked Out for Today
+                  </div>
                 ) : !myStatus?.checkedIn ? (
                   <button
                     type="button"
@@ -914,7 +930,7 @@ export default function HrAttendanceSalaryManager({
                     }}
                   >
                     <LogIn size={18} />
-                    {actionLoading ? 'Marking...' : (myStatus?.todayRecord?.checkOutAt ? 'Re-Login / Check In' : 'Login / Check In Now')}
+                    {actionLoading ? 'Marking...' : 'Login / Check In Now'}
                   </button>
                 ) : (
                   <button

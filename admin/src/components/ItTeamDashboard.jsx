@@ -100,6 +100,9 @@ export default function ItTeamDashboard({ API_URL, currentUser, sidebarOpen, set
 
   useEffect(() => {
     loadItData();
+    const onAttUpdate = () => loadItData();
+    window.addEventListener('fic-attendance-updated', onAttUpdate);
+    return () => window.removeEventListener('fic-attendance-updated', onAttUpdate);
   }, [selectedMonth, currentUser?.id]);
 
   const handleFileProof = (e) => {
@@ -340,7 +343,7 @@ export default function ItTeamDashboard({ API_URL, currentUser, sidebarOpen, set
                   onClick={() => setActiveTab('attendance')}
                   style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.14)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
                 >
-                  {attSummary?.checkedIn ? '🟢 Checked In' : '📸 Login / Attendance'}
+                  {attSummary?.checkedIn ? '🟢 Checked In' : (attSummary?.checkedOut || attSummary?.todayRecord?.checkOutAt) ? '🔴 Checked Out' : '📸 Login / Attendance'}
                 </button>
               </div>
             </div>

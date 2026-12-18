@@ -376,6 +376,9 @@ router.post('/attendance/check-in', async (req, res) => {
       if (alreadyActive) {
         return res.status(400).json({ error: 'Already logged in (checked in) for today.', record });
       }
+      if (record.checkOutAt || sessions.some((s) => Boolean(s.checkOutAt))) {
+        return res.status(400).json({ error: 'Already checked out for today. Re-check-in is not allowed.', record });
+      }
       sessions.push({
         checkInAt: nowIso,
         checkOutAt: '',
