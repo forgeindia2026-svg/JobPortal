@@ -1069,6 +1069,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
         const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id)) && String(int.status || '').toLowerCase().includes('document'));
         matchesStatus = isDoc || hasDocInt;
+      } else if (statusFilter === 'Selected') {
+        matchesStatus = isApplicationSelected(app);
+      } else if (statusFilter === 'Closed') {
+        matchesStatus = isApplicationClosed(app);
       } else if (statusFilter !== 'All') {
         const sLow = String(app.status || '').toLowerCase().trim();
         const fLow = String(statusFilter || '').toLowerCase().trim();
@@ -2658,7 +2662,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
               </div>
               <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Selected'); }} style={{ borderLeft: '4px solid #059669', background: '#ecfdf5', cursor: 'pointer' }}>
                 <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#047857' }}><CheckCircle size={20} /></div>
-                <div><div className="kpi-val">{stats?.applications?.filter(a => ['Selected', 'Converted', 'Hired'].includes(a.status)).length || 0}</div><div className="kpi-label">Selected</div></div>
+                <div><div className="kpi-val">{stats?.applications?.filter(isApplicationSelected).length || 0}</div><div className="kpi-label">Selected</div></div>
+              </div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Closed'); }} style={{ borderLeft: '4px solid #4f46e5', background: '#eef2ff', cursor: 'pointer' }}>
+                <div className="kpi-icon" style={{ background: '#e0e7ff', color: '#4338ca', fontSize: '1.1rem' }}>🤝</div>
+                <div><div className="kpi-val">{stats?.applications?.filter(isApplicationClosed).length || 0}</div><div className="kpi-label">Closed</div></div>
               </div>
               <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Rejected'); }} style={{ borderLeft: '4px solid #ef4444', background: '#fef2f2', cursor: 'pointer' }}>
                 <div className="kpi-icon" style={{ background: '#fecaca', color: '#b91c1c' }}><X size={20} /></div>
@@ -3341,6 +3349,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Closed">🤝 Closed</option>
                   <option value="Joined in Manipal Training">🎓 Joined in Manipal Training</option>
                   <option value="Joined in Cracket Training">⚡ Joined in Cracket Training</option>
                   <option value="Loan Process Finished">✅ Loan Process Finished</option>
@@ -3771,6 +3780,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                             >
                               <option value="Scheduled">Scheduled</option>
                               <option value="Selected">Selected</option>
+                  <option value="Closed">🤝 Closed</option>
                               <option value="Rejected">Rejected</option>
                               <option value="Document Submitted">Document Submitted</option>
                               <option value="L1 Selected">L1 Selected</option>
@@ -5525,6 +5535,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Closed">🤝 Closed</option>
                   <option value="Loan Process Dropped">⚠️ Loan Process Dropped</option>
                   <option value="Training Dropped">⚠️ Training Dropped</option>
                   <option value="Rejected">Rejected</option>

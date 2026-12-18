@@ -359,7 +359,12 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
   }, [applications]);
 
   const selectedCount = useMemo(
-    () => applications.filter((a) => ['Selected', 'Converted'].includes(a.status)).length,
+    () => applications.filter(isApplicationSelected).length,
+    [applications]
+  );
+
+  const closedCount = useMemo(
+    () => applications.filter(isApplicationClosed).length,
     [applications]
   );
 
@@ -436,7 +441,9 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
         );
         matchesStatus = isDoc || hasDocInt;
       } else if (filterLower === 'selected') {
-        matchesStatus = ['selected', 'converted'].includes(s);
+        matchesStatus = isApplicationSelected(app);
+      } else if (filterLower === 'closed') {
+        matchesStatus = isApplicationClosed(app);
       } else if (filterLower === 'rejected') {
         matchesStatus = ['rejected', 'not interested'].includes(s);
       } else if (filterLower === 'interview') {
@@ -831,6 +838,35 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                     <div>
                       <div className="kpi-val" style={{ color: '#064e3b' }}>{selectedCount}</div>
                       <div className="kpi-label" style={{ color: '#064e3b', opacity: 0.8, fontWeight: 600 }}>Selected</div>
+                    </div>
+                  </div>
+
+                  {/* 6b. Closed (Joined Manipal / Cracket) */}
+                  <div
+                    className="kpi-card"
+                    onClick={() => {
+                      setBranchFilter('all');
+                      setTlFilter('all');
+                      setHrFilter('all');
+                      setStatusFilter('closed');
+                      setDateFilter('all');
+                      setAppSearch('');
+                      setActiveTab('applied');
+                    }}
+                    style={{
+                      background: '#eef2ff', border: '1px solid #818cf8', cursor: 'pointer',
+                      transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', alignItems: 'center', gap: '16px'
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
+                    title="Click to view Closed candidates (Joined Manipal / Cracket)"
+                  >
+                    <div className="kpi-icon" style={{ background: '#e0e7ff', color: '#4f46e5', fontSize: '1.25rem' }}>
+                      🤝
+                    </div>
+                    <div>
+                      <div className="kpi-val" style={{ color: '#312e81' }}>{closedCount}</div>
+                      <div className="kpi-label" style={{ color: '#312e81', opacity: 0.85, fontWeight: 700 }}>Closed</div>
                     </div>
                   </div>
 
@@ -1978,7 +2014,8 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                     <option value="interview">Interview Scheduled</option>
                     <option value="l1 selected">L1 Selected</option>
                     <option value="l2 selected">L2 Selected</option>
-                    <option value="selected">Selected / Placed ({selectedCount})</option>
+                    <option value="selected">Selected ({selectedCount})</option>
+                    <option value="closed">🤝 Closed ({closedCount})</option>
                     <option value="offer released">Offer Released</option>
                     <option value="joined">Joined</option>
                     <option value="hold">Hold</option>

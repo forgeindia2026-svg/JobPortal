@@ -1043,7 +1043,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     { value: 'Loan Process Finished', label: '✅ Loan Process Finished' },
     { value: 'Loan Process Dropped', label: '⚠️ Loan Process Dropped' },
     { value: 'Training Dropped', label: '⚠️ Training Dropped' },
-    { value: 'Closed', label: 'Closed' },
+    { value: 'Closed', label: '🤝 Closed' },
     { value: 'Joined Manipal', label: 'Joined Manipal' },
     { value: 'Rejected', label: 'Rejected' }
   ];
@@ -2351,8 +2351,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         return procStatuses.includes(s) && !s.includes('interview') && !s.includes('document');
       }
       if (tLow === 'selected') {
-        const selStatuses = ['selected', 'converted'];
-        return selStatuses.includes((app.status || '').toLowerCase());
+        return isApplicationSelected(app);
+      }
+      if (tLow === 'closed') {
+        return isApplicationClosed(app);
       }
       if (tLow === 'document submission') {
         const s = (app.status || '').toLowerCase().trim();
@@ -4775,8 +4777,27 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <CheckCircle size={22} />
                 </div>
                 <div>
-                  <div className="kpi-val" style={{ color: '#064e3b' }}>{validApplications.filter(a => ['Selected', 'Converted'].includes(a.status)).length}</div>
+                  <div className="kpi-val" style={{ color: '#064e3b' }}>{validApplications.filter(isApplicationSelected).length}</div>
                   <div className="kpi-label" style={{ color: '#064e3b', opacity: 0.8, fontWeight: 600 }}>Selected</div>
+                </div>
+              </div>
+
+              <div 
+                className="kpi-card" 
+                onClick={() => { setActiveTab('applications'); setAppStatusFilter('Closed'); }}
+                style={{
+                  background: '#eef2ff', border: '1px solid #818cf8', cursor: 'pointer',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', alignItems: 'center', gap: '16px'
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
+              >
+                <div className="kpi-icon" style={{ background: '#e0e7ff', color: '#4f46e5', fontSize: '1.25rem' }}>
+                  🤝
+                </div>
+                <div>
+                  <div className="kpi-val" style={{ color: '#312e81' }}>{validApplications.filter(isApplicationClosed).length}</div>
+                  <div className="kpi-label" style={{ color: '#312e81', opacity: 0.85, fontWeight: 700 }}>Closed</div>
                 </div>
               </div>
 

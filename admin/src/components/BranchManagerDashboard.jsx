@@ -65,12 +65,12 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   };
 
   useEffect(() => {
-    fetch(`${API_URL}/api/companies`).then(r => r.json()).then(d => setCompanies(Array.isArray(d) ? d : [])).catch(() => {});
-    fetch(`${API_URL}/api/jobs`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : [])).catch(() => {});
+    fetch(`${API_URL}/api/companies`).then(r => r.json()).then(d => setCompanies(Array.isArray(d) ? d : [])).catch(() => { });
+    fetch(`${API_URL}/api/jobs`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : [])).catch(() => { });
     fetch(`${API_URL}/api/ads/suggestions?branch=${cleanManagerBranch}`)
       .then(r => r.json())
       .then(d => setAdSuggestions(Array.isArray(d) ? d : []))
-      .catch(() => {});
+      .catch(() => { });
     fetchInterviews();
   }, [API_URL, cleanManagerBranch]);
 
@@ -394,7 +394,9 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
         if (!procStatuses.includes(s) || s.includes('interview') || s.includes('document')) return false;
       } else if (f === 'selected') {
-        if (!['selected', 'converted', 'joined'].includes(s)) return false;
+        if (!isApplicationSelected(app)) return false;
+      } else if (f === 'closed') {
+        if (!isApplicationClosed(app)) return false;
       } else if (f === 'document submission') {
         const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
         if (!isDoc) return false;
@@ -504,8 +506,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       if (int.candidateId && candIds.has(String(int.candidateId))) return true;
       if (int.branch && String(int.branch).toLowerCase().includes(bmBranch)) return true;
       if (int.location && String(int.location).toLowerCase().includes(bmBranch)) return true;
-      
-      const app = (applications || []).find(a => 
+
+      const app = (applications || []).find(a =>
         (int.applicationId && String(a.id) === String(int.applicationId)) ||
         (int.candidateId && String(a.candidateId) === String(int.candidateId))
       );
@@ -524,7 +526,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
       if (intStatus.includes('document')) return false;
 
-      const app = applications.find(a => 
+      const app = applications.find(a =>
         (int.applicationId && String(a.id) === String(int.applicationId)) ||
         (int.candidateId && String(a.candidateId) === String(int.candidateId))
       );
@@ -548,7 +550,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (intStatus.includes('document')) return true;
-        const app = applications.find(a => 
+        const app = applications.find(a =>
           (int.applicationId && String(a.id) === String(int.applicationId)) ||
           (int.candidateId && String(a.candidateId) === String(int.candidateId))
         );
@@ -558,7 +560,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (['selected', 'hired', 'converted'].includes(intStatus)) return true;
-        const app = applications.find(a => 
+        const app = applications.find(a =>
           (int.applicationId && String(a.id) === String(int.applicationId)) ||
           (int.candidateId && String(a.candidateId) === String(int.candidateId))
         );
@@ -568,7 +570,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
       list = branchInterviewsList.filter(int => {
         const intStatus = String(int.status || '').toLowerCase().trim();
         if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return true;
-        const app = applications.find(a => 
+        const app = applications.find(a =>
           (int.applicationId && String(a.id) === String(int.applicationId)) ||
           (int.candidateId && String(a.candidateId) === String(int.candidateId))
         );
@@ -612,7 +614,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
     };
 
     const getScore = (item) => {
-      const app = applications.find(a => 
+      const app = applications.find(a =>
         (item.applicationId && String(a.id) === String(item.applicationId)) ||
         (item.candidateId && String(a.candidateId) === String(item.candidateId))
       );
@@ -1272,8 +1274,26 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                     <CheckCircle size={18} color="#059669" />
                   </div>
                 </div>
-                <div className="dashboard-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#064e3b' }}>{branchClosedApps.length}</div>
+                <div className="dashboard-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#064e3b' }}>{validApplications.filter(isApplicationSelected).length}</div>
                 <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#047857', fontWeight: 600 }}>Successful Placements</span>
+              </div>
+
+              {/* 6b. Closed (Joined Manipal / Cracket) */}
+              <div
+                className="dashboard-kpi-card"
+                style={{ background: '#eef2ff', border: '1px solid #818cf8', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', cursor: 'pointer', transition: 'transform 0.2s ease' }}
+                onClick={() => { handleTabChange('applications'); setAppStatusFilter('Closed'); }}
+                onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-2px)'}
+                onMouseLeave={e => e.currentTarget.style.transform = 'none'}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <span className="dashboard-kpi-title" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#312e81', textTransform: 'uppercase' }}>Closed</span>
+                  <div className="dashboard-kpi-icon-box" style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#e0e7ff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem' }}>
+                    🤝
+                  </div>
+                </div>
+                <div className="dashboard-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#312e81' }}>{validApplications.filter(isApplicationClosed).length}</div>
+                <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#4338ca', fontWeight: 600 }}>Joined Manipal / Cracket</span>
               </div>
 
               {/* 6. Rejected */}
@@ -1473,8 +1493,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                             const badgeStyle = kind === 'selected'
                               ? { bg: '#dcfce7', color: '#15803d', border: '#86efac' }
                               : kind === 'enrollment'
-                              ? { bg: '#ede9fe', color: '#6d28d9', border: '#c4b5fd' }
-                              : { bg: '#cffafe', color: '#0e7490', border: '#67e8f9' };
+                                ? { bg: '#ede9fe', color: '#6d28d9', border: '#c4b5fd' }
+                                : { bg: '#cffafe', color: '#0e7490', border: '#67e8f9' };
 
                             return (
                               <tr key={app.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -2724,7 +2744,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <option value="under review">Under Review</option>
                   <option value="interview scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
-                  <option value="selected">Selected / Joined</option>
+                  <option value="selected">Selected</option>
+                  <option value="Closed">🤝 Closed</option>
                   <option value="rejected">Rejected</option>
                 </select>
               </div>
@@ -2963,7 +2984,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                     </tr>
                   ) : (
                     displayedInterviews.map((int, index) => {
-                      const app = applications.find(a => 
+                      const app = applications.find(a =>
                         (int.applicationId && String(a.id) === String(int.applicationId)) ||
                         (int.candidateId && String(a.candidateId) === String(int.candidateId))
                       );
@@ -2981,19 +3002,19 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                           const parts = rawDate.split('T')[0].split('-');
                           if (parts.length === 3) {
                             return parseInt(parts[0], 10) === now.getFullYear() &&
-                                   parseInt(parts[1], 10) - 1 === now.getMonth() &&
-                                   parseInt(parts[2], 10) === now.getDate();
+                              parseInt(parts[1], 10) - 1 === now.getMonth() &&
+                              parseInt(parts[2], 10) === now.getDate();
                           }
                         }
                         const d = new Date(rawDate);
                         return !isNaN(d.getTime()) &&
-                               d.getFullYear() === now.getFullYear() &&
-                               d.getMonth() === now.getMonth() &&
-                               d.getDate() === now.getDate();
+                          d.getFullYear() === now.getFullYear() &&
+                          d.getMonth() === now.getMonth() &&
+                          d.getDate() === now.getDate();
                       })();
 
                       return (
-                        <tr 
+                        <tr
                           key={int.id || int._id}
                           style={{
                             background: isToday ? 'rgba(34, 197, 94, 0.05)' : undefined,
@@ -3230,7 +3251,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             API_URL={API_URL}
             currentUser={currentUser}
             onUpdateApplication={(updatedApp) => {
-              setApplications(prev => prev.map(a => 
+              setApplications(prev => prev.map(a =>
                 (String(a.id) === String(updatedApp.id) || String(a._id) === String(updatedApp._id))
                   ? { ...a, ...updatedApp }
                   : a
