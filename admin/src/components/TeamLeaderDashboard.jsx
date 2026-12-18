@@ -265,7 +265,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
       hrApps = hrApps.filter(app => {
         const s = String(app.status || '').toLowerCase().trim();
         if (s.includes('l1') || s.includes('l2')) return false;
-        return s.includes('select');
+        return s.includes('select') || s === 'loan process finished';
       });
     }
     setActiveTab('team_hrs');

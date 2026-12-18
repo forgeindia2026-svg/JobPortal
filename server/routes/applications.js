@@ -540,6 +540,11 @@ router.put('/:id/status', async (req, res) => {
         if (isClosedAppStatus(status)) {
           updateObj.closedAt = effectiveClosedAt;
         }
+      }
+
+      if (isClosedAppStatus(status) || isWalletApproval) {
+        const nowIso = new Date().toISOString();
+        const effectiveCheckAt = updateObj.closedAt || updateObj.selectedAt || nowIso;
         if (isWalletApproval) {
           updateObj.walletApprovedBy = actorUser?.id || updatedBy || '';
           updateObj.walletApprovedByName = actorUser?.name || updatedByName || '';
@@ -553,7 +558,7 @@ router.put('/:id/status', async (req, res) => {
           const hrOwner = refUser && ['hr', 'wfh_hr'].includes(refUser.role)
             ? refUser
             : (refUser?.parentHrId ? await UserModel.findOne({ id: refUser.parentHrId }).lean() : null);
-          if (hrOwner && isSalaryModeActiveForDate(hrOwner, effectiveClosedAt)) {
+          if (hrOwner && isSalaryModeActiveForDate(hrOwner, effectiveCheckAt)) {
             updateObj.incentiveAmount = 0;
           }
         }

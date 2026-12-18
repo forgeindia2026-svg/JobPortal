@@ -2,7 +2,8 @@
 
 export const CANONICAL_SELECTED_STATUSES = [
   'selected',
-  'final selected'
+  'final selected',
+  'loan process finished'
 ];
 
 export const CANONICAL_CLOSED_STATUSES = [

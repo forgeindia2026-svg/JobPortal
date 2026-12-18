@@ -1387,7 +1387,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                 if (!s || s.includes('l1') || s.includes('l2')) return false;
                 if (s.includes('document')) return 'document';
                 if (s.includes('enroll')) return 'enrollment';
-                if (s === 'selected' || s === 'final selected' || s.includes('select') || s === 'closed' || s === 'joined' || s === 'hired' || s === 'converted' || s === 'joined manipal') return 'selected';
+                if (s === 'selected' || s === 'final selected' || s === 'loan process finished' || s.includes('select') || s === 'closed' || s === 'joined' || s === 'hired' || s === 'converted' || s === 'joined manipal') return 'selected';
                 return false;
               };
 

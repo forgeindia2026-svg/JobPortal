@@ -137,7 +137,7 @@ const getBankAppCategoryStatus = (app, interviewsList = []) => {
   if (['closed', 'joined', 'joined manipal', 'converted', 'hired'].includes(s)) return 'closed';
 
   // 3. Selected (Final Selection only, NOT L1 / L2 interview rounds)
-  if (!s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')))) return 'selected';
+  if (!s.includes('l1') && !s.includes('l2') && (['selected', 'final selected', 'loan process finished'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')))) return 'selected';
 
   // 3. Document Submission / Verification
   const hasDocInterview = (interviewsList || []).some(i => {
@@ -2411,7 +2411,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         if (filterLower === 'processing') {
           const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending', 'interview scheduled', 'scheduled', 'l1 selected', 'l2 selected'];
           const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
+          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected', 'loan process finished'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
           const isFinalClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined');
           const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;

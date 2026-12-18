@@ -25,7 +25,7 @@ function isSelectedAppStatus(status) {
   if (!s || s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
     return false;
   }
-  return ['selected', 'final selected'].includes(s) || s.includes('select');
+  return ['selected', 'final selected', 'loan process finished'].includes(s) || s.includes('select');
 }
 
 function isClosedAppStatus(status) {
