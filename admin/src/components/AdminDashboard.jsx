@@ -938,11 +938,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [incentiveSaving, setIncentiveSaving] = useState(false);
   const [incentiveError, setIncentiveError] = useState('');
 
-  // Candidate is closed: Only when closed, joined, converted, or hired (Selected candidates are NOT closed)
+  // Candidate is closed: Only when closed, joined, converted, or hired (Selected / Dropped candidates are NOT closed)
   const isCandidateClosedForIncentive = (app) => {
     if (!app) return false;
     const s = String(app.status || '').toLowerCase().trim();
-    if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
+    if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select') || s.includes('drop')) return false;
 
     return [
       'closed',
@@ -1015,6 +1015,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     { value: 'Joined in Manipal Training', label: '🎓 Joined in Manipal Training' },
     { value: 'Joined in Cracket Training', label: '⚡ Joined in Cracket Training' },
     { value: 'Loan Process Finished', label: '✅ Loan Process Finished' },
+    { value: 'Loan Process Dropped', label: '⚠️ Loan Process Dropped' },
+    { value: 'Training Dropped', label: '⚠️ Training Dropped' },
     { value: 'Closed', label: 'Closed' },
     { value: 'Joined Manipal', label: 'Joined Manipal' },
     { value: 'Rejected', label: 'Rejected' }
@@ -1808,7 +1810,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
   const docSubmissionCount = useMemo(() => {
     const ids = new Set();
-    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
     validApplications.forEach(a => {
       const s = String(a.status || '').toLowerCase().trim();
       if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return;
@@ -2327,7 +2329,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       }
       if (tLow === 'document submission') {
         const s = (app.status || '').toLowerCase().trim();
-        const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+        const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
         if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
         const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
         const hasDocInterview = (interviews || []).some(int => (String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
@@ -2381,7 +2383,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;
         } else if (filterLower === 'document submission' || filterLower === 'document submitted' || filterLower === 'document') {
-          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
           if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
           const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
           const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
@@ -2438,7 +2440,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
 
     const isDoc = (app) => {
       const s = String(app.status || '').toLowerCase().trim();
-      const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+      const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
       if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
       const isDocStatus = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
       const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
@@ -4227,6 +4229,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     if (s === 'active' || s === 'selected' || s === 'final selected') return <span className="badge badge-active">✓ {status}</span>;
     if (s.includes('interview') || s === 'shortlisted') return <span className="badge badge-shortlisted">● {status}</span>;
     if (s === 'applied' || s === 'under review') return <span className="badge badge-applied">● {status}</span>;
+    if (s.includes('drop')) {
+      return <span style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74', padding: '4px 9px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>⚠️ {status}</span>;
+    }
     return <span className="badge badge-rejected">✕ {status}</span>;
   };
 
@@ -12760,6 +12765,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>
                   <option value="Joined in Cracket Training" style={{ fontWeight: 'bold', color: '#7c3aed' }}>⚡ Joined in Cracket Training (Wallet Credit)</option>
                   <option value="Loan Process Finished" style={{ fontWeight: 'bold', color: '#047857' }}>✅ Loan Process Finished (Wallet Credit)</option>
+                  <option value="Loan Process Dropped" style={{ fontWeight: 'bold', color: '#c2410c' }}>⚠️ Loan Process Dropped</option>
+                  <option value="Training Dropped" style={{ fontWeight: 'bold', color: '#b45309' }}>⚠️ Training Dropped</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
                   <option value="Rejected">Rejected</option>

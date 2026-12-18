@@ -281,7 +281,7 @@ export default function ItTeamDashboard({ API_URL, currentUser, sidebarOpen, set
       </aside>
 
       <main className="admin-main" style={{ padding: '1.5rem' }}>
-        {activeTab !== 'attendance' && (
+        {activeTab === 'overview' && (
           <QuickAttendanceBar
             API_URL={API_URL}
             currentUser={currentUser}

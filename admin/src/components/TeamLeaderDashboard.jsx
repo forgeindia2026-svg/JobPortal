@@ -1562,6 +1562,8 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>
                   <option value="Joined in Cracket Training" style={{ fontWeight: 'bold', color: '#7c3aed' }}>⚡ Joined in Cracket Training (Wallet Credit)</option>
                   <option value="Loan Process Finished" style={{ fontWeight: 'bold', color: '#047857' }}>✅ Loan Process Finished (Wallet Credit)</option>
+                  <option value="Loan Process Dropped" style={{ fontWeight: 'bold', color: '#c2410c' }}>⚠️ Loan Process Dropped</option>
+                  <option value="Training Dropped" style={{ fontWeight: 'bold', color: '#b45309' }}>⚠️ Training Dropped</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
                   <option value="Rejected">Rejected</option>

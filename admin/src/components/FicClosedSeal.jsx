@@ -3,7 +3,7 @@ import React from 'react';
 export const isCandidateSelected = (status) => {
   if (!status) return false;
   const s = String(status).toLowerCase().trim();
-  if (s.includes('l1') || s.includes('l2')) return false;
+  if (s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel')) return false;
   return (
     s.includes('select') ||
     s.includes('closed') ||

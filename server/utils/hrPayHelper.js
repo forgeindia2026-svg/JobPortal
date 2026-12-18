@@ -22,6 +22,9 @@ function isWalletApprovalStatus(status) {
 
 function isClosedAppStatus(status) {
   const s = String(status || '').toLowerCase().trim();
+  if (s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
+    return false;
+  }
   return (
     s.includes('select') ||
     s.includes('closed') ||

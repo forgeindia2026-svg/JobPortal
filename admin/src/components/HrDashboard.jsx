@@ -207,7 +207,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const isCandidateClosedForIncentive = (app) => {
     if (!app) return false;
     const s = String(app.status || '').toLowerCase().trim();
-    if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
+    if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select') || s.includes('drop')) return false;
 
     return [
       'closed',
@@ -1211,6 +1211,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     if (status === 'Joined Manipal') return <span style={{ color: '#047857', background: '#dcfce7', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700, border: '1px solid #86efac' }}>🎓 Joined Manipal</span>;
     if (status === 'Selected' || status === 'Converted') return <span style={{ color: '#047857', background: '#ecfdf5', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, border: '1px solid #10b981' }}>{status}</span>;
     if (status === 'L1 Selected' || status === 'L2 Selected') return <span style={{ color: '#1d4ed8', background: '#eff6ff', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, border: '1px solid #bfdbfe' }}>🎯 {status}</span>;
+    if (s.includes('drop')) return <span style={{ color: '#c2410c', background: '#fff7ed', border: '1px solid #fdba74', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700 }}>⚠️ {status}</span>;
     if (status === 'Rejected' || status === 'Not Interested') return <span style={{ color: '#be123c', background: '#ffe4e6', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>{status}</span>;
     if (status === 'Follow up') return <span style={{ color: '#b45309', background: '#fef3c7', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>Follow up</span>;
     return <span style={{ color: '#475569', background: '#f1f5f9', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>{status}</span>;
@@ -1539,8 +1540,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           </div>
         </div>
 
-        {/* Always-Accessible Quick Check-In / Check-Out / Break / Lunch Top Bar */}
-        {!isAgent && activeTab !== 'attendance' && (
+        {/* Quick Check-In / Check-Out / Break / Lunch Bar (Overview / Home Tab Only) */}
+        {!isAgent && activeTab === 'overview' && (
           <QuickAttendanceBar
             API_URL={API_URL}
             currentUser={currentUser}
@@ -3242,6 +3243,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Joined in Manipal Training">🎓 Joined in Manipal Training</option>
                   <option value="Joined in Cracket Training">⚡ Joined in Cracket Training</option>
                   <option value="Loan Process Finished">✅ Loan Process Finished</option>
+                  <option value="Loan Process Dropped">⚠️ Loan Process Dropped</option>
+                  <option value="Training Dropped">⚠️ Training Dropped</option>
                   <option value="Rejected">Rejected</option>
                 </select>
                 <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', outline: 'none', background: 'white' }}>
@@ -5421,6 +5424,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Loan Process Dropped">⚠️ Loan Process Dropped</option>
+                  <option value="Training Dropped">⚠️ Training Dropped</option>
                   <option value="Rejected">Rejected</option>
                 </select>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '4px' }}>

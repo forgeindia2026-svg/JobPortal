@@ -579,7 +579,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
           </div>
         ) : (
           <>
-            {activeTab !== 'hr_attendance' && activeTab !== 'hr_salary' && (
+            {activeTab === 'dashboard' && (
               <QuickAttendanceBar
                 API_URL={API_URL}
                 currentUser={currentUser}
