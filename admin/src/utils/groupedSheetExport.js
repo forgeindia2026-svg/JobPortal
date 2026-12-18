@@ -116,7 +116,8 @@ export function buildGroupedSheetSections(
       matchedJob = jobByTitleComp.get(k) || null;
     }
 
-    const adminTag = normalizeAdminTag(matchedJob?.adminProcessTag || app?.adminProcessTag);
+    // Candidate-level admin override takes priority over Job-level default tag
+    const adminTag = normalizeAdminTag(app?.adminProcessTag) || normalizeAdminTag(matchedJob?.adminProcessTag);
     const lowTagFilter = String(tagFilter || '').trim().toLowerCase();
     const wantedTag = normalizeAdminTag(tagFilter);
     if (lowTagFilter === 'other') {

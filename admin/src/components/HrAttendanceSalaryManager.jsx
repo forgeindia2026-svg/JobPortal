@@ -464,7 +464,26 @@ export default function HrAttendanceSalaryManager({
   };
 
   const handleCheckIn = () => openGpsCameraModal('in');
-  const handleCheckOut = () => openGpsCameraModal('out');
+  const handleCheckOut = async () => {
+    if (myStatus?.reportRequired && !myStatus?.todayReportSubmitted) {
+      const hrLookupId = currentUser?.id || currentUser?._id || currentUser?.referralCode;
+      try {
+        const res = await fetch(`${API_URL}/api/hr-ops/attendance/status?hrId=${encodeURIComponent(hrLookupId)}&month=${selectedMonth}`);
+        if (res.ok) {
+          const fresh = await res.json();
+          setMyStatus(fresh);
+          if (!fresh.reportRequired || fresh.todayReportSubmitted) {
+            openGpsCameraModal('out');
+            return;
+          }
+        }
+      } catch {}
+      const msg = `📋 Submit today's ${myStatus?.requiredReportType || 'Daily Report'} first before checking out!`;
+      showToast('error', msg);
+      return;
+    }
+    openGpsCameraModal('out');
+  };
 
   const handleSaveManualAttendance = async (e) => {
     e.preventDefault();
@@ -905,11 +924,11 @@ export default function HrAttendanceSalaryManager({
                     style={{
                       padding: '12px 18px',
                       borderRadius: '10px',
-                      border: 'none',
-                      background: '#ef4444',
-                      color: '#ffffff',
+                      border: (myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '1.5px solid #fbbf24' : 'none',
+                      background: (myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444',
+                      color: (myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#ffffff',
                       fontWeight: 900,
-                      fontSize: '0.96rem',
+                      fontSize: '0.92rem',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -919,7 +938,11 @@ export default function HrAttendanceSalaryManager({
                     }}
                   >
                     <LogOut size={18} />
-                    {actionLoading ? 'Saving...' : 'Logout / Check Out Now'}
+                    {actionLoading
+                      ? 'Saving...'
+                      : (myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
+                        ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
+                        : 'Logout / Check Out Now'}
                   </button>
                 )}
               </div>

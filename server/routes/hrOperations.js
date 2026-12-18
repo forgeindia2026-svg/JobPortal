@@ -11,6 +11,8 @@ const {
   AttendanceModel,
   SalaryRecordModel,
   ExpenseModel,
+  HrDailyReportModel,
+  ItDailyReportModel,
   invalidateDBCache
 } = require('../db');
 const { sendAdminPushNotification } = require('../services/fcmService');
@@ -212,6 +214,39 @@ async function resolveHrUser(hrId) {
   return UserModel.findOne({ $or: conds }).lean();
 }
 
+async function checkDailyReportSubmissionStatus(staffUser, rawHrId, idCandidates, todayDate) {
+  const role = String(staffUser?.role || '').toLowerCase();
+  const isHrRole = ['hr', 'wfh_hr'].includes(role);
+  const isItRole = role === 'it_team';
+
+  if (!isHrRole && !isItRole) {
+    return { reportRequired: false, todayReportSubmitted: true, requiredReportType: null };
+  }
+
+  const candidates = Array.from(new Set([...(idCandidates || []), String(rawHrId || '')].filter(Boolean)));
+  if (isItRole) {
+    const itRec = await ItDailyReportModel.findOne({
+      itUserId: { $in: candidates },
+      date: todayDate
+    }).select('id').lean();
+    return {
+      reportRequired: true,
+      todayReportSubmitted: Boolean(itRec),
+      requiredReportType: 'IT Daily Report'
+    };
+  }
+
+  const hrRec = await HrDailyReportModel.findOne({
+    hrId: { $in: candidates },
+    date: todayDate
+  }).select('id').lean();
+  return {
+    reportRequired: true,
+    todayReportSubmitted: Boolean(hrRec),
+    requiredReportType: 'HR Daily Report'
+  };
+}
+
 function formatStaffRoleLabel(role) {
   if (role === 'it_team') return 'IT Team';
   if (role === 'wfh_hr') return 'WFH HR';
@@ -278,6 +313,8 @@ router.get('/attendance/status', async (req, res) => {
     const presentDays = monthRecords.filter((r) => String(r.status || '').toLowerCase() === 'present').length;
     const halfDays = monthRecords.filter((r) => String(r.status || '').toLowerCase() === 'half day').length;
     const totalMinutesMonth = monthRecords.reduce((sum, r) => sum + (Number(r.totalMinutes) || 0), 0);
+    const reportCheckIds = Array.from(new Set([...idCandidates, hrUser?.referralCode].filter(Boolean)));
+    const reportCheck = await checkDailyReportSubmissionStatus(hrUser, hrId, reportCheckIds, todayDate);
 
     res.json({
       todayDate,
@@ -288,6 +325,9 @@ router.get('/attendance/status', async (req, res) => {
       breakMinutes: breaksSummary.breakMinutes,
       lunchMinutes: breaksSummary.lunchMinutes,
       totalBreakMinutes: breaksSummary.totalBreakMinutes,
+      reportRequired: reportCheck.reportRequired,
+      todayReportSubmitted: reportCheck.todayReportSubmitted,
+      requiredReportType: reportCheck.requiredReportType,
       todayRecord: todayRecord || null,
       summary: {
         presentDays,
@@ -425,6 +465,26 @@ router.post('/attendance/check-out', async (req, res) => {
     const record = await AttendanceModel.findOne({ hrId: { $in: idCandidates }, date: todayDate });
     if (!record || !record.checkInAt) {
       return res.status(400).json({ error: 'Please login (Check-In) before logging out.' });
+    }
+
+    const reportCheckIds = Array.from(new Set([
+      ...idCandidates,
+      hrUser?._id ? String(hrUser._id) : '',
+      hrUser?.referralCode,
+      record.hrId
+    ].filter(Boolean)));
+    const reportCheck = await checkDailyReportSubmissionStatus(
+      hrUser || { role: req.body?.hrRole || record.hrRole || '' },
+      hrId,
+      reportCheckIds,
+      todayDate
+    );
+    if (reportCheck.reportRequired && !reportCheck.todayReportSubmitted) {
+      return res.status(400).json({
+        error: `Please submit today's ${reportCheck.requiredReportType} before checking out.`,
+        code: 'DAILY_REPORT_REQUIRED',
+        requiredReportType: reportCheck.requiredReportType
+      });
     }
 
     let resolvedAddress = address || '';

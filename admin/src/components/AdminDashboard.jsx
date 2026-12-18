@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Megaphone,
   Package,
@@ -657,6 +657,97 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     }
   };
 
+  // Admin Candidate-Level Partner Tag Override State ('Manipal' | 'Cracket' | '')
+  const [updatingAppTagId, setUpdatingAppTagId] = useState(null);
+
+  const getJobDefaultProcessTag = (app) => {
+    const jMatch =
+      (jobs || []).find(j => j.id === app?.jobId) ||
+      (jobs || []).find(
+        j =>
+          String(j.title || '').trim().toLowerCase() === String(app?.jobTitle || '').trim().toLowerCase() &&
+          String(j.companyName || '').trim().toLowerCase() === String(app?.companyName || '').trim().toLowerCase()
+      );
+    return jMatch?.adminProcessTag || '';
+  };
+
+  const handleUpdateApplicationProcessTag = async (app, nextTag) => {
+    const appId = app.id || app._id;
+    if (!appId) return;
+    setUpdatingAppTagId(appId);
+    try {
+      const res = await fetch(`${API_URL}/api/applications/${appId}/process-tag`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminProcessTag: nextTag })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to update tag');
+      }
+      const updated = await res.json();
+      setApplications(prev =>
+        prev.map(a => ((a.id || a._id) === appId ? { ...a, adminProcessTag: updated.adminProcessTag || '' } : a))
+      );
+    } catch (err) {
+      alert('Error updating Manipal/Cracket tag: ' + (err.message || 'Server error'));
+    } finally {
+      setUpdatingAppTagId(null);
+    }
+  };
+
+  const renderCandidateProcessTagControl = (app, darkBg = false) => {
+    if (currentUser?.role !== 'admin') return null;
+    const appId = app.id || app._id;
+    const customTag = app?.adminProcessTag || '';
+    const jobDefaultTag = getJobDefaultProcessTag(app);
+    const effectiveTag = customTag || jobDefaultTag;
+    const isSaving = updatingAppTagId === appId;
+
+    let bg = darkBg ? 'rgba(255,255,255,0.16)' : '#f8fafc';
+    let color = darkBg ? '#f8fafc' : '#475569';
+    let border = darkBg ? '1px solid rgba(255,255,255,0.35)' : '1px solid #cbd5e1';
+    if (effectiveTag === 'Manipal') {
+      bg = darkBg ? 'rgba(37, 99, 235, 0.72)' : '#eff6ff';
+      color = darkBg ? '#ffffff' : '#1d4ed8';
+      border = darkBg ? '1px solid #93c5fd' : '1px solid #93c5fd';
+    } else if (effectiveTag === 'Cracket') {
+      bg = darkBg ? 'rgba(124, 58, 237, 0.72)' : '#f5f3ff';
+      color = darkBg ? '#ffffff' : '#6d28d9';
+      border = darkBg ? '1px solid #c4b5fd' : '1px solid #c4b5fd';
+    }
+
+    return (
+      <select
+        value={customTag}
+        disabled={isSaving}
+        onChange={(e) => handleUpdateApplicationProcessTag(app, e.target.value)}
+        title={customTag ? `Candidate Override: ${customTag} (Auto Job Default: ${jobDefaultTag || 'None'})` : `Using Job Default: ${jobDefaultTag || 'None'}`}
+        style={{
+          background: bg,
+          color,
+          border,
+          borderRadius: '6px',
+          padding: '2px 6px',
+          fontSize: '0.72rem',
+          fontWeight: 700,
+          cursor: isSaving ? 'wait' : 'pointer',
+          outline: 'none'
+        }}
+      >
+        <option value="" style={{ color: '#0f172a', background: '#ffffff' }}>
+          {jobDefaultTag ? `Auto (${jobDefaultTag})` : 'Auto (None)'}
+        </option>
+        <option value="Manipal" style={{ color: '#1d4ed8', background: '#ffffff' }}>
+          🏛️ Manipal
+        </option>
+        <option value="Cracket" style={{ color: '#6d28d9', background: '#ffffff' }}>
+          ⚡ Cracket
+        </option>
+      </select>
+    );
+  };
+
   const allAvailableBanks = useMemo(() => {
     const defaults = [
       'Aditya Birla Capital',
@@ -853,11 +944,32 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     const s = String(app.status || '').toLowerCase().trim();
     if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
 
-    return ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'].includes(s) ||
-           s.includes('closed') || s.includes('joined') || s.includes('hired');
+    return [
+      'closed',
+      'joined',
+      'joined manipal',
+      'joined in manipal training',
+      'joined in cracket training',
+      'joined in cracked training',
+      'loan process finished',
+      'converted',
+      'hired',
+      'enrollment'
+    ].includes(s) ||
+           s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('process finished');
   };
 
-  const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+  const CLOSED_STATUSES = [
+    'closed',
+    'joined',
+    'joined manipal',
+    'joined in manipal training',
+    'joined in cracket training',
+    'loan process finished',
+    'converted',
+    'hired',
+    'enrollment'
+  ];
   const getHrClosedApps = (hr) => {
     if (!hr) return [];
     const code = String(hr.referralCode || '').toLowerCase();
@@ -886,8 +998,179 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [appCustomStartDate, setAppCustomStartDate] = useState('');
   const [appCustomEndDate, setAppCustomEndDate] = useState('');
   const [appSearchQuery, setAppSearchQuery] = useState('');
-  const [appStatusFilter, setAppStatusFilter] = useState('all');
+  const [appStatusFilter, setAppStatusFilter] = useState('all'); // 'all' | string | string[]
+  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
   const [appHrFilter, setAppHrFilter] = useState('all');
+
+  const STATUS_FILTER_OPTIONS = [
+    { value: 'Processing', label: 'Processing' },
+    { value: 'Applied', label: 'Applied' },
+    { value: 'Under Review', label: 'Under Review' },
+    { value: 'Shortlisted', label: 'Shortlisted' },
+    { value: 'HR Screening', label: 'HR Screening' },
+    { value: 'Interview Scheduled', label: 'Interview Scheduled' },
+    { value: 'Document Submission', label: 'Document Submission' },
+    { value: 'Enrollment', label: '📝 Enrollment' },
+    { value: 'Selected', label: 'Selected' },
+    { value: 'Joined in Manipal Training', label: '🎓 Joined in Manipal Training' },
+    { value: 'Joined in Cracket Training', label: '⚡ Joined in Cracket Training' },
+    { value: 'Loan Process Finished', label: '✅ Loan Process Finished' },
+    { value: 'Closed', label: 'Closed' },
+    { value: 'Joined Manipal', label: 'Joined Manipal' },
+    { value: 'Rejected', label: 'Rejected' }
+  ];
+
+  const selectedStatusList = useMemo(() => {
+    if (Array.isArray(appStatusFilter)) return appStatusFilter;
+    if (!appStatusFilter || appStatusFilter === 'all') return [];
+    return [appStatusFilter];
+  }, [appStatusFilter]);
+
+  useEffect(() => {
+    if (!statusDropdownOpen) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest('[data-status-multiselect]')) {
+        setStatusDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [statusDropdownOpen]);
+
+  const toggleStatusFilterOption = (optVal) => {
+    if (optVal === 'all') {
+      setAppStatusFilter('all');
+      setStatusDropdownOpen(false);
+      return;
+    }
+    const exists = selectedStatusList.includes(optVal);
+    const next = exists
+      ? selectedStatusList.filter(s => s !== optVal)
+      : [...selectedStatusList, optVal];
+    setAppStatusFilter(next.length === 0 ? 'all' : next);
+  };
+
+  const renderMultiStatusFilterDropdown = (compact = false) => {
+    const count = selectedStatusList.length;
+    const buttonText =
+      count === 0
+        ? (compact ? 'Status: All' : 'All Statuses')
+        : count === 1
+        ? selectedStatusList[0]
+        : `${selectedStatusList[0]} +${count - 1} (${count})`;
+
+    return (
+      <div data-status-multiselect="true" style={{ position: 'relative', width: '100%' }}>
+        <button
+          type="button"
+          onClick={() => setStatusDropdownOpen(prev => !prev)}
+          title={count > 0 ? selectedStatusList.join(', ') : 'All Statuses'}
+          style={{
+            width: '100%',
+            padding: compact ? '7px 8px' : '8px 12px',
+            borderRadius: '8px',
+            border: count > 0 ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+            fontSize: compact ? '0.78rem' : '0.875rem',
+            fontWeight: count > 0 || compact ? 700 : 500,
+            outline: 'none',
+            background: count > 0 ? '#eff6ff' : '#ffffff',
+            color: count > 0 ? '#1d4ed8' : (compact ? '#334155' : '#0f172a'),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            cursor: 'pointer',
+            textAlign: 'left'
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{buttonText}</span>
+          <span style={{ fontSize: '0.7rem', flexShrink: 0, opacity: 0.8 }}>{statusDropdownOpen ? '▲' : '▼'}</span>
+        </button>
+
+        {statusDropdownOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 'calc(100% + 4px)',
+              left: 0,
+              minWidth: compact ? '230px' : '100%',
+              maxWidth: '280px',
+              background: '#ffffff',
+              border: '1px solid #cbd5e1',
+              borderRadius: '10px',
+              boxShadow: '0 12px 28px rgba(15, 23, 42, 0.16)',
+              zIndex: 60,
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+              <button
+                type="button"
+                onClick={() => toggleStatusFilterOption('all')}
+                style={{
+                  border: 'none',
+                  background: count === 0 ? '#2563eb' : '#e2e8f0',
+                  color: count === 0 ? '#fff' : '#334155',
+                  borderRadius: '6px',
+                  padding: '3px 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                All Statuses
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusDropdownOpen(false)}
+                style={{
+                  border: 'none',
+                  background: '#0f172a',
+                  color: '#fff',
+                  borderRadius: '6px',
+                  padding: '3px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Done {count > 0 ? `(${count})` : ''}
+              </button>
+            </div>
+            <div style={{ maxHeight: '250px', overflowY: 'auto', padding: '4px 0' }}>
+              {STATUS_FILTER_OPTIONS.map(opt => {
+                const checked = selectedStatusList.includes(opt.value);
+                return (
+                  <label
+                    key={opt.value}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '6px 12px',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: checked ? 700 : 500,
+                      color: checked ? '#1d4ed8' : '#1e293b',
+                      background: checked ? '#eff6ff' : 'transparent'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleStatusFilterOption(opt.value)}
+                      style={{ accentColor: '#2563eb', cursor: 'pointer', width: '15px', height: '15px' }}
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const [manualAppModalOpen, setManualAppModalOpen] = useState(false);
   const [selectedHrForPartners, setSelectedHrForPartners] = useState(null);
@@ -1153,6 +1436,8 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           adminNotes: adminNoteInput,
           rejectionReason: isRejected ? cleanReason : '',
           referredBy: selectedHrRef,
+          updatedBy: currentUser?.id || currentUser?._id || '',
+          updatedByRole: currentUser?.role || 'admin',
           updatedByName: currentUser?.name || 'Admin'
         })
       });
@@ -2029,24 +2314,30 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const filteredApplications = branchScopedApplications.filter(app => {
     if (!doesAppMatchDateFilter(app)) return false;
 
-    if (appStatusFilter !== 'all') {
-      if (appStatusFilter.toLowerCase() === 'processing') {
+    const matchesSingleStatus = (targetStatus) => {
+      const tLow = String(targetStatus || '').toLowerCase();
+      if (tLow === 'processing') {
         const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
         const s = (app.status || '').toLowerCase();
-        if (!procStatuses.includes(s) || s.includes('interview') || s.includes('document')) return false;
-      } else if (appStatusFilter.toLowerCase() === 'selected') {
+        return procStatuses.includes(s) && !s.includes('interview') && !s.includes('document');
+      }
+      if (tLow === 'selected') {
         const selStatuses = ['selected', 'converted'];
-        if (!selStatuses.includes((app.status || '').toLowerCase())) return false;
-      } else if (appStatusFilter.toLowerCase() === 'document submission') {
+        return selStatuses.includes((app.status || '').toLowerCase());
+      }
+      if (tLow === 'document submission') {
         const s = (app.status || '').toLowerCase().trim();
         const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
         if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
         const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
         const hasDocInterview = (interviews || []).some(int => (String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
-        if (!isDoc && !hasDocInterview) return false;
-      } else {
-        if ((app.status || '').toLowerCase() !== appStatusFilter.toLowerCase()) return false;
+        return isDoc || hasDocInterview;
       }
+      return (app.status || '').toLowerCase() === tLow;
+    };
+
+    if (selectedStatusList.length > 0 && !selectedStatusList.some(matchesSingleStatus)) {
+      return false;
     }
 
     if (!doesAppMatchHrFilter(app, appHrFilter)) return false;
@@ -6284,26 +6575,10 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '4px', textTransform: 'uppercase' }}>Filter By Status</label>
-                <select
-                  value={appStatusFilter}
-                  onChange={e => setAppStatusFilter(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.875rem', outline: 'none', background: 'white' }}
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Applied">Applied</option>
-                  <option value="Under Review">Under Review</option>
-                  <option value="Shortlisted">Shortlisted</option>
-                  <option value="HR Screening">HR Screening</option>
-                  <option value="Interview Scheduled">Interview Scheduled</option>
-                  <option value="Document Submission">Document Submission</option>
-                  <option value="Enrollment">📝 Enrollment</option>
-                  <option value="Selected">Selected</option>
-                  <option value="Closed">Closed</option>
-                  <option value="Joined Manipal">Joined Manipal</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Filter By Status {selectedStatusList.length > 0 ? `(${selectedStatusList.length})` : ''}
+                </label>
+                {renderMultiStatusFilterDropdown(false)}
               </div>
 
               <div>
@@ -7144,35 +7419,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 />
               </div>
 
-              {/* Row 4: Two Compact Dropdowns (Status + HR) */}
+              {/* Row 4: Two Compact Dropdowns (Multi-Select Status + HR) */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                <select
-                  value={appStatusFilter}
-                  onChange={e => setAppStatusFilter(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '7px 8px',
-                    borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    outline: 'none',
-                    background: '#ffffff',
-                    color: '#334155'
-                  }}
-                >
-                  <option value="all">Status: All</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Applied">Applied</option>
-                  <option value="Under Review">Under Review</option>
-                  <option value="Shortlisted">Shortlisted</option>
-                  <option value="HR Screening">HR Screening</option>
-                  <option value="Interview Scheduled">Interview Scheduled</option>
-                  <option value="Selected">Selected</option>
-                  <option value="Closed">Closed</option>
-                  <option value="Joined Manipal">Joined Manipal</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+                {renderMultiStatusFilterDropdown(true)}
 
                 <select
                   value={appHrFilter}
@@ -7287,6 +7536,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               ✏️ Change
                             </button>
                           )}
+                          {renderCandidateProcessTagControl(app, false)}
                         </div>
                       </td>
                       <td>
@@ -7697,6 +7947,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             }}>
                               🏛️ {app.companyName}
                             </span>
+                            {renderCandidateProcessTagControl(app, true)}
                           </div>
                         </div>
                         <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
@@ -8597,6 +8848,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                               ✏️ Change
                             </button>
                           )}
+                          {renderCandidateProcessTagControl(app, false)}
                         </div>
                       </td>
                               <td>{app.companyName}</td>
@@ -12505,6 +12757,9 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>
+                  <option value="Joined in Cracket Training" style={{ fontWeight: 'bold', color: '#7c3aed' }}>⚡ Joined in Cracket Training (Wallet Credit)</option>
+                  <option value="Loan Process Finished" style={{ fontWeight: 'bold', color: '#047857' }}>✅ Loan Process Finished (Wallet Credit)</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
                   <option value="Rejected">Rejected</option>

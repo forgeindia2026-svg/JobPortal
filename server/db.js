@@ -160,6 +160,7 @@ const applicationSchema = new mongoose.Schema({
   paymentAmount: Number,
   appliedAt: { type: String, default: () => new Date().toISOString() },
   adminNotes: String,
+  adminProcessTag: { type: String, default: '' }, // Admin-only candidate-level override: '' | 'Manipal' | 'Cracket'
   incentiveAmount: { type: Number, default: 0 },
   agentIncentiveAmount: { type: Number, default: 0 },
   incentiveStatus: { type: String, default: 'Pending' },

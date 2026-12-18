@@ -239,6 +239,10 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
 
   const checkedIn = Boolean(statusData?.checkedIn);
   const checkedOut = Boolean(statusData?.checkedOut);
+  const reportRequired = Boolean(statusData?.reportRequired);
+  const todayReportSubmitted = Boolean(statusData?.todayReportSubmitted ?? true);
+  const checkoutLockedForReport = checkedIn && reportRequired && !todayReportSubmitted;
+  const requiredReportLabel = statusData?.requiredReportType || 'Daily Report';
   const todayRec = statusData?.todayRecord;
   const activeBreak = statusData?.activeBreak;
   const isBreakActive = String(activeBreak?.type || '').toLowerCase() === 'break';
@@ -432,29 +436,51 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
           <button
             type="button"
             disabled={!checkedIn || actionLoading}
-            onClick={() => openGpsCameraModal('out')}
+            onClick={async () => {
+              if (checkoutLockedForReport) {
+                try {
+                  const res = await fetch(`${API_URL}/api/hr-ops/attendance/status?hrId=${encodeURIComponent(myId)}&month=${getCurrentMonthIst()}`);
+                  if (res.ok) {
+                    const fresh = await res.json();
+                    setStatusData(fresh);
+                    if (!fresh.reportRequired || fresh.todayReportSubmitted) {
+                      openGpsCameraModal('out');
+                      return;
+                    }
+                  }
+                } catch {}
+                const msg = `📋 Submit today's ${requiredReportLabel} first to unlock Check Out!`;
+                if (showToast) showToast(msg, 'error');
+                else alert(msg);
+                return;
+              }
+              openGpsCameraModal('out');
+            }}
+            title={checkoutLockedForReport ? `Submit today's ${requiredReportLabel} first` : 'Check Out with GPS & Selfie'}
             style={{
               flex: 1,
               height: '40px',
               borderRadius: '10px',
-              border: 'none',
-              background: checkedIn
+              border: checkoutLockedForReport ? '1.5px solid #f59e0b' : 'none',
+              background: checkoutLockedForReport
+                ? '#fffbeb'
+                : checkedIn
                 ? 'linear-gradient(135deg, #f41c4e 0%, #e11d48 100%)'
                 : 'transparent',
-              color: checkedIn ? '#ffffff' : '#94a3b8',
+              color: checkoutLockedForReport ? '#b45309' : checkedIn ? '#ffffff' : '#94a3b8',
               fontWeight: 800,
-              fontSize: '0.84rem',
+              fontSize: checkoutLockedForReport ? '0.76rem' : '0.84rem',
               letterSpacing: '0.4px',
               cursor: checkedIn ? 'pointer' : 'not-allowed',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              boxShadow: checkedIn ? '0 4px 14px rgba(244, 28, 78, 0.28)' : 'none'
+              boxShadow: checkedIn && !checkoutLockedForReport ? '0 4px 14px rgba(244, 28, 78, 0.28)' : 'none'
             }}
           >
             <LogOut size={16} />
-            <span>CHECK OUT</span>
+            <span>{checkoutLockedForReport ? 'REPORT FIRST' : 'CHECK OUT'}</span>
           </button>
         </div>
 

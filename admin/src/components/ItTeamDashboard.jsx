@@ -157,6 +157,7 @@ export default function ItTeamDashboard({ API_URL, currentUser, sidebarOpen, set
         proofImage: ''
       });
       showToast('success', editingReport ? 'IT Daily Report updated!' : 'IT Daily Report submitted!');
+      window.dispatchEvent(new Event('fic-attendance-updated'));
       await loadItData();
     } catch (err) {
       showToast('error', err.message);

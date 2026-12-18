@@ -209,11 +209,30 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     const s = String(app.status || '').toLowerCase().trim();
     if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
 
-    return ['closed', 'joined', 'joined manipal', 'converted', 'hired'].includes(s) ||
-      s.includes('closed') || s.includes('joined') || s.includes('hired');
+    return [
+      'closed',
+      'joined',
+      'joined manipal',
+      'joined in manipal training',
+      'joined in cracket training',
+      'joined in cracked training',
+      'loan process finished',
+      'converted',
+      'hired'
+    ].includes(s) ||
+      s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('process finished');
   };
 
-  const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired'];
+  const CLOSED_STATUSES = [
+    'closed',
+    'joined',
+    'joined manipal',
+    'joined in manipal training',
+    'joined in cracket training',
+    'loan process finished',
+    'converted',
+    'hired'
+  ];
 
   const [showPartnerIncentiveModal, setShowPartnerIncentiveModal] = useState(false);
   const [selectedJobForIncentive, setSelectedJobForIncentive] = useState(null);
@@ -309,6 +328,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     fetch(`${API_URL}/api/users/hr/${currentUser.referralCode}/dashboard`)
       .then(res => res.json())
       .then(data => {
+        if (data && Array.isArray(data.applications)) {
+          data.applications = [...data.applications].sort((a, b) => {
+            const tb = new Date(b.appliedAt || b.createdAt || 0).getTime() || 0;
+            const ta = new Date(a.appliedAt || a.createdAt || 0).getTime() || 0;
+            return tb - ta;
+          });
+        }
         setStats(data);
         setLoading(false);
       })
@@ -821,6 +847,8 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
         offerNotes: finalAdminNotes,
         uploadedBy: currentUser?.id || currentUser?._id || '',
         uploaderName: currentUser?.name || 'HR Executive',
+        updatedBy: currentUser?.id || currentUser?._id || '',
+        updatedByRole: currentUser?.role || 'hr',
         updatedByName: currentUser?.name || 'HR Executive'
       };
 
@@ -1061,6 +1089,10 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       }
 
       return matchesSearch && matchesStatus && matchesDate;
+    }).sort((a, b) => {
+      const tb = new Date(b.appliedAt || b.createdAt || 0).getTime() || 0;
+      const ta = new Date(a.appliedAt || a.createdAt || 0).getTime() || 0;
+      return tb - ta;
     });
   }, [stats, searchTerm, statusFilter, dateFilter, activeTab]);
 
@@ -3207,6 +3239,9 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Joined in Manipal Training">🎓 Joined in Manipal Training</option>
+                  <option value="Joined in Cracket Training">⚡ Joined in Cracket Training</option>
+                  <option value="Loan Process Finished">✅ Loan Process Finished</option>
                   <option value="Rejected">Rejected</option>
                 </select>
                 <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', outline: 'none', background: 'white' }}>
@@ -5386,10 +5421,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
-                  <option value="Closed">🔒 Closed</option>
-                  <option value="Joined Manipal">🎓 Joined Manipal</option>
                   <option value="Rejected">Rejected</option>
                 </select>
+                <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '4px' }}>
+                  Note: Wallet credit approvals (<strong>Joined in Manipal Training</strong>, <strong>Joined in Cracket Training</strong>, <strong>Loan Process Finished</strong>) are set only by Admin / Branch Manager / Team Leader.
+                </div>
               </div>
 
               {newAppStatus === 'Rejected' && (

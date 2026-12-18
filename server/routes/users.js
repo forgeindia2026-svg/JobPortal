@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { UserModel, ApplicationModel, PartnerIncentiveModel, GlobalSettingsModel, readDBAsync, JobModel, CandidateModel, CompanyModel, InterviewModel, BranchItProjectModel, ItTrainingProcessModel } = require('../db');
-const { isClosedAppStatus, isSalaryModeActiveForDate, normalizeHrPayType } = require('../utils/hrPayHelper');
+const { isClosedAppStatus, isSalaryModeActiveForDate, normalizeHrPayType, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 
 const formatItProcessAsJob = (itProc) => {
   if (!itProc) return null;
@@ -968,7 +968,9 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
     }
 
     // Find applications referred by this HR or their agents (without loading all DB collections!)
-    const applications = await ApplicationModel.find({ referredBy: { $in: codesRegex }, status: { $ne: 'Payment Pending' } }).lean();
+    const applications = await ApplicationModel.find({ referredBy: { $in: codesRegex }, status: { $ne: 'Payment Pending' } })
+      .sort({ appliedAt: -1, createdAt: -1 })
+      .lean();
     const candIds = [...new Set((applications || []).map(a => a.candidateId).filter(Boolean))];
     const jobIds = [...new Set((applications || []).map(a => a.jobId).filter(Boolean))];
 
@@ -1000,29 +1002,16 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       }
       const company = compMap.get(app.companyId) || (job ? compMap.get(job.companyId) : null) || {};
 
-      let fallbackHrIncentive = 0;
-      if (Number(app.paymentAmount || app.feeAmount) >= 1499 || job?.isFicFlow) {
-        fallbackHrIncentive = job?.hrIncentivePaid || 0;
-      } else {
-        fallbackHrIncentive = job?.hrIncentiveFree !== undefined ? job.hrIncentiveFree : (job?.hrIncentiveAmount || 0);
-      }
       const override = partnerIncentives.find(p => p.jobId === app.jobId);
-      if (override && override.incentiveAmount) fallbackHrIncentive = override.incentiveAmount;
-
-      // Fix for old applications saved with the bug
-      let actualHrIncentive = app.incentiveAmount;
-      if (actualHrIncentive > 0 && Number(app.paymentAmount || app.feeAmount || 49) < 1499 && !job?.isFicFlow) {
-        if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
-          actualHrIncentive = fallbackHrIncentive;
-        }
-      }
-
       const refAgent = (agents || []).find(a => a.referralCode && String(a.referralCode).toLowerCase() === String(app.referredBy).toLowerCase());
       const partnerDisplayName = refAgent ? refAgent.name : null;
-      const isAppClosed = isClosedAppStatus(app.status);
-      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
-      const isSalaryBlocked = hrUser && ['hr', 'wfh_hr'].includes(hrUser.role) && isSalaryModeActiveForDate(hrUser, isAppClosed ? appCheckDate : null);
-      const finalHrIncentive = isSalaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
+      const { resolvedHrIncentive: finalHrIncentive, fallbackHrIncentive } = resolveHrIncentiveForApp(
+        app,
+        job,
+        hrUser,
+        app.paymentAmount || app.feeAmount,
+        override?.incentiveAmount || null
+      );
 
       return {
         ...app,
@@ -1044,6 +1033,13 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
         companyName: (job && job.companyName) ? job.companyName : (company.name || 'Unknown Company'),
         companyLogo: company.logo || ''
       };
+    });
+
+    // Guarantee strict newest-first chronological sort (newest appliedAt / createdAt at top)
+    populated.sort((a, b) => {
+      const tb = new Date(b.appliedAt || b.createdAt || 0).getTime() || 0;
+      const ta = new Date(a.appliedAt || a.createdAt || 0).getTime() || 0;
+      return tb - ta;
     });
 
     let teamLeaderInfo = null;

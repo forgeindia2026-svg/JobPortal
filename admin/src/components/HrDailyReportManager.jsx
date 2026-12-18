@@ -224,6 +224,7 @@ export default function HrDailyReportManager({
       }
       setStatusMsg('✅ Daily Report saved & sent to Admin successfully!');
       setAlreadySubmitted(true);
+      window.dispatchEvent(new Event('fic-attendance-updated'));
       await loadData();
     } catch (err) {
       setStatusMsg(`❌ ${err.message}`);

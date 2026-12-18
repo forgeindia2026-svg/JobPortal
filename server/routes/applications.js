@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
 const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
-const { isClosedAppStatus, isSalaryModeActiveForDate } = require('../utils/hrPayHelper');
+const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 
 // In-memory cache for reference metadata to avoid querying 8 collections on every request
 let metaCache = {
@@ -24,7 +24,7 @@ function invalidateAppsCache() {
   appsListCache.timestamp = 0;
   metaCache.timestamp = 0;
   // Re-warm in background so next user never waits
-  setTimeout(() => warmAppsCache().catch(() => {}), 50);
+  setTimeout(() => warmAppsCache().catch(() => { }), 50);
 }
 
 router.use((req, res, next) => {
@@ -73,7 +73,7 @@ router.get('/', async (req, res) => {
       }
       if (age < APPS_STALE_TTL_MS) {
         if (!appsListCache.refreshing) {
-          warmAppsCache().catch(() => {});
+          warmAppsCache().catch(() => { });
         }
         return res.json(appsListCache.data);
       }
@@ -179,24 +179,8 @@ router.get('/', async (req, res) => {
       }
       const cDet = app.candidateDetails || {};
 
-      let fallbackHrIncentive = 0;
-      if (Number(computedPaymentAmount) >= 1499 || job?.isFicFlow) {
-        fallbackHrIncentive = job?.hrIncentivePaid || 0;
-      } else {
-        fallbackHrIncentive = job?.hrIncentiveFree !== undefined ? job.hrIncentiveFree : (job?.hrIncentiveAmount || 0);
-      }
-
-      let actualHrIncentive = app.incentiveAmount;
-      if (actualHrIncentive > 0 && Number(computedPaymentAmount) < 1499 && !job?.isFicFlow) {
-         if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
-             actualHrIncentive = fallbackHrIncentive;
-         }
-      }
       const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
-      const isAppClosed = isClosedAppStatus(app.status);
-      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
-      const salaryBlocked = effectiveHr && isSalaryModeActiveForDate(effectiveHr, isAppClosed ? appCheckDate : null);
-      const resolvedHrIncentive = salaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount);
 
       return {
         ...app,
@@ -351,10 +335,10 @@ router.post('/', async (req, res) => {
     if (referredBy) {
       const { UserModel, PartnerIncentiveModel, GlobalSettingsModel } = require('../db');
       const referrer = await UserModel.findOne({ referralCode: referredBy }).lean();
-      
+
       if (referrer) {
         let hrId = ['hr', 'wfh_hr'].includes(referrer.role) ? referrer.id : referrer.parentHrId;
-        
+
         // 1. Calculate HR Incentive (0 if referring HR is in Salary mode)
         const targetHrForPay = ['hr', 'wfh_hr'].includes(referrer.role)
           ? referrer
@@ -379,9 +363,9 @@ router.post('/', async (req, res) => {
           const pi = await PartnerIncentiveModel.findOne({ hrId, jobId: itProc ? 'combined-it-training' : jobId }).lean();
           if (pi) {
             if (itProc && itProc.itCategory === 'Placement') {
-               agentIncentive = Number(pi.processIncentives?.[itProc.processName?.toUpperCase().trim()]) || 0;
+              agentIncentive = Number(pi.processIncentives?.[itProc.processName?.toUpperCase().trim()]) || 0;
             } else {
-               agentIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(pi.paidJobIncentive) || 0) : (Number(pi.freeJobIncentive) || 0);
+              agentIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(pi.paidJobIncentive) || 0) : (Number(pi.freeJobIncentive) || 0);
             }
           }
         }
@@ -433,7 +417,7 @@ router.post('/', async (req, res) => {
           await existingApp.save();
           console.log(`🔄 Reused existing Payment Pending application ${existingApp.id} for retry.`);
           if (String(existingApp.status || '').toLowerCase() !== 'payment pending') {
-            notifyAdminNewApplication(existingApp.toObject()).catch(() => {});
+            notifyAdminNewApplication(existingApp.toObject()).catch(() => { });
           }
           return res.status(200).json(existingApp.toObject());
         }
@@ -468,7 +452,7 @@ router.post('/', async (req, res) => {
     const savedApp = await ApplicationModel.create(newApp);
     console.log('✅ Application saved directly to MongoDB Atlas Cloud:', savedApp.id);
     if (String(savedApp.status || '').toLowerCase() !== 'payment pending') {
-      notifyAdminNewApplication(savedApp.toObject()).catch(() => {});
+      notifyAdminNewApplication(savedApp.toObject()).catch(() => { });
     }
     res.status(201).json(savedApp.toObject());
   } catch (err) {
@@ -477,11 +461,11 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT /api/applications/:id/status (Admin updates candidate application status or HR reference)
+// PUT /api/applications/:id/status (Admin / BM / TL / HR updates candidate application status)
 router.put('/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, adminNotes, rejectionReason, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, updatedBy, updatedByName, razorpayOrderId, paymentLinkId } = req.body;
+    const { status, adminNotes, rejectionReason, referredBy, paymentId, offerLetterUrl, offeredCtc, joiningDate, offerNotes, uploadedBy, uploaderName, updatedBy, updatedByRole, updatedByName, razorpayOrderId, paymentLinkId } = req.body;
 
     const mongoose = require('mongoose');
     const isObjectId = mongoose.Types.ObjectId.isValid(id);
@@ -493,8 +477,26 @@ router.put('/:id/status', async (req, res) => {
       ]
     };
 
-    const previousDoc = await ApplicationModel.findOne(query).lean();
+    const [previousDoc, actorUser] = await Promise.all([
+      ApplicationModel.findOne(query).lean(),
+      updatedBy
+        ? UserModel.findOne({
+            $or: [
+              { id: String(updatedBy) },
+              ...(mongoose.Types.ObjectId.isValid(String(updatedBy)) ? [{ _id: new mongoose.Types.ObjectId(String(updatedBy)) }] : [])
+            ]
+          }).select('id name role').lean()
+        : Promise.resolve(null),
+    ]);
     const previousStatus = previousDoc?.status || '';
+    const resolvedActorRole = String(actorUser?.role || updatedByRole || '').toLowerCase().trim();
+    const isWalletApproval = status ? isWalletApprovalStatus(status) : false;
+
+    if (isWalletApproval && !WALLET_APPROVER_ROLES.includes(resolvedActorRole)) {
+      return res.status(403).json({
+        error: 'Only Admin, Branch Manager, or Team Leader can approve Joined in Manipal Training, Joined in Cracket Training, or Loan Process Finished.'
+      });
+    }
 
     const updateObj = { updatedAt: new Date().toISOString() };
     let resolvedRejectionReason = '';
@@ -513,10 +515,16 @@ router.put('/:id/status', async (req, res) => {
           updateObj.adminNotes = `Rejected: ${rawReason}`;
         }
       }
-      if (sLower.includes('select') || sLower.includes('closed') || sLower.includes('join') || sLower.includes('hired') || sLower.includes('convert') || sLower.includes('enroll')) {
+      if (isClosedAppStatus(status)) {
         const nowIso = new Date().toISOString();
         updateObj.selectedAt = nowIso;
         updateObj.closedAt = nowIso;
+        if (isWalletApproval) {
+          updateObj.walletApprovedBy = actorUser?.id || updatedBy || '';
+          updateObj.walletApprovedByName = actorUser?.name || updatedByName || '';
+          updateObj.walletApprovedByRole = resolvedActorRole;
+          updateObj.walletApprovedAt = nowIso;
+        }
         const effectiveRef = String(referredBy !== undefined ? (referredBy || '') : (previousDoc?.referredBy || '')).trim();
         if (effectiveRef && effectiveRef.toLowerCase() !== 'direct') {
           const escapedRef = effectiveRef.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -572,10 +580,9 @@ router.put('/:id/status', async (req, res) => {
 
     if (status) {
       const s = String(status).toLowerCase().trim();
-      const isClosed = s.includes('select') || s.includes('closed') || s.includes('join') || s.includes('hired') || s.includes('convert');
-      if (isClosed && !updated.mlmCommissionDistributed) {
+      if (isWalletApproval && WALLET_APPROVER_ROLES.includes(resolvedActorRole) && !updated.mlmCommissionDistributed) {
         const { distributeMlmCommission } = require('../services/mlmService');
-        distributeMlmCommission(updated).catch(err => console.error('Error distributing MLM commission:', err));
+        distributeMlmCommission(updated, { actorRole: resolvedActorRole }).catch(err => console.error('Error distributing MLM commission:', err));
       }
 
       if (String(previousStatus).toLowerCase().trim() !== s) {
@@ -585,7 +592,7 @@ router.put('/:id/status', async (req, res) => {
           status,
           updatedByName || updatedBy || uploaderName || '',
           resolvedRejectionReason || rejectionReason || ''
-        ).catch(() => {});
+        ).catch(() => { });
       }
     }
 
@@ -662,6 +669,37 @@ router.put('/:id/job', async (req, res) => {
   }
 });
 
+// PUT /api/applications/:id/process-tag (Admin sets candidate-level Manipal/Cracket override)
+router.put('/:id/process-tag', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const rawTag = String(req.body?.adminProcessTag || '').trim().toLowerCase();
+    const adminProcessTag = rawTag === 'manipal' ? 'Manipal' : (rawTag === 'cracket' || rawTag === 'crackit') ? 'Cracket' : '';
+
+    const query = {
+      $or: [
+        { id: id },
+        ...(id && id.length === 24 ? [{ _id: id }] : [])
+      ]
+    };
+
+    const updated = await ApplicationModel.findOneAndUpdate(
+      query,
+      { $set: { adminProcessTag, updatedAt: new Date().toISOString() } },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Application not found.' });
+    }
+
+    res.json(updated);
+  } catch (err) {
+    console.error('Error updating application process tag:', err);
+    res.status(500).json({ error: 'Failed to update application process tag in MongoDB Atlas.' });
+  }
+});
+
 // DELETE /api/applications/:id (Admin deletes application)
 router.delete('/:id', async (req, res) => {
   try {
@@ -681,15 +719,15 @@ router.delete('/:id', async (req, res) => {
 router.put('/:id/incentive-status', async (req, res) => {
   try {
     const { status } = req.body;
-    
+
     const app = await ApplicationModel.findOneAndUpdate(
       { id: req.params.id },
-      { 
-        $set: { 
-          incentiveStatus: status, 
+      {
+        $set: {
+          incentiveStatus: status,
           incentiveUpdatedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
-        } 
+        }
       },
       { new: true }
     );
@@ -800,23 +838,8 @@ async function warmAppsCache() {
         else if (job?.isFicFlow || job?.categoryId === 'cat_it' || jComp.includes('fic') || jComp.includes('it training')) computedPaymentAmount = 1499;
         else computedPaymentAmount = 49;
       }
-      let fallbackHrIncentive = 0;
-      if (Number(computedPaymentAmount) >= 1499 || job?.isFicFlow) {
-        fallbackHrIncentive = job?.hrIncentivePaid || 0;
-      } else {
-        fallbackHrIncentive = job?.hrIncentiveFree !== undefined ? job.hrIncentiveFree : (job?.hrIncentiveAmount || 0);
-      }
-      let actualHrIncentive = app.incentiveAmount;
-      if (actualHrIncentive > 0 && Number(computedPaymentAmount) < 1499 && !job?.isFicFlow) {
-        if (actualHrIncentive === job?.hrIncentivePaid || actualHrIncentive > fallbackHrIncentive) {
-          actualHrIncentive = fallbackHrIncentive;
-        }
-      }
       const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
-      const isAppClosed = isClosedAppStatus(app.status);
-      const appCheckDate = app.closedAt || app.joinedAt || app.selectedAt || (isAppClosed ? app.updatedAt : null) || null;
-      const salaryBlocked = effectiveHr && isSalaryModeActiveForDate(effectiveHr, isAppClosed ? appCheckDate : null);
-      const resolvedHrIncentive = salaryBlocked ? 0 : (actualHrIncentive !== undefined ? actualHrIncentive : fallbackHrIncentive);
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount);
       return {
         ...app,
         candidateName: candidate.name || app.candidateDetails?.name || 'Unknown Candidate',
@@ -848,7 +871,7 @@ async function warmAppsCache() {
   }
 }
 
-setTimeout(() => warmAppsCache().catch(() => {}), 2500);
+setTimeout(() => warmAppsCache().catch(() => { }), 2500);
 
 router.invalidateAppsCache = invalidateAppsCache;
 

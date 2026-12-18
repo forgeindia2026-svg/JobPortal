@@ -106,6 +106,8 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
           status: newAppStatus,
           rejectionReason: isRejected ? cleanReason : '',
           adminNotes: isRejected ? `Rejected: ${cleanReason}` : undefined,
+          updatedBy: currentUser?.id || currentUser?._id || '',
+          updatedByRole: currentUser?.role || 'team_leader',
           updatedByName: currentUser?.name || 'Team Leader'
         })
       });
@@ -237,12 +239,23 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
   const handleOpenHrCandidates = (hr, statusFilter = 'all') => {
     let hrApps = validApplications.filter(app => String(app.referredBy || '').toUpperCase() === String(hr.referralCode || '').toUpperCase());
     if (statusFilter === 'closed') {
-      const CLOSED_STATUSES = ['closed', 'joined', 'converted', 'hired', 'joined manipal', 'enrollment', 'selected'];
+      const CLOSED_STATUSES = [
+        'closed',
+        'joined',
+        'converted',
+        'hired',
+        'joined manipal',
+        'joined in manipal training',
+        'joined in cracket training',
+        'loan process finished',
+        'enrollment',
+        'selected'
+      ];
       hrApps = hrApps.filter(app => {
         const s = String(app.status || '').toLowerCase().trim();
         if (s.includes('reject') || s.includes('not interested') || s.includes('drop') || s.includes('pending') || s.includes('interviewing') || s.includes('shortlist')) return false;
         if (s.includes('l1') || s.includes('l2')) return false;
-        return CLOSED_STATUSES.includes(s) || s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
+        return CLOSED_STATUSES.includes(s) || s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll') || s.includes('process finished');
       });
     } else if (statusFilter === 'Selected') {
       hrApps = hrApps.filter(app => {
@@ -1546,6 +1559,9 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="Document Submission">Document Submission</option>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
+                  <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>
+                  <option value="Joined in Cracket Training" style={{ fontWeight: 'bold', color: '#7c3aed' }}>⚡ Joined in Cracket Training (Wallet Credit)</option>
+                  <option value="Loan Process Finished" style={{ fontWeight: 'bold', color: '#047857' }}>✅ Loan Process Finished (Wallet Credit)</option>
                   <option value="Closed" style={{ fontWeight: 'bold', color: '#059669' }}>🔒 Closed</option>
                   <option value="Joined Manipal" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined Manipal</option>
                   <option value="Rejected">Rejected</option>

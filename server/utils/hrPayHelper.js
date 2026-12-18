@@ -8,6 +8,18 @@ function normalizeHrPayType(val) {
   return String(val || '').toLowerCase().trim() === 'salary' ? 'salary' : 'training';
 }
 
+const WALLET_APPROVER_ROLES = ['admin', 'branch_manager', 'team_leader', 'tl'];
+
+function isWalletApprovalStatus(status) {
+  const s = String(status || '').toLowerCase().trim();
+  return (
+    s === 'joined in manipal training' ||
+    s === 'joined in cracket training' ||
+    s === 'joined in cracked training' ||
+    s === 'loan process finished'
+  );
+}
+
 function isClosedAppStatus(status) {
   const s = String(status || '').toLowerCase().trim();
   return (
@@ -16,7 +28,9 @@ function isClosedAppStatus(status) {
     s.includes('join') ||
     s.includes('hired') ||
     s.includes('convert') ||
-    s.includes('enroll')
+    s.includes('enroll') ||
+    s.includes('loan process finished') ||
+    s.includes('process finished')
   );
 }
 
@@ -29,8 +43,62 @@ function isSalaryModeActiveForDate(hrUser, dateStr = null) {
   return checkTime >= changedAt;
 }
 
+/**
+ * Resolves the effective HR incentive for an application, falling back to the job's
+ * Paid (>=1499 / isFicFlow) or Free rate whenever incentiveAmount is still at its
+ * schema default (0) or mismatched on a Paid flow, while honoring Salary mode & manual confirms.
+ */
+function resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount, fallbackOverride = null) {
+  const payAmt = Number(
+    computedPaymentAmount !== undefined && computedPaymentAmount !== null
+      ? computedPaymentAmount
+      : (app?.paymentAmount || app?.feeAmount || 0)
+  ) || 0;
+  const isPaidFlow = payAmt >= 1499 || Boolean(job?.isFicFlow);
+  let fallback = isPaidFlow
+    ? (Number(job?.hrIncentivePaid) || 0)
+    : (job?.hrIncentiveFree !== undefined ? (Number(job.hrIncentiveFree) || 0) : (Number(job?.hrIncentiveAmount) || 0));
+
+  if (fallbackOverride !== null && fallbackOverride !== undefined && Number(fallbackOverride) > 0) {
+    fallback = Number(fallbackOverride);
+  }
+
+  let actual = Number(app?.incentiveAmount);
+  if (isNaN(actual)) actual = 0;
+
+  if (actual > 0 && !isPaidFlow) {
+    if (actual === Number(job?.hrIncentivePaid) || actual > fallback) {
+      actual = fallback;
+    }
+  }
+
+  let baseIncentive = actual;
+  if (!app?.incentiveConfirmed) {
+    if (actual <= 0) {
+      baseIncentive = fallback;
+    } else if (isPaidFlow && fallback > actual && actual === (Number(job?.hrIncentiveFree) || 0)) {
+      baseIncentive = fallback;
+    }
+  }
+
+  const isAppClosed = isClosedAppStatus(app?.status);
+  const appCheckDate = app?.closedAt || app?.joinedAt || app?.selectedAt || (isAppClosed ? app?.updatedAt : null) || null;
+  const salaryBlocked = Boolean(
+    effectiveHr &&
+    ['hr', 'wfh_hr'].includes(effectiveHr.role) &&
+    isSalaryModeActiveForDate(effectiveHr, isAppClosed ? appCheckDate : null)
+  );
+  return {
+    resolvedHrIncentive: salaryBlocked ? 0 : baseIncentive,
+    fallbackHrIncentive: fallback,
+  };
+}
+
 module.exports = {
+  WALLET_APPROVER_ROLES,
   normalizeHrPayType,
+  isWalletApprovalStatus,
   isClosedAppStatus,
   isSalaryModeActiveForDate,
+  resolveHrIncentiveForApp,
 };

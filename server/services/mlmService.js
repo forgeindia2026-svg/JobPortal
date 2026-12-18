@@ -1,5 +1,5 @@
-const { UserModel, GlobalSettingsModel, WalletTransactionModel, ApplicationModel } = require('../db');
-const { isSalaryModeActiveForDate } = require('../utils/hrPayHelper');
+const { UserModel, GlobalSettingsModel, WalletTransactionModel, ApplicationModel, JobModel, ItTrainingProcessModel } = require('../db');
+const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 
 const DEFAULT_MLM_SETTINGS = {
   maxDepth: 50,
@@ -110,23 +110,26 @@ async function creditUserWallet({
   return tx;
 }
 
-async function distributeMlmCommission(application) {
+async function distributeMlmCommission(application, options = {}) {
   try {
     if (!application) return { success: false, reason: 'No application provided' };
     if (application.mlmCommissionDistributed) {
       return { success: false, reason: 'MLM commission already distributed for this application' };
     }
 
-    const status = String(application.status || '').toLowerCase().trim();
-    const isClosed =
-      status.includes('select') ||
-      status.includes('closed') ||
-      status.includes('join') ||
-      status.includes('hired') ||
-      status.includes('convert');
+    if (!isWalletApprovalStatus(application.status)) {
+      return {
+        success: false,
+        reason: 'Wallet credit is only triggered for Joined in Manipal Training, Joined in Cracket Training, or Loan Process Finished'
+      };
+    }
 
-    if (!isClosed) {
-      return { success: false, reason: 'Status is not closed or selected' };
+    const approverRole = String(options.actorRole || application.walletApprovedByRole || '').toLowerCase().trim();
+    if (!WALLET_APPROVER_ROLES.includes(approverRole)) {
+      return {
+        success: false,
+        reason: 'Only Admin, Branch Manager, or Team Leader approval can credit My Wallet'
+      };
     }
 
     const refCode = String(application.referredBy || '').trim();
@@ -219,16 +222,27 @@ async function distributeMlmCommission(application) {
     // 3. Root HR Commission (skip if Root HR is in Salary mode from salaryModeChangedAt onward)
     const rootHrId = referrer.role === 'hr' || referrer.role === 'wfh_hr' ? referrer.id : referrer.parentHrId;
     if (rootHrId) {
-      const rootHrDoc = await UserModel.findOne({ id: rootHrId }).lean();
+      const [rootHrDoc, rawJobDoc] = await Promise.all([
+        UserModel.findOne({ id: rootHrId }).lean(),
+        application.jobId ? JobModel.findOne({ id: application.jobId }).lean() : Promise.resolve(null),
+      ]);
+      let effectiveJobDoc = rawJobDoc;
+      if (!effectiveJobDoc && application.jobId) {
+        const itProc = await ItTrainingProcessModel.findOne({ id: application.jobId }).lean().catch(() => null);
+        if (itProc) {
+          effectiveJobDoc = { id: itProc.id, title: itProc.role, isFicFlow: itProc.itCategory !== 'Internship', hrIncentivePaid: Number(itProc.hrIncentiveAmount) || 0 };
+        }
+      }
       const closureTime = application.closedAt || application.joinedAt || application.selectedAt || new Date().toISOString();
       const isSalaryBlocked = rootHrDoc && isSalaryModeActiveForDate(rootHrDoc, closureTime);
-      const hrIncentive = isSalaryBlocked ? 0 : (Number(application.incentiveAmount) || (isPaid ? 300 : 100));
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(application, effectiveJobDoc, rootHrDoc, application.paymentAmount);
+      const hrIncentive = isSalaryBlocked ? 0 : (resolvedHrIncentive > 0 ? resolvedHrIncentive : (effectiveJobDoc ? 0 : (isPaid ? 300 : 100)));
       if (hrIncentive > 0) {
         const hrTx = await creditUserWallet({
           userId: rootHrId,
           amount: hrIncentive,
           type: 'credit_hr_override',
-          description: `HR Network Override for ${candidateName} (${jobTitle}) closed by ${referrer.name}`,
+          description: `${application.status} (${approverRole.replace('_', ' ').toUpperCase()}) for ${candidateName} (${jobTitle}) — ${referrer.name}`,
           applicationId: appId,
           candidateName,
           jobTitle,
