@@ -247,20 +247,38 @@ async function checkDailyReportSubmissionStatus(staffUser, rawHrId, idCandidates
   };
 }
 
+const ALL_EMPLOYEE_ROLES = [
+  'hr',
+  'wfh_hr',
+  'it_team',
+  'team_leader',
+  'branch_manager',
+  'hr_manager',
+  'branch_operation_manager',
+  'branch_admin',
+  'security',
+];
+
 function formatStaffRoleLabel(role) {
   if (role === 'it_team') return 'IT Team';
   if (role === 'wfh_hr') return 'WFH HR';
+  if (role === 'team_leader') return 'Team Leader';
   if (role === 'branch_manager') return 'Branch Manager';
   if (role === 'hr_manager') return 'HR Manager';
+  if (role === 'branch_operation_manager') return 'Branch Operation Manager';
+  if (role === 'branch_admin') return 'Branch Admin';
+  if (role === 'security') return 'Security';
   return 'HR';
 }
 
 function getRolesListByGroup(roleGroup, forSingleStaffId = false) {
-  if (forSingleStaffId) return ['hr', 'wfh_hr', 'it_team', 'branch_manager', 'hr_manager'];
+  if (forSingleStaffId) return ALL_EMPLOYEE_ROLES;
   if (roleGroup === 'it') return ['it_team'];
   if (roleGroup === 'hr') return ['hr', 'wfh_hr'];
-  if (roleGroup === 'managers') return ['branch_manager', 'hr_manager'];
-  return ['hr', 'wfh_hr', 'it_team', 'branch_manager', 'hr_manager'];
+  if (roleGroup === 'tl') return ['team_leader'];
+  if (roleGroup === 'managers') return ['branch_manager', 'hr_manager', 'branch_operation_manager', 'branch_admin'];
+  if (roleGroup === 'ops') return ['branch_operation_manager', 'branch_admin', 'security'];
+  return ALL_EMPLOYEE_ROLES;
 }
 
 // ==========================================

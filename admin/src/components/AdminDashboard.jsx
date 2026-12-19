@@ -34,6 +34,7 @@ import ItTeamAdminManager from './ItTeamAdminManager';
 import TlDailyReportManager from './TlDailyReportManager';
 import HrDailyReportManager from './HrDailyReportManager';
 import WfhHrManager from './WfhHrManager';
+import EmployeesDirectoryManager from './EmployeesDirectoryManager';
 import HrProfileSpotlightCarousel from './HrProfileSpotlightCarousel';
 import BankProofAdminManager from './BankProofAdminManager';
 import FicClosedSeal, { isCandidateSelected, formatSelectedDate } from './FicClosedSeal';
@@ -4313,6 +4314,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           onClick={() => handleTabChange('interviews')}
         >
           <CalendarDays size={18} /> Interviews ({activeInterviews.length})
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'all_employees' ? 'active' : ''}`}
+          onClick={() => handleTabChange('all_employees')}
+          style={{
+            background: activeTab === 'all_employees' ? 'rgba(37, 99, 235, 0.14)' : undefined,
+            color: activeTab === 'all_employees' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'all_employees' ? 700 : undefined
+          }}
+        >
+          <Users size={18} color={activeTab === 'all_employees' ? '#2563eb' : undefined} /> Employees (All Staff)
         </button>
 
         <button
@@ -10240,18 +10253,6 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         <td>
                           <div><strong>{proc.bondPeriod || '1 Year Bond'}</strong></div>
                           <span style={{ fontSize: '0.75rem', color: '#b45309', background: '#fef3c7', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                            {proc.originalsRequired || 'Originals Required'}
-                          </span>
-                        </td>
-                        <td>
-                          <strong style={{ color: '#1d4ed8', fontSize: '1rem' }}>{proc.trainingFee || '1.6 LPA'}</strong>
-                        </td>
-                        <td>
-                          {proc.status === 'Active' ? (
-                            <span className="badge badge-active">✓ Active</span>
-                          ) : (
-                            <span className="badge badge-rejected">✕ Inactive</span>
-                          )}
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: '8px' }}>
@@ -10660,6 +10661,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
             API_URL={API_URL}
             currentUser={currentUser}
             userRole="admin"
+          />
+        )}
+
+        {activeTab === 'all_employees' && (
+          <EmployeesDirectoryManager
+            API_URL={API_URL}
+            onDataChanged={fetchAllData}
           />
         )}
 

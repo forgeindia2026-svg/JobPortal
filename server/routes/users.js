@@ -1,6 +1,7 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
-const { UserModel, ApplicationModel, PartnerIncentiveModel, GlobalSettingsModel, readDBAsync, JobModel, CandidateModel, CompanyModel, InterviewModel, BranchItProjectModel, ItTrainingProcessModel } = require('../db');
+const { UserModel, ApplicationModel, PartnerIncentiveModel, GlobalSettingsModel, readDBAsync, invalidateDBCache, JobModel, CandidateModel, CompanyModel, InterviewModel, BranchItProjectModel, ItTrainingProcessModel } = require('../db');
 const { isClosedAppStatus, isSalaryModeActiveForDate, normalizeHrPayType, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 
 const formatItProcessAsJob = (itProc) => {
@@ -2447,6 +2448,296 @@ router.put('/top-performers', async (req, res) => {
   } catch (err) {
     console.error('Error saving top performers:', err);
     res.status(500).json({ error: 'Failed to save top performers.' });
+  }
+});
+
+// ==========================================
+// UNIFIED EMPLOYEES DIRECTORY (ALL ROLES)
+// ==========================================
+const EMPLOYEE_ROLES = [
+  'hr',
+  'wfh_hr',
+  'it_team',
+  'branch_manager',
+  'team_leader',
+  'hr_manager',
+  'branch_operation_manager',
+  'branch_admin',
+  'security',
+];
+
+const ROLE_CODE_PREFIX = {
+  hr: 'HR',
+  wfh_hr: 'HR',
+  it_team: 'IT',
+  branch_manager: 'BM',
+  team_leader: 'TL',
+  hr_manager: 'HM',
+  branch_operation_manager: 'BOM',
+  branch_admin: 'BA',
+  security: 'SEC',
+};
+
+const ROLE_DEFAULT_DESIGNATION = {
+  hr: 'HR Executive',
+  wfh_hr: 'WFH HR Executive',
+  it_team: 'Software Developer',
+  branch_manager: 'Branch Manager',
+  team_leader: 'Team Leader',
+  hr_manager: 'HR Manager',
+  branch_operation_manager: 'Branch Operation Manager',
+  branch_admin: 'Branch Admin',
+  security: 'Security Officer',
+};
+
+const normalizeEmployeeBranch = (raw = '', role = '') => {
+  const s = String(raw || '').trim();
+  const low = s.toLowerCase();
+  if (!s) {
+    return role === 'wfh_hr' ? 'Work From Home' : 'Krishnagiri';
+  }
+  if (low === 'bangalore' || low === 'bangaluru' || low.includes('bengaluru')) return 'Bengaluru';
+  if (low.includes('krishnagiri') || low === 'head office' || low === 'main') return 'Krishnagiri';
+  if (low.includes('tirupattur') || low.includes('tirupathur')) return 'Tirupattur';
+  if (low.includes('work from home') || low === 'wfh') return 'Work From Home';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+const buildEmployeeIdFilter = (rawId) => {
+  const clean = String(rawId || '').trim();
+  const conds = [{ id: clean }];
+  if (mongoose.Types.ObjectId.isValid(clean)) {
+    conds.push({ _id: new mongoose.Types.ObjectId(clean) });
+  }
+  return { $or: conds };
+};
+
+const invalidateAllUserCaches = () => {
+  try {
+    if (typeof invalidateDBCache === 'function') invalidateDBCache();
+  } catch (_) {}
+  try {
+    const appsRouter = require('./applications');
+    if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
+  } catch (_) {}
+};
+
+// GET /api/users/employees?branch=all&role=all
+router.get('/employees', async (req, res) => {
+  try {
+    const { branch, role } = req.query;
+    const rawUsers = await UserModel.find({ role: { $in: EMPLOYEE_ROLES } })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const validEmployees = rawUsers
+      .filter((u) => u && u.name !== '__FOLLOW_UP_HR_MARKER__' && !String(u.email || '').startsWith('fu_'))
+      .map(({ passwordHash, ...safe }) => ({
+        ...safe,
+        branch: normalizeEmployeeBranch(safe.branch, safe.role),
+        designation: safe.designation || ROLE_DEFAULT_DESIGNATION[safe.role] || safe.role,
+      }));
+
+    const byBranch = {};
+    const byRole = {};
+    validEmployees.forEach((emp) => {
+      const b = emp.branch || 'Krishnagiri';
+      byBranch[b] = (byBranch[b] || 0) + 1;
+      byRole[emp.role] = (byRole[emp.role] || 0) + 1;
+    });
+
+    let filtered = validEmployees;
+    if (branch && String(branch).toLowerCase() !== 'all') {
+      const targetBranch = normalizeEmployeeBranch(branch).toLowerCase();
+      filtered = filtered.filter((e) => String(e.branch || '').toLowerCase() === targetBranch);
+    }
+    if (role && String(role).toLowerCase() !== 'all') {
+      const targetRole = String(role).toLowerCase().trim();
+      filtered = filtered.filter((e) => String(e.role || '').toLowerCase() === targetRole);
+    }
+
+    res.json({
+      employees: filtered,
+      summary: {
+        total: validEmployees.length,
+        byBranch,
+        byRole,
+      },
+    });
+  } catch (err) {
+    console.error('Error fetching employees directory:', err);
+    res.status(500).json({ error: 'Failed to fetch employees directory.' });
+  }
+});
+
+// POST /api/users/employees
+router.post('/employees', async (req, res) => {
+  try {
+    const {
+      name,
+      email,
+      password,
+      mobile,
+      branch,
+      role,
+      designation,
+      baseSalary,
+      hrPayType,
+      processType,
+      monthlyWorkingDays,
+      teamLeaderId,
+      branchManagerId,
+      approvalStatus,
+    } = req.body || {};
+
+    const targetRole = String(role || 'hr').toLowerCase().trim();
+    if (!EMPLOYEE_ROLES.includes(targetRole)) {
+      return res.status(400).json({ error: `Invalid employee role "${role}".` });
+    }
+    if (!name || !String(name).trim() || !email || !String(email).trim() || !password || !String(password).trim()) {
+      return res.status(400).json({ error: 'Name, email, and password are required.' });
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const existing = await UserModel.findOne({ email: cleanEmail }).lean();
+    if (existing) {
+      return res.status(400).json({ error: 'An account with this email already exists.' });
+    }
+
+    const prefix = ROLE_CODE_PREFIX[targetRole] || 'EMP';
+    const userId = `usr_${prefix.toLowerCase()}_${Date.now()}`;
+    const employeeCode = `${prefix}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const resolvedBranch = normalizeEmployeeBranch(branch, targetRole);
+    const resolvedPayType = ['hr', 'wfh_hr'].includes(targetRole)
+      ? normalizeHrPayType(hrPayType)
+      : 'salary';
+
+    const newEmployee = await UserModel.create({
+      id: userId,
+      name: String(name).trim(),
+      email: cleanEmail,
+      mobile: mobile ? String(mobile).trim() : '',
+      passwordHash: 'dummy_hash_' + String(password).trim(),
+      role: targetRole,
+      branch: resolvedBranch,
+      designation: String(designation || ROLE_DEFAULT_DESIGNATION[targetRole] || targetRole).trim(),
+      referralCode: employeeCode,
+      baseSalary: Math.max(0, Number(baseSalary) || 0),
+      monthlyWorkingDays: Math.max(1, Number(monthlyWorkingDays) || 26),
+      hrPayType: resolvedPayType,
+      salaryModeChangedAt: resolvedPayType === 'salary' ? new Date().toISOString() : null,
+      processType: processType === 'training' ? 'training' : 'regular',
+      teamLeaderId: teamLeaderId || null,
+      branchManagerId: branchManagerId || null,
+      approvalStatus: approvalStatus || 'approved',
+      createdAt: new Date().toISOString(),
+    });
+
+    invalidateAllUserCaches();
+    const { passwordHash, ...safe } = newEmployee.toObject();
+    res.status(201).json(safe);
+  } catch (err) {
+    console.error('Error creating employee:', err);
+    res.status(500).json({ error: 'Failed to create employee.' });
+  }
+});
+
+// PUT /api/users/employees/:id
+router.put('/employees/:id', async (req, res) => {
+  try {
+    const emp = await UserModel.findOne({
+      role: { $in: EMPLOYEE_ROLES },
+      ...buildEmployeeIdFilter(req.params.id),
+    });
+    if (!emp) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+
+    const {
+      name,
+      email,
+      password,
+      mobile,
+      branch,
+      role,
+      designation,
+      baseSalary,
+      hrPayType,
+      processType,
+      monthlyWorkingDays,
+      teamLeaderId,
+      branchManagerId,
+      approvalStatus,
+    } = req.body || {};
+
+    if (email && String(email).toLowerCase().trim() !== String(emp.email || '').toLowerCase()) {
+      const cleanEmail = String(email).toLowerCase().trim();
+      const clash = await UserModel.findOne({ email: cleanEmail, _id: { $ne: emp._id } }).lean();
+      if (clash) {
+        return res.status(400).json({ error: 'Another account with this email already exists.' });
+      }
+      emp.email = cleanEmail;
+    }
+
+    if (role !== undefined) {
+      const targetRole = String(role).toLowerCase().trim();
+      if (!EMPLOYEE_ROLES.includes(targetRole)) {
+        return res.status(400).json({ error: `Invalid employee role "${role}".` });
+      }
+      emp.role = targetRole;
+    }
+    if (name !== undefined && String(name).trim()) emp.name = String(name).trim();
+    if (mobile !== undefined) emp.mobile = String(mobile).trim();
+    if (branch !== undefined) emp.branch = normalizeEmployeeBranch(branch, emp.role);
+    if (designation !== undefined) {
+      emp.designation = String(designation || ROLE_DEFAULT_DESIGNATION[emp.role] || emp.role).trim();
+    }
+    if (baseSalary !== undefined && baseSalary !== '') {
+      emp.baseSalary = Math.max(0, Number(baseSalary) || 0);
+    }
+    if (monthlyWorkingDays !== undefined && monthlyWorkingDays !== '') {
+      emp.monthlyWorkingDays = Math.max(1, Number(monthlyWorkingDays) || 26);
+    }
+    if (hrPayType !== undefined) {
+      const nextPay = normalizeHrPayType(hrPayType);
+      if (nextPay === 'salary' && emp.hrPayType !== 'salary' && !emp.salaryModeChangedAt) {
+        emp.salaryModeChangedAt = new Date().toISOString();
+      }
+      emp.hrPayType = nextPay;
+    }
+    if (processType !== undefined) emp.processType = processType === 'training' ? 'training' : 'regular';
+    if (teamLeaderId !== undefined) emp.teamLeaderId = teamLeaderId || null;
+    if (branchManagerId !== undefined) emp.branchManagerId = branchManagerId || null;
+    if (approvalStatus !== undefined) emp.approvalStatus = approvalStatus;
+    if (password && String(password).trim()) {
+      emp.passwordHash = 'dummy_hash_' + String(password).trim();
+    }
+
+    await emp.save();
+    invalidateAllUserCaches();
+    const { passwordHash, ...safe } = emp.toObject();
+    res.json(safe);
+  } catch (err) {
+    console.error('Error updating employee:', err);
+    res.status(500).json({ error: 'Failed to update employee.' });
+  }
+});
+
+// DELETE /api/users/employees/:id
+router.delete('/employees/:id', async (req, res) => {
+  try {
+    const deleted = await UserModel.findOneAndDelete({
+      role: { $in: EMPLOYEE_ROLES },
+      ...buildEmployeeIdFilter(req.params.id),
+    });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+    invalidateAllUserCaches();
+    res.json({ success: true, id: deleted.id });
+  } catch (err) {
+    console.error('Error deleting employee:', err);
+    res.status(500).json({ error: 'Failed to delete employee.' });
   }
 });
 

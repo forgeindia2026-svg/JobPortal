@@ -8,6 +8,8 @@ import TeamLeaderDashboard from './components/TeamLeaderDashboard';
 import ClientDashboard from './components/ClientDashboard';
 import HrManagerDashboard from './components/HrManagerDashboard';
 import ItTeamDashboard from './components/ItTeamDashboard';
+import QuickAttendanceBar from './components/QuickAttendanceBar';
+import HrAttendanceSalaryManager from './components/HrAttendanceSalaryManager';
 
 const envApiUrl = import.meta.env.VITE_API_URL;
 const API_URL = (envApiUrl && !envApiUrl.includes('3.109.202.254')) ? envApiUrl : 'https://api.jobs.forgeindiaconnect.in';
@@ -213,6 +215,12 @@ export default function App() {
         )}
         {currentUser.role === 'it_team' && (
           <ItTeamDashboard API_URL={API_URL} currentUser={currentUser} sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} onLogout={handleLogout} />
+        )}
+        {['branch_operation_manager', 'branch_admin', 'security'].includes(currentUser.role) && (
+          <div style={{ padding: '1.5rem', maxWidth: '1200px', margin: '0 auto' }}>
+            <QuickAttendanceBar API_URL={API_URL} currentUser={currentUser} />
+            <HrAttendanceSalaryManager API_URL={API_URL} currentUser={currentUser} userRole={currentUser.role} />
+          </div>
         )}
       </main>
     </div>

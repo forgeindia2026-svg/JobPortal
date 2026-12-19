@@ -1186,9 +1186,11 @@ export default function HrAttendanceSalaryManager({
               onChange={(e) => setRoleGroupFilter(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
             >
-              <option value="all">👥 All Staff (HR + IT + Managers)</option>
+              <option value="all">👥 All Employees</option>
               <option value="hr">🏢 HR Team</option>
-              <option value="managers">👔 Branch &amp; HR Managers</option>
+              <option value="tl">⭐ Team Leaders</option>
+              <option value="managers">👔 Managers &amp; Branch Admins</option>
+              <option value="ops">🛡️ Ops &amp; Security</option>
               <option value="it">💻 IT Team</option>
             </select>
             {!lockedBranch && (
@@ -1444,9 +1446,11 @@ export default function HrAttendanceSalaryManager({
               onChange={(e) => setRoleGroupFilter(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
             >
-              <option value="all">👥 All Staff (HR + IT + Managers)</option>
+              <option value="all">👥 All Employees</option>
               <option value="hr">🏢 HR Team</option>
-              <option value="managers">👔 Branch &amp; HR Managers</option>
+              <option value="tl">⭐ Team Leaders</option>
+              <option value="managers">👔 Managers &amp; Branch Admins</option>
+              <option value="ops">🛡️ Ops &amp; Security</option>
               <option value="it">💻 IT Team</option>
             </select>
             {!lockedBranch && (
