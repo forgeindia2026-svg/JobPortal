@@ -152,6 +152,70 @@ function getCalendarDaysInMonth(monthStr) {
   return new Date(y, m, 0).getDate();
 }
 
+function computeMonthlyAbsentDays(hr, hrRecs, targetMonth, todayDate) {
+  const [y, m] = String(targetMonth || '').split('-').map(Number);
+  if (!y || !m || m < 1 || m > 12) return 0;
+
+  const monthStart = `${targetMonth}-01`;
+  const daysInMonth = getCalendarDaysInMonth(targetMonth);
+  const todayMonth = String(todayDate || '').slice(0, 7);
+  if (targetMonth > todayMonth) return 0;
+
+  const recByDate = new Map();
+  let earliestRecDate = '';
+  (hrRecs || []).forEach((r) => {
+    if (!r?.date) return;
+    recByDate.set(r.date, r);
+    if (!earliestRecDate || r.date < earliestRecDate) earliestRecDate = r.date;
+  });
+
+  let hrCreatedDate = '';
+  if (hr?.createdAt) {
+    const dt = new Date(hr.createdAt);
+    if (!isNaN(dt.getTime())) {
+      hrCreatedDate = getIstDateInfo(dt).date;
+    }
+  }
+
+  let effectiveStart = monthStart;
+  const candidateStart = (hrCreatedDate && earliestRecDate)
+    ? (hrCreatedDate < earliestRecDate ? hrCreatedDate : earliestRecDate)
+    : (hrCreatedDate || earliestRecDate);
+  if (candidateStart && candidateStart > monthStart) {
+    effectiveStart = candidateStart;
+  }
+
+  let absentDays = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dStr = `${targetMonth}-${String(d).padStart(2, '0')}`;
+    if (dStr > todayDate) break;
+    const rec = recByDate.get(dStr);
+    if (dStr < effectiveStart) {
+      if (rec && String(rec.status || '').toLowerCase() === 'absent') {
+        absentDays += 1;
+      }
+      continue;
+    }
+    if (dStr === todayDate) {
+      if (rec && String(rec.status || '').toLowerCase() === 'absent') {
+        absentDays += 1;
+      }
+      continue;
+    }
+    if (rec) {
+      if (String(rec.status || '').toLowerCase() === 'absent') {
+        absentDays += 1;
+      }
+    } else {
+      const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      if (dayOfWeek !== 0) {
+        absentDays += 1;
+      }
+    }
+  }
+  return absentDays;
+}
+
 function getIstDateInfo(input = new Date()) {
   const dt = input instanceof Date ? input : new Date(input);
   const valid = isNaN(dt.getTime()) ? new Date() : dt;
@@ -369,6 +433,7 @@ router.get('/attendance/status', async (req, res) => {
 
     const presentDays = monthRecords.filter((r) => String(r.status || '').toLowerCase() === 'present').length;
     const halfDays = monthRecords.filter((r) => String(r.status || '').toLowerCase() === 'half day').length;
+    const absentDays = computeMonthlyAbsentDays(hrUser, monthRecords, targetMonth, todayDate);
     const totalMinutesMonth = monthRecords.reduce((sum, r) => sum + (Number(r.totalMinutes) || 0), 0);
     const reportCheckIds = Array.from(new Set([...idCandidates, hrUser?.referralCode].filter(Boolean)));
     const [reportCheck, autoLogoutLock] = await Promise.all([
@@ -406,6 +471,7 @@ router.get('/attendance/status', async (req, res) => {
       summary: {
         presentDays,
         halfDays,
+        absentDays,
         effectiveDays: presentDays + halfDays * 0.5,
         totalMinutesMonth
       },
@@ -878,6 +944,7 @@ router.get('/attendance/list', async (req, res) => {
       const isCheckedOutNow = Boolean(todayRec && todayRec.checkOutAt);
       const presentDays = hrRecs.filter((r) => r.status === 'Present').length;
       const halfDays = hrRecs.filter((r) => r.status === 'Half Day').length;
+      const absentDays = computeMonthlyAbsentDays(hr, hrRecs, targetMonth, todayDate);
       const totalMinutes = hrRecs.reduce((s, r) => s + (Number(r.totalMinutes) || 0), 0);
       const todayBreakInfo = summarizeRecordBreaks(todayRec);
       const openTodayBreak = todayBreakInfo.breaks.find((b) => b.startAt && !b.endAt) || null;
@@ -910,6 +977,7 @@ router.get('/attendance/list', async (req, res) => {
         todayBreaks: todayBreakInfo.breaks,
         presentDays,
         halfDays,
+        absentDays,
         effectiveDays: presentDays + halfDays * 0.5,
         totalMinutes
       };

@@ -1346,7 +1346,7 @@ export default function HrAttendanceSalaryManager({
                       <th style={{ padding: '10px 12px' }}>Break &amp; Lunch</th>
                       <th style={{ padding: '10px 12px' }}>Selfie & GPS Proof</th>
                       <th style={{ padding: '10px 12px' }}>Present ({selectedMonth})</th>
-                      <th style={{ padding: '10px 12px' }}>Hours</th>
+                      <th style={{ padding: '10px 12px' }}>Absent ({selectedMonth})</th>
                       <th style={{ padding: '10px 12px' }}>Action</th>
                     </tr>
                   </thead>
@@ -1428,7 +1428,7 @@ export default function HrAttendanceSalaryManager({
                             )}
                           </td>
                           <td style={{ padding: '10px 12px', fontWeight: 700 }}>{h.effectiveDays} days</td>
-                          <td style={{ padding: '10px 12px', fontWeight: 600 }}>{formatDuration(h.totalMinutes)}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: (h.absentDays || 0) > 0 ? '#dc2626' : '#64748b' }}>{h.absentDays || 0} days</td>
                           <td style={{ padding: '10px 12px' }}>
                             <button
                               type="button"
