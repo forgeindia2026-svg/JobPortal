@@ -135,6 +135,7 @@ router.post('/hr', async (req, res) => {
       linkClicks: 0,
       canAccessQrCode: Boolean(req.body.canAccessQrCode || false),
       canAccessEnquiryLink: Boolean(req.body.canAccessEnquiryLink || false),
+      canAccessAttendance: Boolean(req.body.canAccessAttendance || false),
       baseSalary: Number(req.body.baseSalary) || 0,
       monthlyWorkingDays: Number(req.body.monthlyWorkingDays) || 26,
       approvalStatus: 'approved',
@@ -209,6 +210,7 @@ router.put('/hr/:id', async (req, res) => {
     if (req.body.followUpAssignedSources !== undefined) hrUser.followUpAssignedSources = req.body.followUpAssignedSources;
     if (req.body.canAccessQrCode !== undefined) hrUser.canAccessQrCode = Boolean(req.body.canAccessQrCode);
     if (req.body.canAccessEnquiryLink !== undefined) hrUser.canAccessEnquiryLink = Boolean(req.body.canAccessEnquiryLink);
+    if (req.body.canAccessAttendance !== undefined) hrUser.canAccessAttendance = Boolean(req.body.canAccessAttendance);
     if (req.body.baseSalary !== undefined && req.body.baseSalary !== '') hrUser.baseSalary = Math.max(0, Number(req.body.baseSalary) || 0);
     if (req.body.monthlyWorkingDays !== undefined && req.body.monthlyWorkingDays !== '') hrUser.monthlyWorkingDays = Math.max(1, Number(req.body.monthlyWorkingDays) || 26);
     if (password && password.trim()) {
@@ -2563,6 +2565,7 @@ router.get('/employees', async (req, res) => {
       .filter((u) => u && u.name !== '__FOLLOW_UP_HR_MARKER__' && !String(u.email || '').startsWith('fu_'))
       .map(({ passwordHash, ...safe }) => ({
         ...safe,
+        canAccessAttendance: Boolean(safe.canAccessAttendance),
         branch: normalizeEmployeeBranch(safe.branch, safe.role),
         designation: safe.designation || ROLE_DEFAULT_DESIGNATION[safe.role] || safe.role,
       }));
@@ -2617,6 +2620,7 @@ router.post('/employees', async (req, res) => {
       teamLeaderId,
       branchManagerId,
       approvalStatus,
+      canAccessAttendance,
     } = req.body || {};
 
     const targetRole = String(role || 'hr').toLowerCase().trim();
@@ -2659,6 +2663,7 @@ router.post('/employees', async (req, res) => {
       teamLeaderId: teamLeaderId || null,
       branchManagerId: branchManagerId || null,
       approvalStatus: approvalStatus || 'approved',
+      canAccessAttendance: Boolean(canAccessAttendance || false),
       createdAt: new Date().toISOString(),
     });
 
@@ -2697,6 +2702,7 @@ router.put('/employees/:id', async (req, res) => {
       teamLeaderId,
       branchManagerId,
       approvalStatus,
+      canAccessAttendance,
     } = req.body || {};
 
     if (email && String(email).toLowerCase().trim() !== String(emp.email || '').toLowerCase()) {
@@ -2738,6 +2744,7 @@ router.put('/employees/:id', async (req, res) => {
     if (teamLeaderId !== undefined) emp.teamLeaderId = teamLeaderId || null;
     if (branchManagerId !== undefined) emp.branchManagerId = branchManagerId || null;
     if (approvalStatus !== undefined) emp.approvalStatus = approvalStatus;
+    if (canAccessAttendance !== undefined) emp.canAccessAttendance = Boolean(canAccessAttendance);
     if (password && String(password).trim()) {
       emp.passwordHash = 'dummy_hash_' + String(password).trim();
     }

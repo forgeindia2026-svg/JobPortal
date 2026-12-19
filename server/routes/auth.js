@@ -93,6 +93,7 @@ const buildAuthUserPayload = (user, candProfile) => ({
   canAccessManipalPayout: Boolean(user.canAccessManipalPayout || false),
   canAccessQrCode: Boolean(user.canAccessQrCode || false),
   canAccessEnquiryLink: Boolean(user.canAccessEnquiryLink || false),
+  canAccessAttendance: Boolean(user.canAccessAttendance || false),
   allowedBanks: Array.isArray(user.allowedBanks) ? user.allowedBanks : [],
   allowedJobs: Array.isArray(user.allowedJobs) ? user.allowedJobs : [],
   isFollowUpHr: Boolean(user.isFollowUpHr || false),

@@ -52,6 +52,7 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
     designation: 'HR Executive',
     baseSalary: '',
     hrPayType: 'training',
+    canAccessAttendance: false,
   });
 
   const loadEmployees = useCallback(async () => {
@@ -122,6 +123,7 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
       designation: getRoleMeta(roleFilter !== 'all' ? roleFilter : 'hr').defaultDesig,
       baseSalary: '',
       hrPayType: 'training',
+      canAccessAttendance: false,
     });
     setModalOpen(true);
   };
@@ -143,6 +145,7 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
       designation: emp.designation || getRoleMeta(emp.role).defaultDesig,
       baseSalary: emp.baseSalary ? String(emp.baseSalary) : '',
       hrPayType: emp.hrPayType === 'salary' ? 'salary' : 'training',
+      canAccessAttendance: Boolean(emp.canAccessAttendance),
     });
     setModalOpen(true);
   };
@@ -175,6 +178,7 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
         designation: form.designation.trim() || getRoleMeta(form.role).defaultDesig,
         baseSalary: Number(form.baseSalary) || 0,
         hrPayType: ['hr', 'wfh_hr'].includes(form.role) ? form.hrPayType : 'salary',
+        canAccessAttendance: Boolean(form.canAccessAttendance),
       };
       if (form.password.trim()) payload.password = form.password.trim();
 
@@ -211,6 +215,22 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
         throw new Error(d.error || 'Failed to delete employee');
       }
       await loadEmployees();
+      if (typeof onDataChanged === 'function') onDataChanged();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleToggleAttendanceAccess = async (emp) => {
+    const nextVal = !emp.canAccessAttendance;
+    try {
+      const res = await fetch(`${API_URL}/api/users/employees/${emp.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ canAccessAttendance: nextVal }),
+      });
+      if (!res.ok) throw new Error('Failed to update attendance access');
+      setEmployees((prev) => prev.map((e) => (e.id === emp.id ? { ...e, canAccessAttendance: nextVal } : e)));
       if (typeof onDataChanged === 'function') onDataChanged();
     } catch (err) {
       alert(err.message);
@@ -421,7 +441,24 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
                         )}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAttendanceAccess(emp)}
+                            title={emp.canAccessAttendance ? 'Click to revoke Attendance Access' : 'Click to grant Attendance Access'}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '8px',
+                              border: `1px solid ${emp.canAccessAttendance ? '#86efac' : '#cbd5e1'}`,
+                              background: emp.canAccessAttendance ? '#dcfce7' : '#f8fafc',
+                              color: emp.canAccessAttendance ? '#15803d' : '#64748b',
+                              cursor: 'pointer',
+                              fontWeight: 800,
+                              fontSize: '0.76rem'
+                            }}
+                          >
+                            {emp.canAccessAttendance ? '📅 Attendance ✓' : '📅 Attendance Off'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditModal(emp)}
@@ -609,6 +646,27 @@ export default function EmployeesDirectoryManager({ API_URL, onDataChanged }) {
                   </div>
                 )}
               </div>
+
+              <label style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: `1.5px solid ${form.canAccessAttendance ? '#22c55e' : '#e2e8f0'}`,
+                background: form.canAccessAttendance ? '#f0fdf4' : '#f8fafc',
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                fontWeight: 700,
+                color: form.canAccessAttendance ? '#15803d' : '#334155'
+              }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.canAccessAttendance)}
+                  onChange={(e) => setForm((p) => ({ ...p, canAccessAttendance: e.target.checked }))}
+                />
+                <span>📅 Grant Attendance Access (Show in Attendance Sheet &amp; Allow Login)</span>
+              </label>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
                 <button

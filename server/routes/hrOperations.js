@@ -375,16 +375,16 @@ router.get('/attendance/status', async (req, res) => {
       checkDailyReportSubmissionStatus(hrUser, hrId, reportCheckIds, todayDate),
       checkedIn || checkedOut
         ? Promise.resolve({
-            isLocked: false,
-            canCheckInNow: true,
-            isAfter1PmIst: getIstNowInfo().hour >= HALF_DAY_UNLOCK_IST_HOUR,
-            halfDayStartTimeLabel: '1:00 PM IST',
-            autoLogoutDate: '',
-            autoLogoutAttendanceId: '',
-            autoLogoutReportSubmitted: null,
-            unlockRequest: null,
-            lockReason: ''
-          })
+          isLocked: false,
+          canCheckInNow: true,
+          isAfter1PmIst: getIstNowInfo().hour >= HALF_DAY_UNLOCK_IST_HOUR,
+          halfDayStartTimeLabel: '1:00 PM IST',
+          autoLogoutDate: '',
+          autoLogoutAttendanceId: '',
+          autoLogoutReportSubmitted: null,
+          unlockRequest: null,
+          lockReason: ''
+        })
         : getEmployeeAutoLogoutLockState(reportCheckIds, todayDate)
     ]);
 
@@ -400,6 +400,7 @@ router.get('/attendance/status', async (req, res) => {
       reportRequired: reportCheck.reportRequired,
       todayReportSubmitted: reportCheck.todayReportSubmitted,
       requiredReportType: reportCheck.requiredReportType,
+      canAccessAttendance: Boolean(hrUser?.canAccessAttendance),
       autoLogoutLock,
       todayRecord: todayRecord || null,
       summary: {
@@ -423,6 +424,12 @@ router.post('/attendance/check-in', async (req, res) => {
     if (!hrId) return res.status(400).json({ error: 'hrId is required.' });
 
     const hrUser = await resolveHrUser(hrId);
+    if (hrUser && !hrUser.canAccessAttendance) {
+      return res.status(403).json({
+        error: 'Attendance access is not enabled for your account. Contact Admin.',
+        code: 'ATTENDANCE_ACCESS_DENIED'
+      });
+    }
     const canonicalHrId = hrUser?.id || String(hrId);
     const nowIso = new Date().toISOString();
     const { date: todayDate, month: currentMonth } = getIstDateInfo();
@@ -556,9 +563,9 @@ router.post('/attendance/check-in', async (req, res) => {
         ),
         lockState.unlockRequest?.id
           ? AttendanceUnlockRequestModel.updateOne(
-              { id: lockState.unlockRequest.id },
-              { $set: { status: 'consumed', consumedDate: todayDate, consumedAt: nowIso, updatedAt: nowIso } }
-            )
+            { id: lockState.unlockRequest.id },
+            { $set: { status: 'consumed', consumedDate: todayDate, consumedAt: nowIso, updatedAt: nowIso } }
+          )
           : Promise.resolve()
       ]);
     }
@@ -847,6 +854,7 @@ router.get('/attendance/list', async (req, res) => {
       : null;
 
     const scopedHrs = cleanHrs.filter((h) => {
+      if (!hrId && !h.canAccessAttendance) return false;
       if (hrId && h.id !== hrId && String(h._id) !== hrId) return false;
       if (branchNorm && normalizeBranchName(h.branch).toLowerCase() !== branchNorm) return false;
       return true;
@@ -855,14 +863,7 @@ router.get('/attendance/list', async (req, res) => {
     const hrIdsSet = new Set(scopedHrs.map((h) => h.id));
     let filteredRecords = records.filter((r) => {
       if (hrId) return hrIdsSet.has(r.hrId) || r.hrId === hrId;
-      if (roleGroup && roleGroup !== 'all') {
-        const matchesRole = hrIdsSet.has(r.hrId) || rolesList.includes(r.hrRole);
-        if (!matchesRole) return false;
-      }
-      if (branchNorm) {
-        return hrIdsSet.has(r.hrId) || normalizeBranchName(r.branch).toLowerCase() === branchNorm;
-      }
-      return true;
+      return hrIdsSet.has(r.hrId);
     });
 
     if (date) {
@@ -933,6 +934,101 @@ router.get('/attendance/list', async (req, res) => {
   }
 });
 
+// GET /api/hr-ops/attendance/access-list - Admin list of all employees + Attendance Access toggle state
+router.get('/attendance/access-list', async (req, res) => {
+  try {
+    const { branch, roleGroup } = req.query;
+    const rolesList = getRolesListByGroup(roleGroup, false);
+    const [allHrs, attAgg] = await Promise.all([
+      UserModel.find({ role: { $in: rolesList }, approvalStatus: { $ne: 'rejected' } })
+        .select('id name role branch referralCode designation canAccessAttendance hrPayType email')
+        .lean(),
+      AttendanceModel.aggregate([
+        { $group: { _id: '$hrId', logsCount: { $sum: 1 }, lastLogDate: { $max: '$date' } } }
+      ])
+    ]);
+
+    const logMap = new Map();
+    (attAgg || []).forEach((item) => {
+      if (item?._id) {
+        logMap.set(String(item._id), {
+          logsCount: item.logsCount || 0,
+          lastLogDate: item.lastLogDate || ''
+        });
+      }
+    });
+
+    const branchNorm = branch && String(branch).toLowerCase() !== 'all'
+      ? normalizeBranchName(branch).toLowerCase()
+      : null;
+
+    const employees = allHrs
+      .filter((h) => h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_'))
+      .filter((h) => !branchNorm || normalizeBranchName(h.branch).toLowerCase() === branchNorm)
+      .map((h) => {
+        const stats = logMap.get(String(h.id)) || { logsCount: 0, lastLogDate: '' };
+        return {
+          hrId: h.id,
+          name: h.name,
+          role: h.role,
+          branch: normalizeBranchName(h.branch) || (h.role === 'wfh_hr' ? 'Work From Home' : ''),
+          referralCode: h.referralCode || '',
+          designation: h.designation || formatAutoLogoutRoleLabel(h.role),
+          hrPayType: h.hrPayType === 'salary' ? 'salary' : 'training',
+          canAccessAttendance: Boolean(h.canAccessAttendance),
+          logsCount: stats.logsCount,
+          lastLogDate: stats.lastLogDate
+        };
+      })
+      .sort((a, b) => {
+        if (a.canAccessAttendance !== b.canAccessAttendance) return a.canAccessAttendance ? -1 : 1;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+
+    res.json({
+      employees,
+      enabledCount: employees.filter((e) => e.canAccessAttendance).length,
+      totalCount: employees.length
+    });
+  } catch (err) {
+    console.error('Error loading attendance access list:', err);
+    res.status(500).json({ error: 'Failed to load attendance access list.' });
+  }
+});
+
+// PUT /api/hr-ops/attendance/access - Admin toggle/bulk-update canAccessAttendance
+router.put('/attendance/access', async (req, res) => {
+  try {
+    const { hrId, canAccessAttendance, updates } = req.body || {};
+    const list = Array.isArray(updates)
+      ? updates
+      : (hrId !== undefined ? [{ hrId, canAccessAttendance }] : []);
+
+    if (list.length === 0) {
+      return res.status(400).json({ error: 'No attendance access updates provided.' });
+    }
+
+    const bulkOps = list
+      .filter((item) => item && item.hrId)
+      .map((item) => ({
+        updateOne: {
+          filter: { $or: [{ id: String(item.hrId) }, { referralCode: String(item.hrId) }] },
+          update: { $set: { canAccessAttendance: Boolean(item.canAccessAttendance) } }
+        }
+      }));
+
+    if (bulkOps.length > 0) {
+      await UserModel.bulkWrite(bulkOps);
+      invalidateDBCache();
+    }
+
+    res.json({ success: true, updatedCount: bulkOps.length });
+  } catch (err) {
+    console.error('Error updating attendance access:', err);
+    res.status(500).json({ error: 'Failed to update attendance access.' });
+  }
+});
+
 // POST /api/hr-ops/attendance/manual - Admin / BM mark or update attendance for a date
 router.post('/attendance/manual', async (req, res) => {
   try {
@@ -940,6 +1036,12 @@ router.post('/attendance/manual', async (req, res) => {
     if (!hrId || !date) return res.status(400).json({ error: 'hrId and date are required.' });
 
     const hrUser = await resolveHrUser(hrId);
+    if (hrUser && !hrUser.canAccessAttendance) {
+      return res.status(403).json({
+        error: 'Attendance access is not enabled for your account. Contact Admin.',
+        code: 'ATTENDANCE_ACCESS_DENIED'
+      });
+    }
     const canonicalHrId = hrUser?.id || String(hrId);
     const month = String(date).slice(0, 7);
     const nowIso = new Date().toISOString();
@@ -1214,6 +1316,12 @@ router.post('/salary/save', async (req, res) => {
     }
 
     const hrUser = await resolveHrUser(hrId);
+    if (hrUser && !hrUser.canAccessAttendance) {
+      return res.status(403).json({
+        error: 'Attendance access is not enabled for your account. Contact Admin.',
+        code: 'ATTENDANCE_ACCESS_DENIED'
+      });
+    }
     const canonicalHrId = hrUser?.id || String(hrId);
 
     if (updateUserBaseSalary !== false && baseSalary !== undefined) {
@@ -1493,6 +1601,12 @@ router.post('/attendance/unlock-request', async (req, res) => {
     if (!emailProofBase64) return res.status(400).json({ error: 'Email sent proof photo/screenshot is required.' });
 
     const hrUser = await resolveHrUser(hrId);
+    if (hrUser && !hrUser.canAccessAttendance) {
+      return res.status(403).json({
+        error: 'Attendance access is not enabled for your account. Contact Admin.',
+        code: 'ATTENDANCE_ACCESS_DENIED'
+      });
+    }
     const canonicalHrId = hrUser?.id || String(hrId);
     const { date: todayDate } = getIstDateInfo();
     const idCandidates = Array.from(new Set([

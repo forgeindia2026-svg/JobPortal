@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import AutoLogoutUnlockModal from './AutoLogoutUnlockModal';
 import UnlockApprovalsPanel from './UnlockApprovalsPanel';
+import ManageAttendanceAccessModal from './ManageAttendanceAccessModal';
 
 const normalizeBranch = (b) => {
   const raw = String(b || '').trim();
@@ -260,6 +261,7 @@ export default function HrAttendanceSalaryManager({
   const [proofModal, setProofModal] = useState(null); // { title, photoUrl, time, lat, lng, address }
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   const [unlockRequests, setUnlockRequests] = useState([]);
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
 
   // Admin / BM Attendance State
   const [attListData, setAttListData] = useState({ records: [], hrSummaries: [], stats: {} });
@@ -922,40 +924,47 @@ export default function HrAttendanceSalaryManager({
                   </div>
                 ) : !myStatus?.checkedIn ? (
                   (() => {
+                    const accessDenied = myStatus && myStatus.canAccessAttendance === false;
                     const lockInfo = myStatus?.autoLogoutLock;
                     const isLockedOut = Boolean(lockInfo?.isLocked && !lockInfo?.canCheckInNow);
                     const isHalfReady = Boolean(lockInfo?.isLocked && lockInfo?.canCheckInNow);
                     return (
                       <button
                         type="button"
-                        disabled={actionLoading}
-                        onClick={() => (isLockedOut ? setUnlockModalOpen(true) : handleCheckIn())}
+                        disabled={actionLoading || accessDenied}
+                        onClick={() => {
+                          if (accessDenied) return;
+                          if (isLockedOut) setUnlockModalOpen(true);
+                          else handleCheckIn();
+                        }}
                         style={{
                           padding: '12px 18px',
                           borderRadius: '10px',
-                          border: isLockedOut ? '1.5px solid #fca5a5' : 'none',
-                          background: isLockedOut ? '#fef2f2' : '#22c55e',
-                          color: isLockedOut ? '#b91c1c' : '#052e16',
+                          border: (accessDenied || isLockedOut) ? '1.5px solid #fca5a5' : 'none',
+                          background: (accessDenied || isLockedOut) ? '#fef2f2' : '#22c55e',
+                          color: (accessDenied || isLockedOut) ? '#b91c1c' : '#052e16',
                           fontWeight: 900,
-                          fontSize: isLockedOut ? '0.86rem' : '0.96rem',
-                          cursor: 'pointer',
+                          fontSize: (accessDenied || isLockedOut) ? '0.86rem' : '0.96rem',
+                          cursor: accessDenied ? 'not-allowed' : 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '8px',
-                          boxShadow: isLockedOut ? 'none' : '0 4px 14px rgba(34, 197, 94, 0.4)'
+                          boxShadow: (accessDenied || isLockedOut) ? 'none' : '0 4px 14px rgba(34, 197, 94, 0.4)'
                         }}
                       >
-                        {isLockedOut ? <Lock size={17} /> : <LogIn size={18} />}
+                        {(accessDenied || isLockedOut) ? <Lock size={17} /> : <LogIn size={18} />}
                         {actionLoading
                           ? 'Marking...'
-                          : isLockedOut
-                            ? (lockInfo?.unlockRequest?.status === 'approved'
-                              ? '⏳ Approved • Opens at 1:00 PM IST'
-                              : '🔒 Check-In Locked • Upload Letter & Email')
-                            : isHalfReady
-                              ? '🟡 Half-Day Check In Now (Unlocked)'
-                              : 'Login / Check In Now'}
+                          : accessDenied
+                            ? '🔒 Attendance Access Disabled by Admin'
+                            : isLockedOut
+                              ? (lockInfo?.unlockRequest?.status === 'approved'
+                                ? '⏳ Approved • Opens at 1:00 PM IST'
+                                : '🔒 Check-In Locked • Upload Letter & Email')
+                              : isHalfReady
+                                ? '🟡 Half-Day Check In Now (Unlocked)'
+                                : 'Login / Check In Now'}
                       </button>
                     );
                   })()
@@ -1302,6 +1311,24 @@ export default function HrAttendanceSalaryManager({
             >
               {attViewMode === 'today' ? `📋 View All Date Logs (${filteredAttLogs.length})` : '👥 View HR Summary'}
             </button>
+            {userRole === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setAccessModalOpen(true)}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#0f172a',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ⚙️ Attendance Access ({attListData.hrSummaries?.length || 0})
+              </button>
+            )}
           </div>
 
           {attViewMode === 'today' ? (
@@ -1325,7 +1352,22 @@ export default function HrAttendanceSalaryManager({
                   </thead>
                   <tbody>
                     {filteredSummaries.length === 0 ? (
-                      <tr><td colSpan={11} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>No HRs found.</td></tr>
+                      <tr>
+                        <td colSpan={11} style={{ padding: '2.25rem', textAlign: 'center', color: '#64748b' }}>
+                          <div style={{ fontWeight: 700, marginBottom: '8px' }}>
+                            No employees with Attendance Access found for current filters.
+                          </div>
+                          {userRole === 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => setAccessModalOpen(true)}
+                              style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 800, fontSize: '0.84rem', cursor: 'pointer' }}
+                            >
+                              ⚙️ Manage Employee Attendance Access
+                            </button>
+                          )}
+                        </td>
+                      </tr>
                     ) : (
                       filteredSummaries.map((h, idx) => (
                         <tr key={h.hrId} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -1972,6 +2014,15 @@ export default function HrAttendanceSalaryManager({
         autoLogoutLock={myStatus?.autoLogoutLock}
         showToast={(msg, type = 'success') => showToast(type, msg)}
         onSubmitted={loadData}
+      />
+
+      <ManageAttendanceAccessModal
+        open={accessModalOpen}
+        onClose={() => setAccessModalOpen(false)}
+        API_URL={API_URL}
+        branches={branches}
+        showToast={(msg, type = 'success') => showToast(type, msg)}
+        onSaved={loadData}
       />
     </div>
   );

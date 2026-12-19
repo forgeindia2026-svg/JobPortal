@@ -245,8 +245,9 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
   const todayReportSubmitted = Boolean(statusData?.todayReportSubmitted ?? true);
   const checkoutLockedForReport = checkedIn && reportRequired && !todayReportSubmitted;
   const requiredReportLabel = statusData?.requiredReportType || 'Daily Report';
+  const attendanceAccessDisabled = statusData && statusData.canAccessAttendance === false && !checkedIn && !checkedOut;
   const autoLogoutLock = statusData?.autoLogoutLock || null;
-  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
+  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && !attendanceAccessDisabled && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
   const isHalfDayUnlocked = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && autoLogoutLock?.canCheckInNow);
   const todayRec = statusData?.todayRecord;
   const activeBreak = statusData?.activeBreak;
@@ -412,8 +413,9 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
         }}>
           <button
             type="button"
-            disabled={checkedIn || checkedOut || actionLoading}
+            disabled={checkedIn || checkedOut || actionLoading || attendanceAccessDisabled}
             onClick={() => {
+              if (attendanceAccessDisabled) return;
               if (checkInLockedForAutoLogout) {
                 setUnlockModalOpen(true);
                 return;
@@ -424,33 +426,35 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
               flex: 1,
               height: '40px',
               borderRadius: '10px',
-              border: checkInLockedForAutoLogout ? '1.5px solid #dc2626' : 'none',
+              border: (checkInLockedForAutoLogout || attendanceAccessDisabled) ? '1.5px solid #dc2626' : 'none',
               background: (checkedIn || checkedOut)
                 ? 'transparent'
-                : checkInLockedForAutoLogout
+                : (checkInLockedForAutoLogout || attendanceAccessDisabled)
                   ? '#fef2f2'
                   : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-              color: (checkedIn || checkedOut) ? '#94a3b8' : checkInLockedForAutoLogout ? '#b91c1c' : '#ffffff',
+              color: (checkedIn || checkedOut) ? '#94a3b8' : (checkInLockedForAutoLogout || attendanceAccessDisabled) ? '#b91c1c' : '#ffffff',
               fontWeight: 800,
-              fontSize: checkInLockedForAutoLogout ? '0.72rem' : '0.84rem',
+              fontSize: (checkInLockedForAutoLogout || attendanceAccessDisabled) ? '0.72rem' : '0.84rem',
               letterSpacing: '0.4px',
-              cursor: (checkedIn || checkedOut) ? 'not-allowed' : 'pointer',
+              cursor: (checkedIn || checkedOut || attendanceAccessDisabled) ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              boxShadow: (checkedIn || checkedOut || checkInLockedForAutoLogout) ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
+              boxShadow: (checkedIn || checkedOut || checkInLockedForAutoLogout || attendanceAccessDisabled) ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
             }}
           >
-            {checkInLockedForAutoLogout ? <Lock size={14} /> : <CheckCircle2 size={16} />}
+            {(checkInLockedForAutoLogout || attendanceAccessDisabled) ? <Lock size={14} /> : <CheckCircle2 size={16} />}
             <span>
               {checkedOut
                 ? 'CHECKED OUT'
-                : checkInLockedForAutoLogout
-                  ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? 'HALF-DAY 1 PM+' : 'LOCKED (AUTO LOGOUT)')
-                  : isHalfDayUnlocked
-                    ? 'IN (HALF DAY)'
-                    : 'IN'}
+                : attendanceAccessDisabled
+                  ? 'NO ATTENDANCE ACCESS'
+                  : checkInLockedForAutoLogout
+                    ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? 'HALF-DAY 1 PM+' : 'LOCKED (AUTO LOGOUT)')
+                    : isHalfDayUnlocked
+                      ? 'IN (HALF DAY)'
+                      : 'IN'}
             </span>
           </button>
 

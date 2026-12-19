@@ -45,6 +45,7 @@ const userSchema = new mongoose.Schema({
   canAccessManipalPayout: { type: Boolean, default: false },
   canAccessQrCode: { type: Boolean, default: false },
   canAccessEnquiryLink: { type: Boolean, default: false },
+  canAccessAttendance: { type: Boolean, default: false },
   allowedBanks: [String],
   allowedJobs: [String],
   baseSalary: { type: Number, default: 0 },
