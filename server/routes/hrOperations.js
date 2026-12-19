@@ -936,21 +936,41 @@ router.get('/attendance/list', async (req, res) => {
       filteredRecords = filteredRecords.filter((r) => r.date === date);
     }
 
-    const todayRecords = records.filter((r) => r.date === todayDate);
+    const targetDay = (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()))
+      ? String(date).trim()
+      : todayDate;
+    const isViewingToday = targetDay === todayDate;
+    const dayRecords = records.filter((r) => r.date === targetDay);
     const hrSummaries = scopedHrs.map((hr) => {
       const hrRecs = records.filter((r) => r.hrId === hr.id);
-      const todayRec = todayRecords.find((r) => r.hrId === hr.id) || null;
-      const isCheckedInNow = Boolean(todayRec && todayRec.checkInAt && !todayRec.checkOutAt);
-      const isCheckedOutNow = Boolean(todayRec && todayRec.checkOutAt);
+      const dayRec = dayRecords.find((r) => r.hrId === hr.id) || null;
+      const isCheckedInNow = Boolean(dayRec && dayRec.checkInAt && !dayRec.checkOutAt);
+      const isCheckedOutNow = Boolean(dayRec && dayRec.checkOutAt);
       const presentDays = hrRecs.filter((r) => r.status === 'Present').length;
       const halfDays = hrRecs.filter((r) => r.status === 'Half Day').length;
       const absentDays = computeMonthlyAbsentDays(hr, hrRecs, targetMonth, todayDate);
       const totalMinutes = hrRecs.reduce((s, r) => s + (Number(r.totalMinutes) || 0), 0);
-      const todayBreakInfo = summarizeRecordBreaks(todayRec);
+      const todayBreakInfo = summarizeRecordBreaks(dayRec);
       const openTodayBreak = todayBreakInfo.breaks.find((b) => b.startAt && !b.endAt) || null;
-      const todayActiveBreak = (isCheckedInNow && (todayRec?.activeBreak?.startAt || openTodayBreak))
-        ? (todayRec?.activeBreak?.startAt ? todayRec.activeBreak : { type: openTodayBreak.type, startAt: openTodayBreak.startAt })
+      const todayActiveBreak = (isCheckedInNow && (dayRec?.activeBreak?.startAt || openTodayBreak))
+        ? (dayRec?.activeBreak?.startAt ? dayRec.activeBreak : { type: openTodayBreak.type, startAt: openTodayBreak.startAt })
         : null;
+      let resolvedDayStatus = 'Not Logged In';
+      if (isCheckedInNow) resolvedDayStatus = 'Checked In';
+      else if (isCheckedOutNow) {
+        if (!isViewingToday && dayRec?.status && ['Absent', 'Half Day', 'Leave'].includes(dayRec.status)) {
+          resolvedDayStatus = dayRec.status;
+        } else if (dayRec?.autoLoggedOut || dayRec?.status === 'Absent') {
+          resolvedDayStatus = 'Absent';
+        } else if (dayRec?.status === 'Half Day') {
+          resolvedDayStatus = 'Half Day';
+        } else {
+          resolvedDayStatus = 'Checked Out';
+        }
+      } else if (dayRec?.status) {
+        resolvedDayStatus = dayRec.status;
+      }
+
       return {
         hrId: hr.id,
         name: hr.name,
@@ -958,18 +978,19 @@ router.get('/attendance/list', async (req, res) => {
         branch: hr.branch || (hr.role === 'wfh_hr' ? 'Work From Home' : ''),
         referralCode: hr.referralCode || '',
         profilePhoto: hr.profilePhoto || '',
-        todayStatus: isCheckedInNow ? 'Checked In' : isCheckedOutNow ? 'Checked Out' : (todayRec?.status || 'Not Logged In'),
-        todayCheckInAt: todayRec?.checkInAt || '',
-        todayCheckInPhotoUrl: todayRec?.checkInPhotoUrl || '',
-        todayCheckInLat: todayRec?.checkInLat ?? null,
-        todayCheckInLng: todayRec?.checkInLng ?? null,
-        todayCheckInAddress: todayRec?.checkInAddress || '',
-        todayCheckOutAt: todayRec?.checkOutAt || '',
-        todayCheckOutPhotoUrl: todayRec?.checkOutPhotoUrl || '',
-        todayCheckOutLat: todayRec?.checkOutLat ?? null,
-        todayCheckOutLng: todayRec?.checkOutLng ?? null,
-        todayCheckOutAddress: todayRec?.checkOutAddress || '',
-        todayMinutes: todayRec?.totalMinutes || 0,
+        todayStatus: resolvedDayStatus,
+        autoLoggedOut: Boolean(dayRec?.autoLoggedOut),
+        todayCheckInAt: dayRec?.checkInAt || '',
+        todayCheckInPhotoUrl: dayRec?.checkInPhotoUrl || '',
+        todayCheckInLat: dayRec?.checkInLat ?? null,
+        todayCheckInLng: dayRec?.checkInLng ?? null,
+        todayCheckInAddress: dayRec?.checkInAddress || '',
+        todayCheckOutAt: dayRec?.checkOutAt || '',
+        todayCheckOutPhotoUrl: dayRec?.checkOutPhotoUrl || '',
+        todayCheckOutLat: dayRec?.checkOutLat ?? null,
+        todayCheckOutLng: dayRec?.checkOutLng ?? null,
+        todayCheckOutAddress: dayRec?.checkOutAddress || '',
+        todayMinutes: dayRec?.totalMinutes || 0,
         todayActiveBreak,
         todayBreakMinutes: todayBreakInfo.breakMinutes,
         todayLunchMinutes: todayBreakInfo.lunchMinutes,
@@ -985,6 +1006,8 @@ router.get('/attendance/list', async (req, res) => {
 
     res.json({
       todayDate,
+      activeDay: targetDay,
+      selectedDate: date ? String(date).trim() : '',
       month: targetMonth,
       records: filteredRecords,
       hrSummaries,

@@ -132,12 +132,22 @@ router.get('/auto-draft', async (req, res) => {
   }
 });
 
-// GET /api/tl-reports?date=YYYY-MM-DD&branch=...&teamLeaderId=...
+// GET /api/tl-reports?date=YYYY-MM-DD&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&month=YYYY-MM&branch=...&teamLeaderId=...
 router.get('/', async (req, res) => {
   try {
-    const { date, branch, teamLeaderId } = req.query;
+    const { date, startDate, endDate, month, branch, teamLeaderId } = req.query;
     const filter = {};
-    if (date) filter.date = date;
+    if (startDate && endDate) {
+      const s = toYMD(startDate);
+      const e = toYMD(endDate);
+      filter.date = { $gte: s <= e ? s : e, $lte: s <= e ? e : s };
+    } else if (startDate) {
+      filter.date = toYMD(startDate);
+    } else if (date) {
+      filter.date = toYMD(date);
+    } else if (month && month !== 'all') {
+      filter.date = { $regex: new RegExp(`^${String(month).slice(0, 7).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) };
+    }
     if (branch && branch !== 'all') filter.branch = normalizeBranch(branch);
     if (teamLeaderId) filter.teamLeaderId = teamLeaderId;
 

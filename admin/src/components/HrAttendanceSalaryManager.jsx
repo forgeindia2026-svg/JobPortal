@@ -34,6 +34,11 @@ const getTodayDateIst = () => {
   return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
 };
 
+const getYesterdayDateIst = () => {
+  const ist = new Date(Date.now() + 330 * 60 * 1000 - 86400000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+};
+
 const formatIstTime = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -229,6 +234,9 @@ export default function HrAttendanceSalaryManager({
   }, [defaultSection]);
 
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthIst());
+  const [selectedDate, setSelectedDate] = useState(''); // '' = all month, 'YYYY-MM-DD' = day-wise
+  const [selectedHrFilter, setSelectedHrFilter] = useState('all'); // 'all' | hrId
+  const [statusFilter, setStatusFilter] = useState('all');
   const [branchFilter, setBranchFilter] = useState(lockedBranch || 'all');
   const [roleGroupFilter, setRoleGroupFilter] = useState('all'); // 'all' | 'hr' | 'it'
   const [searchQuery, setSearchQuery] = useState('');
@@ -297,8 +305,9 @@ export default function HrAttendanceSalaryManager({
             })
         ]);
       } else {
+        const dateQ = selectedDate ? `&date=${encodeURIComponent(selectedDate)}` : '';
         await Promise.all([
-          fetch(`${API_URL}/api/hr-ops/attendance/list?month=${selectedMonth}${branchQ}&roleGroup=${roleGroupFilter}`)
+          fetch(`${API_URL}/api/hr-ops/attendance/list?month=${selectedMonth}${dateQ}${branchQ}&roleGroup=${roleGroupFilter}`)
             .then(async (attRes) => {
               if (attRes.ok) setAttListData(await attRes.json());
             }),
@@ -340,7 +349,7 @@ export default function HrAttendanceSalaryManager({
     const onAttUpdated = () => loadData();
     window.addEventListener('fic-attendance-updated', onAttUpdated);
     return () => window.removeEventListener('fic-attendance-updated', onAttUpdated);
-  }, [selectedMonth, branchFilter, roleGroupFilter, isAdminOrBm, viewScope, currentUser?.id]);
+  }, [selectedMonth, selectedDate, branchFilter, roleGroupFilter, isAdminOrBm, viewScope, currentUser?.id]);
 
   const stopCameraStream = () => {
     if (streamRef.current) {
@@ -556,9 +565,22 @@ export default function HrAttendanceSalaryManager({
 
   const mySalaryRecord = !isAdminOrBm ? (salaryData?.records?.[0] || null) : null;
 
+  const nameFilterOptions = useMemo(() => {
+    return [...(attListData.hrSummaries || [])]
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [attListData.hrSummaries]);
+
   const filteredSummaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (attListData.hrSummaries || []).filter((h) => {
+      if (selectedHrFilter !== 'all' && String(h.hrId) !== String(selectedHrFilter)) return false;
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'Auto-Logout') {
+          if (!h.autoLoggedOut) return false;
+        } else if (String(h.todayStatus || '').toLowerCase() !== statusFilter.toLowerCase()) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         String(h.name || '').toLowerCase().includes(q) ||
@@ -566,23 +588,37 @@ export default function HrAttendanceSalaryManager({
         String(h.branch || '').toLowerCase().includes(q)
       );
     });
-  }, [attListData.hrSummaries, searchQuery]);
+  }, [attListData.hrSummaries, searchQuery, selectedHrFilter, statusFilter]);
 
   const filteredAttLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (attListData.records || []).filter((r) => {
+      if (selectedDate && r.date !== selectedDate) return false;
+      if (selectedHrFilter !== 'all' && String(r.hrId) !== String(selectedHrFilter)) return false;
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'Auto-Logout') {
+          if (!r.autoLoggedOut) return false;
+        } else {
+          const isRecActive = Boolean(r.checkInAt && !r.checkOutAt);
+          const isRecOut = Boolean(r.checkOutAt);
+          const effSt = isRecActive ? 'Checked In' : isRecOut && statusFilter === 'Checked Out' ? 'Checked Out' : (r.status || 'Present');
+          if (String(effSt).toLowerCase() !== statusFilter.toLowerCase()) return false;
+        }
+      }
       if (!q) return true;
       return (
         String(r.hrName || '').toLowerCase().includes(q) ||
         String(r.referralCode || '').toLowerCase().includes(q) ||
-        String(r.date || '').toLowerCase().includes(q)
+        String(r.date || '').toLowerCase().includes(q) ||
+        String(r.branch || '').toLowerCase().includes(q)
       );
     });
-  }, [attListData.records, searchQuery]);
+  }, [attListData.records, searchQuery, selectedDate, selectedHrFilter, statusFilter]);
 
   const filteredSalaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (salaryData.records || []).filter((r) => {
+      if (selectedHrFilter !== 'all' && String(r.hrId) !== String(selectedHrFilter)) return false;
       if (!q) return true;
       return (
         String(r.hrName || '').toLowerCase().includes(q) ||
@@ -590,7 +626,7 @@ export default function HrAttendanceSalaryManager({
         String(r.branch || '').toLowerCase().includes(q)
       );
     });
-  }, [salaryData.records, searchQuery]);
+  }, [salaryData.records, searchQuery, selectedHrFilter]);
 
   const editModalPreviewNet = useMemo(() => {
     if (!editingSalary) return 0;
@@ -784,7 +820,13 @@ export default function HrAttendanceSalaryManager({
           <input
             type="month"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => {
+              const nextM = e.target.value;
+              setSelectedMonth(nextM);
+              if (selectedDate && !selectedDate.startsWith(nextM)) {
+                setSelectedDate('');
+              }
+            }}
             style={{
               padding: '7px 10px',
               borderRadius: '10px',
@@ -794,7 +836,87 @@ export default function HrAttendanceSalaryManager({
               color: '#0f172a',
               background: '#f8fafc'
             }}
+            title="Filter by Month"
           />
+
+          {isAdminOrBm && section === 'attendance' && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '4px 8px',
+                borderRadius: '10px',
+                border: selectedDate ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                background: selectedDate ? '#eff6ff' : '#f8fafc'
+              }}>
+                <Calendar size={14} color={selectedDate ? '#1d4ed8' : '#64748b'} />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedDate(val);
+                    if (val && val.slice(0, 7) !== selectedMonth) {
+                      setSelectedMonth(val.slice(0, 7));
+                    }
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    color: '#0f172a',
+                    outline: 'none',
+                    cursor: 'pointer'
+                  }}
+                  title="Pick exact Calendar Day"
+                />
+                {selectedDate && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate('')}
+                    title="Clear Date Filter"
+                    style={{ border: 'none', background: '#dbeafe', color: '#1d4ed8', borderRadius: '6px', padding: '2px 6px', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {[
+                { label: 'All Days', val: '' },
+                { label: 'Today', val: getTodayDateIst() },
+                { label: 'Yesterday', val: getYesterdayDateIst() }
+              ].map((preset) => {
+                const active = selectedDate === preset.val;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(preset.val);
+                      if (preset.val && preset.val.slice(0, 7) !== selectedMonth) {
+                        setSelectedMonth(preset.val.slice(0, 7));
+                      }
+                    }}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: `1px solid ${active ? '#0f172a' : '#cbd5e1'}`,
+                      background: active ? '#0f172a' : '#ffffff',
+                      color: active ? '#ffffff' : '#475569',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <button
             type="button"
@@ -1248,15 +1370,15 @@ export default function HrAttendanceSalaryManager({
               <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#0f172a' }}>{attListData.stats?.totalHrs || 0}</div>
             </div>
             <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '12px', padding: '1rem' }}>
-              <div style={{ fontSize: '0.78rem', color: '#047857', fontWeight: 700 }}>Logged In Today</div>
+              <div style={{ fontSize: '0.78rem', color: '#047857', fontWeight: 700 }}>{selectedDate ? `Logged In (${selectedDate})` : 'Logged In Today'}</div>
               <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#065f46' }}>{attListData.stats?.checkedInToday || 0}</div>
             </div>
             <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '1rem' }}>
-              <div style={{ fontSize: '0.78rem', color: '#1d4ed8', fontWeight: 700 }}>Logged Out Today</div>
+              <div style={{ fontSize: '0.78rem', color: '#1d4ed8', fontWeight: 700 }}>{selectedDate ? `Logged Out (${selectedDate})` : 'Logged Out Today'}</div>
               <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#1e3a8a' }}>{attListData.stats?.checkedOutToday || 0}</div>
             </div>
             <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem' }}>
-              <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 700 }}>Not Logged In Today</div>
+              <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 700 }}>{selectedDate ? `Not Logged In (${selectedDate})` : 'Not Logged In Today'}</div>
               <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#334155' }}>{attListData.stats?.notLoggedInToday || 0}</div>
             </div>
           </div>
@@ -1274,11 +1396,39 @@ export default function HrAttendanceSalaryManager({
               />
             </div>
             <select
+              value={selectedHrFilter}
+              onChange={(e) => setSelectedHrFilter(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff', maxWidth: '220px' }}
+              title="Filter by Employee Name"
+            >
+              <option value="all">👤 All Names ({nameFilterOptions.length})</option>
+              {nameFilterOptions.map((h) => (
+                <option key={h.hrId} value={h.hrId}>
+                  {h.name}{h.referralCode ? ` (${h.referralCode})` : ''}
+                </option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
+              title="Filter by Status"
+            >
+              <option value="all">📌 All Status</option>
+              <option value="Checked In">🟢 Checked In</option>
+              <option value="Checked Out">🔵 Checked Out</option>
+              <option value="Not Logged In">⚪ Not Logged In</option>
+              <option value="Present">✅ Present</option>
+              <option value="Half Day">🟡 Half Day</option>
+              <option value="Absent">🔴 Absent</option>
+              <option value="Auto-Logout">⏰ 9 PM Auto-Logout</option>
+            </select>
+            <select
               value={roleGroupFilter}
               onChange={(e) => setRoleGroupFilter(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
             >
-              <option value="all">👥 All Employees</option>
+              <option value="all">👥 All Roles</option>
               <option value="hr">🏢 HR Team</option>
               <option value="tl">⭐ Team Leaders</option>
               <option value="managers">👔 Managers &amp; Branch Admins</option>
@@ -1294,6 +1444,31 @@ export default function HrAttendanceSalaryManager({
                 <option value="all">All Branches</option>
                 {branches.map((b) => <option key={b} value={b}>{b}</option>)}
               </select>
+            )}
+            {(selectedDate || selectedHrFilter !== 'all' || statusFilter !== 'all' || searchQuery || roleGroupFilter !== 'all' || (!lockedBranch && branchFilter !== 'all')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDate('');
+                  setSelectedHrFilter('all');
+                  setStatusFilter('all');
+                  setSearchQuery('');
+                  setRoleGroupFilter('all');
+                  if (!lockedBranch) setBranchFilter('all');
+                }}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #fecaca',
+                  background: '#fef2f2',
+                  color: '#b91c1c',
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ✕ Reset Filters
+              </button>
             )}
             <button
               type="button"
@@ -1340,7 +1515,7 @@ export default function HrAttendanceSalaryManager({
                       <th style={{ padding: '10px 12px', width: '56px' }}>S.No</th>
                       <th style={{ padding: '10px 12px' }}>HR Name</th>
                       <th style={{ padding: '10px 12px' }}>Branch</th>
-                      <th style={{ padding: '10px 12px' }}>Today Status</th>
+                      <th style={{ padding: '10px 12px' }}>{selectedDate ? `Status (${selectedDate})` : 'Today Status'}</th>
                       <th style={{ padding: '10px 12px' }}>Login Time</th>
                       <th style={{ padding: '10px 12px' }}>Logout Time</th>
                       <th style={{ padding: '10px 12px' }}>Break &amp; Lunch</th>
@@ -1560,33 +1735,69 @@ export default function HrAttendanceSalaryManager({
               <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
               <input
                 type="text"
-                placeholder="Search HR name, referral code, branch..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px 8px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem' }}
-              />
-            </div>
+              placeholder="Search HR name, referral code, branch..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ width: '100%', padding: '8px 12px 8px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem' }}
+            />
+          </div>
+          <select
+            value={selectedHrFilter}
+            onChange={(e) => setSelectedHrFilter(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff', maxWidth: '220px' }}
+            title="Filter by Employee Name"
+          >
+            <option value="all">👤 All Names ({nameFilterOptions.length})</option>
+            {nameFilterOptions.map((h) => (
+              <option key={h.hrId} value={h.hrId}>
+                {h.name}{h.referralCode ? ` (${h.referralCode})` : ''}
+              </option>
+            ))}
+          </select>
+          <select
+            value={roleGroupFilter}
+            onChange={(e) => setRoleGroupFilter(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
+          >
+            <option value="all">👥 All Roles</option>
+            <option value="hr">🏢 HR Team</option>
+            <option value="tl">⭐ Team Leaders</option>
+            <option value="managers">👔 Managers &amp; Branch Admins</option>
+            <option value="ops">🛡️ Ops &amp; Security</option>
+            <option value="it">💻 IT Team</option>
+          </select>
+          {!lockedBranch && (
             <select
-              value={roleGroupFilter}
-              onChange={(e) => setRoleGroupFilter(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 700, background: '#fff' }}
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 600 }}
             >
-              <option value="all">👥 All Employees</option>
-              <option value="hr">🏢 HR Team</option>
-              <option value="tl">⭐ Team Leaders</option>
-              <option value="managers">👔 Managers &amp; Branch Admins</option>
-              <option value="ops">🛡️ Ops &amp; Security</option>
-              <option value="it">💻 IT Team</option>
+              <option value="all">All Branches</option>
+              {branches.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
-            {!lockedBranch && (
-              <select
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-                style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem', fontWeight: 600 }}
-              >
-                <option value="all">All Branches</option>
-                {branches.map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
+          )}
+          {(selectedHrFilter !== 'all' || searchQuery || roleGroupFilter !== 'all' || (!lockedBranch && branchFilter !== 'all')) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedHrFilter('all');
+                setSearchQuery('');
+                setRoleGroupFilter('all');
+                if (!lockedBranch) setBranchFilter('all');
+              }}
+              style={{
+                padding: '8px 12px',
+                borderRadius: '10px',
+                border: '1px solid #fecaca',
+                background: '#fef2f2',
+                color: '#b91c1c',
+                fontWeight: 800,
+                fontSize: '0.8rem',
+                cursor: 'pointer'
+              }}
+            >
+              ✕ Reset Filters
+              </button>
             )}
           </div>
 
