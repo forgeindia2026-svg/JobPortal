@@ -1043,7 +1043,7 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
             <UnlockPendingBanner
               API_URL={API_URL}
               userRole="branch_manager"
-              branch={bmBranch}
+              branch={currentUser?.branch || cleanManagerBranch}
               currentUser={currentUser}
               showToast={(msg, type) => {
                 if (type === 'error') {
