@@ -3,6 +3,7 @@ const router = express.Router();
 const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
 const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
 const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isSelectedAppStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
+const { enrichApplicationsWithCandidateOwnership } = require('../utils/candidateOwnershipHelper');
 
 // In-memory cache for reference metadata to avoid querying 8 collections on every request
 let metaCache = {
@@ -206,10 +207,17 @@ router.get('/', async (req, res) => {
       };
     });
 
+    const enriched = enrichApplicationsWithCandidateOwnership({
+      targetApps: populated,
+      candidatesMap,
+      hrUsersMap,
+      usersById,
+    });
+
     if (isUnfiltered) {
-      appsListCache = { data: populated, timestamp: Date.now() };
+      appsListCache = { data: enriched, timestamp: Date.now() };
     }
-    res.json(populated);
+    res.json(enriched);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch applications from MongoDB Atlas.' });
   }
@@ -888,7 +896,12 @@ async function warmAppsCache() {
         paymentAmount: Number(computedPaymentAmount),
       };
     });
-    appsListCache.data = populated;
+    appsListCache.data = enrichApplicationsWithCandidateOwnership({
+      targetApps: populated,
+      candidatesMap,
+      hrUsersMap,
+      usersById,
+    });
     appsListCache.timestamp = Date.now();
   } catch (err) {
     console.warn('Background apps cache warm failed:', err.message);

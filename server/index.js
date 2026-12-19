@@ -107,9 +107,11 @@ app.get('/api/download/candidate-apk', (req, res) => {
 });
 
 const { connectMongoDB } = require('./db');
+const { startAutoLogoutScheduler } = require('./services/attendanceAutoLogoutService');
 
 // Connect to MongoDB Database
 connectMongoDB();
+startAutoLogoutScheduler();
 
 // Start Server
 app.listen(PORT, () => {

@@ -9,6 +9,7 @@ const {
   JobModel,
   ApplicationModel,
   AttendanceModel,
+  AttendanceUnlockRequestModel,
   SalaryRecordModel,
   ExpenseModel,
   HrDailyReportModel,
@@ -16,6 +17,15 @@ const {
   invalidateDBCache
 } = require('../db');
 const { sendAdminPushNotification } = require('../services/fcmService');
+const {
+  AUTO_LOGOUT_EFFECTIVE_DATE,
+  getIstNowInfo,
+  formatStaffRoleLabel: formatAutoLogoutRoleLabel,
+  checkDailyReportSubmissionStatus: sharedCheckDailyReportSubmissionStatus,
+  runAutoLogoutSweep
+} = require('../services/attendanceAutoLogoutService');
+
+const HALF_DAY_UNLOCK_IST_HOUR = 13; // 1:00 PM IST
 
 function formatIstPushTime(iso) {
   try {
@@ -214,36 +224,65 @@ async function resolveHrUser(hrId) {
   return UserModel.findOne({ $or: conds }).lean();
 }
 
-async function checkDailyReportSubmissionStatus(staffUser, rawHrId, idCandidates, todayDate) {
-  const role = String(staffUser?.role || '').toLowerCase();
-  const isHrRole = ['hr', 'wfh_hr'].includes(role);
-  const isItRole = role === 'it_team';
+const checkDailyReportSubmissionStatus = sharedCheckDailyReportSubmissionStatus;
 
-  if (!isHrRole && !isItRole) {
-    return { reportRequired: false, todayReportSubmitted: true, requiredReportType: null };
-  }
+async function getEmployeeAutoLogoutLockState(idCandidates, todayDate) {
+  const istNow = getIstNowInfo();
+  const isAfter1PmIst = istNow.hour >= HALF_DAY_UNLOCK_IST_HOUR;
 
-  const candidates = Array.from(new Set([...(idCandidates || []), String(rawHrId || '')].filter(Boolean)));
-  if (isItRole) {
-    const itRec = await ItDailyReportModel.findOne({
-      itUserId: { $in: candidates },
-      date: todayDate
-    }).select('id').lean();
+  const unresolvedAutoLogout = await AttendanceModel.findOne({
+    hrId: { $in: idCandidates },
+    autoLoggedOut: true,
+    date: { $gte: AUTO_LOGOUT_EFFECTIVE_DATE, $lt: todayDate },
+    penaltyCleared: { $ne: true }
+  }).sort({ date: -1 }).lean();
+
+  if (!unresolvedAutoLogout) {
     return {
-      reportRequired: true,
-      todayReportSubmitted: Boolean(itRec),
-      requiredReportType: 'IT Daily Report'
+      isLocked: false,
+      canCheckInNow: true,
+      isAfter1PmIst,
+      halfDayStartTimeLabel: '1:00 PM IST',
+      autoLogoutDate: '',
+      autoLogoutAttendanceId: '',
+      autoLogoutReportSubmitted: null,
+      unlockRequest: null,
+      lockReason: ''
     };
   }
 
-  const hrRec = await HrDailyReportModel.findOne({
-    hrId: { $in: candidates },
-    date: todayDate
-  }).select('id').lean();
+  const unlockRequest = await AttendanceUnlockRequestModel.findOne({
+    hrId: { $in: idCandidates },
+    autoLogoutDate: unresolvedAutoLogout.date
+  }).sort({ createdAt: -1 }).lean();
+
+  const reqStatus = unlockRequest?.status || '';
+  const isAdminApproved = reqStatus === 'approved';
+  const canCheckInNow = Boolean(isAdminApproved && isAfter1PmIst);
+
+  let lockReason = `Auto-logged out at 9:00 PM IST on ${unresolvedAutoLogout.date} (Absent). Upload BM-signed letter & email proof to unlock Half-Day Check-In (1:00 PM+ IST).`;
+  if (reqStatus === 'pending_bm') {
+    lockReason = `Letter & email proof submitted for ${unresolvedAutoLogout.date}. Waiting for Branch Manager approval.`;
+  } else if (reqStatus === 'pending_admin') {
+    lockReason = `Branch Manager approved your request for ${unresolvedAutoLogout.date}. Waiting for Super Admin Check-In approval.`;
+  } else if (reqStatus === 'rejected') {
+    lockReason = `Unlock request rejected${unlockRequest.rejectionReason ? `: ${unlockRequest.rejectionReason}` : ''}. Please re-upload signed letter & email proof.`;
+  } else if (isAdminApproved && !isAfter1PmIst) {
+    lockReason = `Approved for Half-Day! Attendance Check-In opens at 1:00 PM IST today.`;
+  } else if (canCheckInNow) {
+    lockReason = `Half-Day Check-In unlocked by Admin (After 1:00 PM IST). Check-In will be recorded as Half Day.`;
+  }
+
   return {
-    reportRequired: true,
-    todayReportSubmitted: Boolean(hrRec),
-    requiredReportType: 'HR Daily Report'
+    isLocked: true,
+    canCheckInNow,
+    isAfter1PmIst,
+    halfDayStartTimeLabel: '1:00 PM IST',
+    autoLogoutDate: unresolvedAutoLogout.date,
+    autoLogoutAttendanceId: unresolvedAutoLogout.id,
+    autoLogoutReportSubmitted: unresolvedAutoLogout.autoLogoutReportSubmitted ?? null,
+    unlockRequest: unlockRequest || null,
+    lockReason
   };
 }
 
@@ -332,7 +371,22 @@ router.get('/attendance/status', async (req, res) => {
     const halfDays = monthRecords.filter((r) => String(r.status || '').toLowerCase() === 'half day').length;
     const totalMinutesMonth = monthRecords.reduce((sum, r) => sum + (Number(r.totalMinutes) || 0), 0);
     const reportCheckIds = Array.from(new Set([...idCandidates, hrUser?.referralCode].filter(Boolean)));
-    const reportCheck = await checkDailyReportSubmissionStatus(hrUser, hrId, reportCheckIds, todayDate);
+    const [reportCheck, autoLogoutLock] = await Promise.all([
+      checkDailyReportSubmissionStatus(hrUser, hrId, reportCheckIds, todayDate),
+      checkedIn || checkedOut
+        ? Promise.resolve({
+            isLocked: false,
+            canCheckInNow: true,
+            isAfter1PmIst: getIstNowInfo().hour >= HALF_DAY_UNLOCK_IST_HOUR,
+            halfDayStartTimeLabel: '1:00 PM IST',
+            autoLogoutDate: '',
+            autoLogoutAttendanceId: '',
+            autoLogoutReportSubmitted: null,
+            unlockRequest: null,
+            lockReason: ''
+          })
+        : getEmployeeAutoLogoutLockState(reportCheckIds, todayDate)
+    ]);
 
     res.json({
       todayDate,
@@ -346,6 +400,7 @@ router.get('/attendance/status', async (req, res) => {
       reportRequired: reportCheck.reportRequired,
       todayReportSubmitted: reportCheck.todayReportSubmitted,
       requiredReportType: reportCheck.requiredReportType,
+      autoLogoutLock,
       todayRecord: todayRecord || null,
       summary: {
         presentDays,
@@ -371,6 +426,35 @@ router.post('/attendance/check-in', async (req, res) => {
     const canonicalHrId = hrUser?.id || String(hrId);
     const nowIso = new Date().toISOString();
     const { date: todayDate, month: currentMonth } = getIstDateInfo();
+
+    const lockCandidates = Array.from(new Set([
+      canonicalHrId,
+      String(hrId),
+      hrUser?._id ? String(hrUser._id) : '',
+      hrUser?.referralCode
+    ].filter(Boolean)));
+    const lockState = await getEmployeeAutoLogoutLockState(lockCandidates, todayDate);
+    if (lockState.isLocked && !lockState.canCheckInNow) {
+      const st = lockState.unlockRequest?.status || '';
+      const code = st === 'pending_bm'
+        ? 'PENDING_BM_APPROVAL'
+        : st === 'pending_admin'
+          ? 'PENDING_ADMIN_APPROVAL'
+          : (st === 'approved' && !lockState.isAfter1PmIst)
+            ? 'HALF_DAY_BEFORE_1PM'
+            : 'AUTO_LOGOUT_LOCKED';
+      return res.status(403).json({
+        error: lockState.lockReason,
+        code,
+        autoLogoutLock: lockState
+      });
+    }
+
+    const appliedHalfDayPenalty = Boolean(lockState.isLocked && lockState.canCheckInNow);
+    const penaltySuffix = appliedHalfDayPenalty
+      ? `Half-Day Check-In unlocked after ${lockState.autoLogoutDate} auto-logout`
+      : '';
+    const mergedNote = [note, penaltySuffix].filter(Boolean).join(' | ');
 
     let resolvedAddress = address || '';
     const parsedLat = lat !== undefined && lat !== null && lat !== '' ? Number(lat) : null;
@@ -415,9 +499,15 @@ router.post('/attendance/check-in', async (req, res) => {
       if (record.checkInLng === null && parsedLng !== null) record.checkInLng = parsedLng;
       if (!record.checkInAddress && resolvedAddress) record.checkInAddress = resolvedAddress;
       record.checkOutAt = '';
-      if (record.status === 'Absent') record.status = 'Present';
+      if (appliedHalfDayPenalty) {
+        record.status = 'Half Day';
+        record.isHalfDayPenalty = true;
+        record.unlockRequestId = lockState.unlockRequest?.id || '';
+      } else if (record.status === 'Absent') {
+        record.status = 'Present';
+      }
       record.workMode = resolvedWorkMode;
-      if (note) record.note = note;
+      if (mergedNote) record.note = mergedNote;
       record.updatedAt = nowIso;
       await record.save();
     } else {
@@ -437,15 +527,17 @@ router.post('/attendance/check-in', async (req, res) => {
         checkInAddress: resolvedAddress,
         checkOutAt: '',
         totalMinutes: 0,
-        status: 'Present',
+        status: appliedHalfDayPenalty ? 'Half Day' : 'Present',
+        isHalfDayPenalty: appliedHalfDayPenalty,
+        unlockRequestId: appliedHalfDayPenalty ? (lockState.unlockRequest?.id || '') : '',
         workMode: resolvedWorkMode,
-        note: note || '',
+        note: mergedNote,
         sessions: [{
           checkInAt: nowIso,
           checkOutAt: '',
           durationMinutes: 0,
           workMode: resolvedWorkMode,
-          note: note || '',
+          note: mergedNote,
           photoUrl,
           lat: parsedLat,
           lng: parsedLng,
@@ -456,9 +548,26 @@ router.post('/attendance/check-in', async (req, res) => {
       });
     }
 
+    if (appliedHalfDayPenalty && lockState.autoLogoutAttendanceId) {
+      await Promise.all([
+        AttendanceModel.updateOne(
+          { id: lockState.autoLogoutAttendanceId },
+          { $set: { penaltyCleared: true, penaltyAppliedDate: todayDate, updatedAt: nowIso } }
+        ),
+        lockState.unlockRequest?.id
+          ? AttendanceUnlockRequestModel.updateOne(
+              { id: lockState.unlockRequest.id },
+              { $set: { status: 'consumed', consumedDate: todayDate, consumedAt: nowIso, updatedAt: nowIso } }
+            )
+          : Promise.resolve()
+      ]);
+    }
+
     sendAdminPushNotification({
-      title: `🟢 Attendance Login: ${record.hrName}`,
-      body: `${formatStaffRoleLabel(record.hrRole)} • ${formatIstPushTime(nowIso)}${record.branch ? ` • ${record.branch}` : ''}${resolvedAddress ? ` • 📍 ${resolvedAddress.slice(0, 80)}` : ''}`,
+      title: appliedHalfDayPenalty
+        ? `🟡 Half-Day Attendance Login: ${record.hrName}`
+        : `🟢 Attendance Login: ${record.hrName}`,
+      body: `${formatAutoLogoutRoleLabel(record.hrRole)} • ${formatIstPushTime(nowIso)}${appliedHalfDayPenalty ? ' • Half-Day Penalty Unlock' : ''}${record.branch ? ` • ${record.branch}` : ''}${resolvedAddress ? ` • 📍 ${resolvedAddress.slice(0, 80)}` : ''}`,
       data: {
         type: 'attendance_login',
         hrId: String(canonicalHrId),
@@ -466,7 +575,7 @@ router.post('/attendance/check-in', async (req, res) => {
       }
     }).catch((err) => console.error('FCM notify login error:', err));
 
-    res.json({ success: true, message: 'Checked in successfully.', record });
+    res.json({ success: true, message: appliedHalfDayPenalty ? 'Checked in as Half Day successfully.' : 'Checked in successfully.', record });
   } catch (err) {
     console.error('Check-in error:', err);
     res.status(500).json({ error: 'Failed to check in.' });
@@ -580,7 +689,7 @@ router.post('/attendance/check-out', async (req, res) => {
     if (parsedLng !== null) record.checkOutLng = parsedLng;
     if (resolvedAddress) record.checkOutAddress = resolvedAddress;
     record.totalMinutes = totalMinutes;
-    if (!record.status || record.status === 'Absent') {
+    if (!record.isHalfDayPenalty && (!record.status || record.status === 'Absent')) {
       record.status = 'Present';
     }
     if (note) record.note = note;
@@ -1358,6 +1467,249 @@ router.delete('/expenses/:id', async (req, res) => {
   } catch (err) {
     console.error('Error deleting expense:', err);
     res.status(500).json({ error: 'Failed to delete expense.' });
+  }
+});
+
+// ==========================================
+// 4. AUTO-LOGOUT UNLOCK REQUESTS (HALF-DAY 1 PM+ APPROVAL)
+// ==========================================
+
+// POST /api/hr-ops/attendance/unlock-request
+router.post('/attendance/unlock-request', async (req, res) => {
+  try {
+    const {
+      hrId,
+      hrName,
+      hrRole,
+      branch,
+      referralCode,
+      letterPhotoBase64,
+      emailProofBase64,
+      emailNote,
+      reason
+    } = req.body;
+    if (!hrId) return res.status(400).json({ error: 'hrId is required.' });
+    if (!letterPhotoBase64) return res.status(400).json({ error: 'Branch Manager signed letter photo is required.' });
+    if (!emailProofBase64) return res.status(400).json({ error: 'Email sent proof photo/screenshot is required.' });
+
+    const hrUser = await resolveHrUser(hrId);
+    const canonicalHrId = hrUser?.id || String(hrId);
+    const { date: todayDate } = getIstDateInfo();
+    const idCandidates = Array.from(new Set([
+      canonicalHrId,
+      String(hrId),
+      hrUser?._id ? String(hrUser._id) : '',
+      hrUser?.referralCode
+    ].filter(Boolean)));
+
+    const lockState = await getEmployeeAutoLogoutLockState(idCandidates, todayDate);
+    if (!lockState.isLocked || !lockState.autoLogoutAttendanceId) {
+      return res.status(400).json({ error: 'No pending auto-logout penalty lock found for your account.' });
+    }
+
+    const existing = lockState.unlockRequest;
+    if (existing && ['pending_bm', 'pending_admin', 'approved'].includes(existing.status)) {
+      return res.status(400).json({
+        error: existing.status === 'approved'
+          ? 'Your unlock request is already approved! Check-In opens at 1:00 PM IST.'
+          : 'An unlock request is already pending review.',
+        request: existing
+      });
+    }
+
+    const letterPhotoUrl = saveBase64AttendancePhoto(letterPhotoBase64);
+    const emailProofUrl = saveBase64AttendancePhoto(emailProofBase64);
+    const resolvedRole = hrUser?.role || hrRole || 'hr';
+    const resolvedName = hrUser?.name || hrName || 'Employee';
+    const resolvedBranch = normalizeBranchName(
+      hrUser?.branch || branch || (resolvedRole === 'wfh_hr' ? 'Work From Home' : '')
+    );
+    const initialStatus = resolvedRole === 'branch_manager' ? 'pending_admin' : 'pending_bm';
+    const nowIso = new Date().toISOString();
+
+    const doc = await AttendanceUnlockRequestModel.create({
+      id: `unlock_${canonicalHrId}_${lockState.autoLogoutDate}_${Date.now()}`,
+      hrId: canonicalHrId,
+      hrName: resolvedName,
+      hrRole: resolvedRole,
+      referralCode: hrUser?.referralCode || referralCode || '',
+      branch: resolvedBranch,
+      autoLogoutAttendanceId: lockState.autoLogoutAttendanceId,
+      autoLogoutDate: lockState.autoLogoutDate,
+      autoLogoutReportSubmitted: lockState.autoLogoutReportSubmitted,
+      letterPhotoUrl,
+      emailProofUrl,
+      emailNote: String(emailNote || '').trim(),
+      reason: String(reason || '').trim(),
+      status: initialStatus,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    const roleLabel = formatAutoLogoutRoleLabel(resolvedRole);
+    if (initialStatus === 'pending_admin') {
+      sendAdminPushNotification({
+        title: `🔓 Check-In Access Request: ${resolvedName}`,
+        body: `${roleLabel}${resolvedBranch ? ` • ${resolvedBranch}` : ''} uploaded signed letter & email proof (${lockState.autoLogoutDate} auto-logout). Grant Half-Day Check-In access?`,
+        data: {
+          type: 'attendance_unlock_admin_request',
+          requestId: doc.id,
+          hrId: canonicalHrId,
+          date: lockState.autoLogoutDate
+        }
+      }).catch((err) => console.error('FCM unlock notify error:', err));
+    } else {
+      sendAdminPushNotification({
+        title: `📄 Auto-Logout Letter Submitted: ${resolvedName}`,
+        body: `${roleLabel}${resolvedBranch ? ` • ${resolvedBranch}` : ''} uploaded BM-signed letter & email proof for ${lockState.autoLogoutDate}. Pending Branch Manager approval.`,
+        data: {
+          type: 'attendance_unlock_submitted',
+          requestId: doc.id,
+          hrId: canonicalHrId,
+          date: lockState.autoLogoutDate
+        }
+      }).catch((err) => console.error('FCM unlock submit notify error:', err));
+    }
+
+    res.json({ success: true, request: doc });
+  } catch (err) {
+    console.error('Error submitting attendance unlock request:', err);
+    res.status(500).json({ error: 'Failed to submit unlock request.' });
+  }
+});
+
+// GET /api/hr-ops/attendance/unlock-requests?branch=...&status=...&hrId=...
+router.get('/attendance/unlock-requests', async (req, res) => {
+  try {
+    const { branch, status, hrId } = req.query;
+    const query = {};
+    if (hrId) query.hrId = String(hrId);
+    if (status && status !== 'all') query.status = String(status);
+
+    let list = await AttendanceUnlockRequestModel.find(query).sort({ createdAt: -1 }).limit(100).lean();
+    if (branch && String(branch).toLowerCase() !== 'all') {
+      const targetBranch = normalizeBranchName(branch).toLowerCase();
+      list = list.filter((r) => normalizeBranchName(r.branch).toLowerCase() === targetBranch);
+    }
+
+    const pendingBmCount = list.filter((r) => r.status === 'pending_bm').length;
+    const pendingAdminCount = list.filter((r) => r.status === 'pending_admin').length;
+    const approvedCount = list.filter((r) => r.status === 'approved').length;
+
+    res.json({
+      requests: list,
+      counts: {
+        pendingBm: pendingBmCount,
+        pendingAdmin: pendingAdminCount,
+        approved: approvedCount,
+        totalPending: pendingBmCount + pendingAdminCount
+      }
+    });
+  } catch (err) {
+    console.error('Error listing attendance unlock requests:', err);
+    res.status(500).json({ error: 'Failed to load unlock requests.' });
+  }
+});
+
+// PUT /api/hr-ops/attendance/unlock-requests/:id/bm-approve
+router.put('/attendance/unlock-requests/:id/bm-approve', async (req, res) => {
+  try {
+    const { approvedBy, note } = req.body;
+    const doc = await AttendanceUnlockRequestModel.findOne(buildIdQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: 'Unlock request not found.' });
+    if (doc.status !== 'pending_bm') {
+      return res.status(400).json({ error: `Cannot BM-approve request in status "${doc.status}".` });
+    }
+
+    const nowIso = new Date().toISOString();
+    const bmName = approvedBy || 'Branch Manager';
+    doc.status = 'pending_admin';
+    doc.bmApprovedBy = bmName;
+    doc.bmApprovedAt = nowIso;
+    if (note !== undefined) doc.bmNote = String(note).trim();
+    doc.updatedAt = nowIso;
+    await doc.save();
+
+    const roleLabel = formatAutoLogoutRoleLabel(doc.hrRole);
+    sendAdminPushNotification({
+      title: `🔓 Approve Check-In Access? ${doc.hrName}`,
+      body: `${doc.hrName} (${roleLabel}${doc.branch ? ` • ${doc.branch}` : ''}) sent email & signed letter. Branch Manager (${bmName}) approved! Grant Half-Day (1 PM) attendance access.`,
+      data: {
+        type: 'attendance_unlock_admin_request',
+        requestId: doc.id,
+        hrId: doc.hrId,
+        date: doc.autoLogoutDate
+      }
+    }).catch((err) => console.error('FCM BM-approve notify error:', err));
+
+    res.json({ success: true, message: 'Approved by Branch Manager & sent to Super Admin.', request: doc });
+  } catch (err) {
+    console.error('Error BM approving unlock request:', err);
+    res.status(500).json({ error: 'Failed to approve unlock request.' });
+  }
+});
+
+// PUT /api/hr-ops/attendance/unlock-requests/:id/admin-approve
+router.put('/attendance/unlock-requests/:id/admin-approve', async (req, res) => {
+  try {
+    const { approvedBy, note } = req.body;
+    const doc = await AttendanceUnlockRequestModel.findOne(buildIdQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: 'Unlock request not found.' });
+    if (!['pending_bm', 'pending_admin'].includes(doc.status)) {
+      return res.status(400).json({ error: `Request is already "${doc.status}".` });
+    }
+
+    const nowIso = new Date().toISOString();
+    const adminName = approvedBy || 'Super Admin';
+    if (!doc.bmApprovedBy) {
+      doc.bmApprovedBy = `${adminName} (Admin Override)`;
+      doc.bmApprovedAt = nowIso;
+    }
+    doc.status = 'approved';
+    doc.adminApprovedBy = adminName;
+    doc.adminApprovedAt = nowIso;
+    if (note !== undefined) doc.adminNote = String(note).trim();
+    doc.updatedAt = nowIso;
+    await doc.save();
+
+    res.json({ success: true, message: 'Half-Day Check-In Access granted (opens at 1:00 PM IST).', request: doc });
+  } catch (err) {
+    console.error('Error Admin approving unlock request:', err);
+    res.status(500).json({ error: 'Failed to approve unlock request.' });
+  }
+});
+
+// PUT /api/hr-ops/attendance/unlock-requests/:id/reject
+router.put('/attendance/unlock-requests/:id/reject', async (req, res) => {
+  try {
+    const { rejectedBy, rejectionReason } = req.body;
+    const doc = await AttendanceUnlockRequestModel.findOne(buildIdQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: 'Unlock request not found.' });
+
+    const nowIso = new Date().toISOString();
+    doc.status = 'rejected';
+    doc.rejectedBy = rejectedBy || 'Reviewer';
+    doc.rejectedAt = nowIso;
+    doc.rejectionReason = String(rejectionReason || 'Letter or email proof incomplete').trim();
+    doc.updatedAt = nowIso;
+    await doc.save();
+
+    res.json({ success: true, request: doc });
+  } catch (err) {
+    console.error('Error rejecting unlock request:', err);
+    res.status(500).json({ error: 'Failed to reject unlock request.' });
+  }
+});
+
+// POST /api/hr-ops/attendance/run-auto-logout (Admin manual sweep / verification trigger)
+router.post('/attendance/run-auto-logout', async (req, res) => {
+  try {
+    const forceNow = Boolean(req.body?.forceNow);
+    const result = await runAutoLogoutSweep({ forceNow });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Manual auto-logout sweep error:', err);
+    res.status(500).json({ error: 'Failed to run auto-logout sweep.' });
   }
 });
 

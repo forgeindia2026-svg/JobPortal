@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const router = express.Router();
 const { UserModel, ApplicationModel, PartnerIncentiveModel, GlobalSettingsModel, readDBAsync, invalidateDBCache, JobModel, CandidateModel, CompanyModel, InterviewModel, BranchItProjectModel, ItTrainingProcessModel } = require('../db');
 const { isClosedAppStatus, isSalaryModeActiveForDate, normalizeHrPayType, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
+const { enrichApplicationsWithCandidateOwnership } = require('../utils/candidateOwnershipHelper');
 
 const formatItProcessAsJob = (itProc) => {
   if (!itProc) return null;
@@ -975,7 +976,7 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
     const candIds = [...new Set((applications || []).map(a => a.candidateId).filter(Boolean))];
     const jobIds = [...new Set((applications || []).map(a => a.jobId).filter(Boolean))];
 
-    const [candidates, jobs, companies, itTrainingProcesses, partnerIncentives, incSetting, teamLeaderDoc] = await Promise.all([
+    const [candidates, jobs, companies, itTrainingProcesses, partnerIncentives, incSetting, teamLeaderDoc, allRefApps, allCandidatesMeta, allStaffHrsAndAgents] = await Promise.all([
       candIds.length ? CandidateModel.find({ id: { $in: candIds } }, 'id name email mobile location qualification experience').lean() : Promise.resolve([]),
       jobIds.length ? JobModel.find({ id: { $in: jobIds } }).lean() : Promise.resolve([]),
       CompanyModel.find({}, 'id name logo').lean(),
@@ -983,6 +984,12 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       hrUser?.id ? PartnerIncentiveModel.find({ hrId: hrUser.id }).lean() : Promise.resolve([]),
       GlobalSettingsModel.findOne({ type: 'incentives' }).lean(),
       (hrUser && hrUser.teamLeaderId) ? UserModel.findOne({ id: hrUser.teamLeaderId, role: 'team_leader' }).lean() : Promise.resolve(null),
+      ApplicationModel.find(
+        { status: { $ne: 'Payment Pending' } },
+        'id candidateId referredBy appliedAt createdAt status isEnquiry candidateDetails.mobile candidateDetails.phone candidateDetails.email'
+      ).lean(),
+      CandidateModel.find({}, 'id email mobile').lean(),
+      UserModel.find({ role: { $in: ['hr', 'wfh_hr', 'agent'] } }, 'id name referralCode role parentHrId').lean(),
     ]);
 
     const candMap = new Map((candidates || []).map(c => [c.id, c]));
@@ -1043,6 +1050,28 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       return tb - ta;
     });
 
+    const allCandMetaMap = new Map((allCandidatesMeta || []).map(c => [c.id, c]));
+    const ownershipHrMap = {};
+    const ownershipUsersById = new Map();
+    (allStaffHrsAndAgents || []).forEach((u) => {
+      ownershipUsersById.set(String(u.id || u._id), u);
+      if (u.referralCode) {
+        ownershipHrMap[String(u.referralCode).toLowerCase()] = u;
+      }
+    });
+    const viewerHrId = hrUser
+      ? (hrUser.role === 'agent' ? (hrUser.parentHrId || hrUser.id) : hrUser.id)
+      : null;
+
+    const enrichedPopulated = enrichApplicationsWithCandidateOwnership({
+      targetApps: populated,
+      allReferenceApps: allRefApps || [],
+      candidatesMap: allCandMetaMap,
+      hrUsersMap: ownershipHrMap,
+      usersById: ownershipUsersById,
+      viewerHrId,
+    });
+
     let teamLeaderInfo = null;
     if (teamLeaderDoc) {
       teamLeaderInfo = {
@@ -1067,7 +1096,7 @@ router.get('/hr/:referralCode/dashboard', async (req, res) => {
       tlHistory: Array.isArray(hrUser?.tlHistory) ? hrUser.tlHistory : [],
       canAccessQrCode: Boolean(hrUser?.canAccessQrCode || false),
       canAccessEnquiryLink: Boolean(hrUser?.canAccessEnquiryLink || false),
-      applications: populated
+      applications: enrichedPopulated
     };
 
     res.json(stats);

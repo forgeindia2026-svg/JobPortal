@@ -3520,6 +3520,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                     🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
                                   </div>
                                 )}
+                                {app.hasMultipleHrApplications && (() => {
+                                  const amIOwner = app.isOwnerHr !== undefined
+                                    ? Boolean(app.isOwnerHr)
+                                    : (String(app.ownerHrId || '') === String(currentUser?.id || '') || (app.ownerHrCode && String(app.ownerHrCode).toLowerCase() === String(currentUser?.referralCode || '').toLowerCase()));
+                                  return amIOwner ? (
+                                    <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#ecfdf5', color: '#047857', border: '1px solid #6ee7b7', borderRadius: '6px', padding: '3px 7px', fontWeight: 800 }}>
+                                      👑 This Candidate Owner is You
+                                    </div>
+                                  ) : (
+                                    <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 7px', fontWeight: 800 }}>
+                                      🔒 Owner: {app.ownerHrName || app.ownerHrCode}{app.ownerHrCode ? ` (${app.ownerHrCode})` : ''}
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td>
                                 <div style={{ display: 'flex', gap: '6px', flexDirection: 'column' }}>
@@ -3593,6 +3607,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                   🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}
                                 </span>
                               )}
+                              {app.hasMultipleHrApplications && (() => {
+                                const amIOwner = app.isOwnerHr !== undefined
+                                  ? Boolean(app.isOwnerHr)
+                                  : (String(app.ownerHrId || '') === String(currentUser?.id || '') || (app.ownerHrCode && String(app.ownerHrCode).toLowerCase() === String(currentUser?.referralCode || '').toLowerCase()));
+                                return amIOwner ? (
+                                  <span style={{ fontSize: '0.7rem', background: '#ecfdf5', color: '#047857', border: '1px solid #6ee7b7', padding: '2px 7px', borderRadius: '6px', fontWeight: 800 }}>
+                                    👑 This Candidate Owner is You
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: '0.7rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '2px 7px', borderRadius: '6px', fontWeight: 800 }}>
+                                    🔒 Owner: {app.ownerHrName || app.ownerHrCode}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
 

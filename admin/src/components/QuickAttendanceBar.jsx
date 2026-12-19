@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Clock, LogOut, CheckCircle2, Building2, Home, Timer, Coffee, Sun, Camera, MapPin, X } from 'lucide-react';
+import { Clock, LogOut, CheckCircle2, Building2, Home, Timer, Coffee, Sun, Camera, MapPin, X, Lock } from 'lucide-react';
 import { stampGpsPhotoOnCanvas } from '../utils/attendanceGpsUtils';
+import AutoLogoutUnlockModal from './AutoLogoutUnlockModal';
 
 const getCurrentMonthIst = () => {
   const ist = new Date(Date.now() + 330 * 60 * 1000);
@@ -45,6 +46,7 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
 
   // Camera + GPS modal state
   const [cameraModal, setCameraModal] = useState(null); // 'in' | 'out' | null
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   const [capturedPhoto, setCapturedPhoto] = useState('');
   const [cameraError, setCameraError] = useState('');
   const [gpsState, setGpsState] = useState({ status: 'idle', lat: null, lng: null, headline: '', fullAddress: '', error: '' });
@@ -243,6 +245,9 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
   const todayReportSubmitted = Boolean(statusData?.todayReportSubmitted ?? true);
   const checkoutLockedForReport = checkedIn && reportRequired && !todayReportSubmitted;
   const requiredReportLabel = statusData?.requiredReportType || 'Daily Report';
+  const autoLogoutLock = statusData?.autoLogoutLock || null;
+  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
+  const isHalfDayUnlocked = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && autoLogoutLock?.canCheckInNow);
   const todayRec = statusData?.todayRecord;
   const activeBreak = statusData?.activeBreak;
   const isBreakActive = String(activeBreak?.type || '').toLowerCase() === 'break';
@@ -408,29 +413,45 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
           <button
             type="button"
             disabled={checkedIn || checkedOut || actionLoading}
-            onClick={() => openGpsCameraModal('in')}
+            onClick={() => {
+              if (checkInLockedForAutoLogout) {
+                setUnlockModalOpen(true);
+                return;
+              }
+              openGpsCameraModal('in');
+            }}
             style={{
               flex: 1,
               height: '40px',
               borderRadius: '10px',
-              border: 'none',
+              border: checkInLockedForAutoLogout ? '1.5px solid #dc2626' : 'none',
               background: (checkedIn || checkedOut)
                 ? 'transparent'
-                : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-              color: (checkedIn || checkedOut) ? '#94a3b8' : '#ffffff',
+                : checkInLockedForAutoLogout
+                  ? '#fef2f2'
+                  : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+              color: (checkedIn || checkedOut) ? '#94a3b8' : checkInLockedForAutoLogout ? '#b91c1c' : '#ffffff',
               fontWeight: 800,
-              fontSize: '0.84rem',
+              fontSize: checkInLockedForAutoLogout ? '0.72rem' : '0.84rem',
               letterSpacing: '0.4px',
               cursor: (checkedIn || checkedOut) ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              boxShadow: (checkedIn || checkedOut) ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
+              boxShadow: (checkedIn || checkedOut || checkInLockedForAutoLogout) ? 'none' : '0 4px 12px rgba(16, 185, 129, 0.25)'
             }}
           >
-            <CheckCircle2 size={16} />
-            <span>{checkedOut ? 'CHECKED OUT' : 'IN'}</span>
+            {checkInLockedForAutoLogout ? <Lock size={14} /> : <CheckCircle2 size={16} />}
+            <span>
+              {checkedOut
+                ? 'CHECKED OUT'
+                : checkInLockedForAutoLogout
+                  ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? 'HALF-DAY 1 PM+' : 'LOCKED (AUTO LOGOUT)')
+                  : isHalfDayUnlocked
+                    ? 'IN (HALF DAY)'
+                    : 'IN'}
+            </span>
           </button>
 
           <button
@@ -569,6 +590,56 @@ export default function QuickAttendanceBar({ API_URL, currentUser, showToast, on
           </button>
         </div>
       </div>
+
+      {!checkedIn && !checkedOut && autoLogoutLock?.isLocked && (
+        <div style={{
+          marginTop: '10px',
+          padding: '9px 12px',
+          borderRadius: '12px',
+          background: autoLogoutLock.canCheckInNow ? '#ecfdf5' : '#fef2f2',
+          border: `1px solid ${autoLogoutLock.canCheckInNow ? '#86efac' : '#fecaca'}`,
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '8px'
+        }}>
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: autoLogoutLock.canCheckInNow ? '#065f46' : '#991b1b', flex: '1 1 240px' }}>
+            {autoLogoutLock.canCheckInNow ? '🟡 ' : '🔒 '}
+            {autoLogoutLock.lockReason}
+          </div>
+          {!autoLogoutLock.canCheckInNow && (
+            <button
+              type="button"
+              onClick={() => setUnlockModalOpen(true)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: 'none',
+                background: '#dc2626',
+                color: '#ffffff',
+                fontSize: '0.76rem',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              {(!autoLogoutLock.unlockRequest || autoLogoutLock.unlockRequest.status === 'rejected')
+                ? '📄 Upload Letter & Email'
+                : '👁️ View Approval Status'}
+            </button>
+          )}
+        </div>
+      )}
+
+      <AutoLogoutUnlockModal
+        open={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        API_URL={API_URL}
+        currentUser={currentUser}
+        autoLogoutLock={autoLogoutLock}
+        showToast={showToast}
+        onSubmitted={loadStatus}
+      />
 
       {/* LIVE GPS + SELFIE CAMERA MODAL */}
       {cameraModal && (

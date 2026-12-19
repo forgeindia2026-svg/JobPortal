@@ -40,6 +40,7 @@ import BankProofAdminManager from './BankProofAdminManager';
 import FicClosedSeal, { isCandidateSelected, formatSelectedDate } from './FicClosedSeal';
 import TeamLeadersLeaderboardCard from './TeamLeadersLeaderboardCard';
 import LastWeekTopPerformersCard from './LastWeekTopPerformersCard';
+import UnlockPendingBanner from './UnlockPendingBanner';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import {
   LEADERBOARD_DATE_FILTERS,
@@ -4645,6 +4646,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
               </button>
             </div>
 
+            <UnlockPendingBanner
+              API_URL={API_URL}
+              userRole="admin"
+              currentUser={currentUser}
+              showToast={(msg) => alert(msg)}
+            />
+
             <HrProfileSpotlightCarousel hrs={hrs} allApplications={applications} currentUser={currentUser} showAllBranches={true} autoPlay={false} />
 
             <div className="kpi-grid">
@@ -7902,6 +7910,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
                           </div>
                         )}
+                        {app.hasMultipleHrApplications && (
+                          <div
+                            title={`Multiple HR links: ${(app.multiHrNames || []).join(', ')}`}
+                            style={{ marginTop: '4px', fontSize: '0.72rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 7px', fontWeight: 800 }}
+                          >
+                            👑 Owner: {app.ownerHrName || app.ownerHrCode}{app.ownerHrCode ? ` (${app.ownerHrCode})` : ''}
+                            {Array.isArray(app.multiHrNames) && app.multiHrNames.length > 1 ? ` • ${app.multiHrNames.length} HRs` : ''}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px', flexDirection: 'column' }}>
@@ -8048,6 +8065,19 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          {(() => {
+                            const rawDt = app.appliedAt || app.createdAt;
+                            if (!rawDt) return null;
+                            const dt = new Date(rawDt);
+                            if (isNaN(dt.getTime())) return null;
+                            const dtStr = dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+                            const tmStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+                            return (
+                              <div style={{ fontSize: '0.64rem', color: 'rgba(255,255,255,0.92)', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                📅 {dtStr} • {tmStr}
+                              </div>
+                            );
+                          })()}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.65rem', color: 'rgba(255,255,255,0.88)', fontWeight: 700 }}>
                             <span>#{app.applicationNumber || String(app.id || '').slice(-5)}</span>
                             <span style={{ color: '#fef08a' }}>₹{paymentAmt}</span>
@@ -8185,6 +8215,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                           {(app.followUpAssignedName || app.followUpStatus) && (
                             <span style={{ fontSize: '0.7rem', background: 'rgba(255, 255, 255, 0.22)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.35)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                               🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}
+                            </span>
+                          )}
+                          {app.hasMultipleHrApplications && (
+                            <span style={{ fontSize: '0.7rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '2px 7px', borderRadius: '6px', fontWeight: 800 }}>
+                              👑 Owner: {app.ownerHrName || app.ownerHrCode}
                             </span>
                           )}
                         </div>
@@ -9132,6 +9167,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         {(app.followUpAssignedName || app.followUpStatus) && (
                           <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '2px 5px', fontWeight: 600 }}>
                             🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
+                          </div>
+                        )}
+                        {app.hasMultipleHrApplications && (
+                          <div
+                            title={`Multiple HR links: ${(app.multiHrNames || []).join(', ')}`}
+                            style={{ marginTop: '4px', fontSize: '0.72rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 7px', fontWeight: 800 }}
+                          >
+                            👑 Owner: {app.ownerHrName || app.ownerHrCode}{app.ownerHrCode ? ` (${app.ownerHrCode})` : ''}
+                            {Array.isArray(app.multiHrNames) && app.multiHrNames.length > 1 ? ` • ${app.multiHrNames.length} HRs` : ''}
                           </div>
                         )}
                       </td>
@@ -10253,6 +10297,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         <td>
                           <div><strong>{proc.bondPeriod || '1 Year Bond'}</strong></div>
                           <span style={{ fontSize: '0.75rem', color: '#b45309', background: '#fef3c7', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                            {proc.originalsRequired || 'Originals Required'}
+                          </span>
+                        </td>
+                        <td>
+                          <strong style={{ color: '#1d4ed8', fontSize: '1rem' }}>{proc.trainingFee || '1.6 LPA'}</strong>
+                        </td>
+                        <td>
+                          {proc.status === 'Active' ? (
+                            <span className="badge badge-active">✓ Active</span>
+                          ) : (
+                            <span className="badge badge-rejected">✕ Inactive</span>
+                          )}
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: '8px' }}>

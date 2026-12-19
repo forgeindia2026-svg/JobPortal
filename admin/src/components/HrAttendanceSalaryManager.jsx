@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock, LogIn, LogOut, Calendar, DollarSign, Users, CheckCircle2,
-  RefreshCw, Edit, Search, X, Award, TrendingUp, AlertCircle, Camera, MapPin, Eye
+  RefreshCw, Edit, Search, X, Award, TrendingUp, AlertCircle, Camera, MapPin, Eye, Lock
 } from 'lucide-react';
+import AutoLogoutUnlockModal from './AutoLogoutUnlockModal';
+import UnlockApprovalsPanel from './UnlockApprovalsPanel';
 
 const normalizeBranch = (b) => {
   const raw = String(b || '').trim();
@@ -256,6 +258,8 @@ export default function HrAttendanceSalaryManager({
 
   // Proof Lightbox State
   const [proofModal, setProofModal] = useState(null); // { title, photoUrl, time, lat, lng, address }
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [unlockRequests, setUnlockRequests] = useState([]);
 
   // Admin / BM Attendance State
   const [attListData, setAttListData] = useState({ records: [], hrSummaries: [], stats: {} });
@@ -300,6 +304,14 @@ export default function HrAttendanceSalaryManager({
             .then(async (salRes) => {
               if (salRes.ok) setSalaryData(await salRes.json());
             }),
+          fetch(`${API_URL}/api/hr-ops/attendance/unlock-requests?status=all${branchQ}`)
+            .then(async (ulRes) => {
+              if (ulRes.ok) {
+                const ulData = await ulRes.json();
+                setUnlockRequests(ulData.requests || []);
+              }
+            })
+            .catch(() => null),
           fetch(`${API_URL}/api/users/branch-managers`)
             .then(async (bmRes) => {
               if (bmRes.ok) {
@@ -909,29 +921,44 @@ export default function HrAttendanceSalaryManager({
                     ✓ Checked Out for Today
                   </div>
                 ) : !myStatus?.checkedIn ? (
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleCheckIn}
-                    style={{
-                      padding: '12px 18px',
-                      borderRadius: '10px',
-                      border: 'none',
-                      background: '#22c55e',
-                      color: '#052e16',
-                      fontWeight: 900,
-                      fontSize: '0.96rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      boxShadow: '0 4px 14px rgba(34, 197, 94, 0.4)'
-                    }}
-                  >
-                    <LogIn size={18} />
-                    {actionLoading ? 'Marking...' : 'Login / Check In Now'}
-                  </button>
+                  (() => {
+                    const lockInfo = myStatus?.autoLogoutLock;
+                    const isLockedOut = Boolean(lockInfo?.isLocked && !lockInfo?.canCheckInNow);
+                    const isHalfReady = Boolean(lockInfo?.isLocked && lockInfo?.canCheckInNow);
+                    return (
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => (isLockedOut ? setUnlockModalOpen(true) : handleCheckIn())}
+                        style={{
+                          padding: '12px 18px',
+                          borderRadius: '10px',
+                          border: isLockedOut ? '1.5px solid #fca5a5' : 'none',
+                          background: isLockedOut ? '#fef2f2' : '#22c55e',
+                          color: isLockedOut ? '#b91c1c' : '#052e16',
+                          fontWeight: 900,
+                          fontSize: isLockedOut ? '0.86rem' : '0.96rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          boxShadow: isLockedOut ? 'none' : '0 4px 14px rgba(34, 197, 94, 0.4)'
+                        }}
+                      >
+                        {isLockedOut ? <Lock size={17} /> : <LogIn size={18} />}
+                        {actionLoading
+                          ? 'Marking...'
+                          : isLockedOut
+                            ? (lockInfo?.unlockRequest?.status === 'approved'
+                              ? '⏳ Approved • Opens at 1:00 PM IST'
+                              : '🔒 Check-In Locked • Upload Letter & Email')
+                            : isHalfReady
+                              ? '🟡 Half-Day Check In Now (Unlocked)'
+                              : 'Login / Check In Now'}
+                      </button>
+                    );
+                  })()
                 ) : (
                   <button
                     type="button"
@@ -964,6 +991,52 @@ export default function HrAttendanceSalaryManager({
               </div>
             </div>
           </div>
+
+          {!myStatus?.checkedIn && !myStatus?.checkedOut && !myStatus?.todayRecord?.checkOutAt && myStatus?.autoLogoutLock?.isLocked && (
+            <div style={{
+              marginBottom: '1.25rem',
+              padding: '14px 16px',
+              borderRadius: '14px',
+              background: myStatus.autoLogoutLock.canCheckInNow ? '#ecfdf5' : '#fef2f2',
+              border: `1.5px solid ${myStatus.autoLogoutLock.canCheckInNow ? '#86efac' : '#fca5a5'}`,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px'
+            }}>
+              <div style={{ flex: '1 1 280px' }}>
+                <div style={{ fontWeight: 900, fontSize: '0.92rem', color: myStatus.autoLogoutLock.canCheckInNow ? '#065f46' : '#991b1b' }}>
+                  {myStatus.autoLogoutLock.canCheckInNow
+                    ? '✅ Half-Day Check-In Unlocked (After 1:00 PM IST)'
+                    : `🔒 Attendance Locked (Auto-Logged Out at 9:00 PM on ${myStatus.autoLogoutLock.autoLogoutDate})`}
+                </div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569', marginTop: '4px' }}>
+                  {myStatus.autoLogoutLock.lockReason}
+                </div>
+              </div>
+              {!myStatus.autoLogoutLock.canCheckInNow && (
+                <button
+                  type="button"
+                  onClick={() => setUnlockModalOpen(true)}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: '#dc2626',
+                    color: '#fff',
+                    fontWeight: 800,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {(!myStatus.autoLogoutLock.unlockRequest || myStatus.autoLogoutLock.unlockRequest.status === 'rejected')
+                    ? '📤 Upload Signed Letter & Email Proof'
+                    : '👁️ View Approval Progress'}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Monthly KPIs */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '1.25rem' }}>
@@ -1149,6 +1222,16 @@ export default function HrAttendanceSalaryManager({
          ======================================================= */}
       {isAdminOrBm && section === 'attendance' && (
         <div>
+          <UnlockApprovalsPanel
+            API_URL={API_URL}
+            requests={unlockRequests}
+            userRole={userRole}
+            currentUser={currentUser}
+            showToast={(msg, type = 'success') => showToast(type, msg)}
+            onRefresh={loadData}
+            onOpenProof={setProofModal}
+          />
+
           {/* Stats */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '1.25rem' }}>
             <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1rem' }}>
@@ -1881,6 +1964,15 @@ export default function HrAttendanceSalaryManager({
           </div>
         </div>
       )}
+      <AutoLogoutUnlockModal
+        open={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        API_URL={API_URL}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        showToast={(msg, type = 'success') => showToast(type, msg)}
+        onSubmitted={loadData}
+      />
     </div>
   );
 }

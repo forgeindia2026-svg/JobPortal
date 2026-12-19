@@ -19,6 +19,7 @@ import HrDailyReportManager from './HrDailyReportManager';
 import OfferLettersManager from './OfferLettersManager';
 import BankProofAdminManager from './BankProofAdminManager';
 import QuickAttendanceBar from './QuickAttendanceBar';
+import UnlockPendingBanner from './UnlockPendingBanner';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -1024,20 +1025,37 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
 
         {/* Branch Manager Personal Quick Attendance Bar (Overview / Home Tab Only) */}
         {!onBack && activeTab === 'overview' && (
-          <QuickAttendanceBar
-            API_URL={API_URL}
-            currentUser={currentUser}
-            showToast={(msg, type) => {
-              if (type === 'error') {
-                setError(msg);
-                setTimeout(() => setError(''), 3500);
-              } else {
-                setSuccessMsg(msg);
-                setTimeout(() => setSuccessMsg(''), 3500);
-              }
-            }}
-            onOpenFullAttendance={() => setActiveTab('hr_attendance')}
-          />
+          <>
+            <QuickAttendanceBar
+              API_URL={API_URL}
+              currentUser={currentUser}
+              showToast={(msg, type) => {
+                if (type === 'error') {
+                  setError(msg);
+                  setTimeout(() => setError(''), 3500);
+                } else {
+                  setSuccessMsg(msg);
+                  setTimeout(() => setSuccessMsg(''), 3500);
+                }
+              }}
+              onOpenFullAttendance={() => setActiveTab('hr_attendance')}
+            />
+            <UnlockPendingBanner
+              API_URL={API_URL}
+              userRole="branch_manager"
+              branch={bmBranch}
+              currentUser={currentUser}
+              showToast={(msg, type) => {
+                if (type === 'error') {
+                  setError(msg);
+                  setTimeout(() => setError(''), 3500);
+                } else {
+                  setSuccessMsg(msg);
+                  setTimeout(() => setSuccessMsg(''), 3500);
+                }
+              }}
+            />
+          </>
         )}
 
         {loading ? (

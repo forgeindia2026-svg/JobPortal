@@ -782,11 +782,53 @@ const attendanceSchema = new mongoose.Schema({
     checkOutAddress: String
   }],
   updatedBy: { type: String, default: '' },
+  autoLoggedOut: { type: Boolean, default: false },
+  autoLoggedOutAt: { type: String, default: '' },
+  autoLogoutReportSubmitted: { type: Boolean, default: false },
+  autoLogoutNotified: { type: Boolean, default: false },
+  penaltyCleared: { type: Boolean, default: false },
+  penaltyAppliedDate: { type: String, default: '' },
+  isHalfDayPenalty: { type: Boolean, default: false },
+  unlockRequestId: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() },
   updatedAt: { type: String, default: () => new Date().toISOString() }
 }, { strict: false });
 
 const AttendanceModel = mongoose.model('Attendance', attendanceSchema);
+
+// Half-Day Unlock Request Schema (after 9:00 PM Auto-Logout)
+const attendanceUnlockRequestSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  hrId: { type: String, required: true, index: true },
+  hrName: { type: String, default: '' },
+  hrRole: { type: String, default: 'hr' },
+  referralCode: { type: String, default: '' },
+  branch: { type: String, default: '' },
+  autoLogoutAttendanceId: { type: String, required: true, index: true },
+  autoLogoutDate: { type: String, required: true, index: true },
+  autoLogoutReportSubmitted: { type: Boolean, default: null },
+  letterPhotoUrl: { type: String, default: '' },
+  emailProofUrl: { type: String, default: '' },
+  emailNote: { type: String, default: '' },
+  reason: { type: String, default: '' },
+  // 'pending_bm' | 'pending_admin' | 'approved' | 'rejected' | 'consumed'
+  status: { type: String, default: 'pending_bm', index: true },
+  bmApprovedBy: { type: String, default: '' },
+  bmApprovedAt: { type: String, default: '' },
+  bmNote: { type: String, default: '' },
+  adminApprovedBy: { type: String, default: '' },
+  adminApprovedAt: { type: String, default: '' },
+  adminNote: { type: String, default: '' },
+  rejectedBy: { type: String, default: '' },
+  rejectedAt: { type: String, default: '' },
+  rejectionReason: { type: String, default: '' },
+  consumedDate: { type: String, default: '' },
+  consumedAt: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { strict: false });
+
+const AttendanceUnlockRequestModel = mongoose.model('AttendanceUnlockRequest', attendanceUnlockRequestSchema);
 
 // Monthly HR Salary Record Schema
 const salaryRecordSchema = new mongoose.Schema({
@@ -1582,6 +1624,7 @@ module.exports = {
   AdvertisementModel,
   AssetModel,
   AttendanceModel,
+  AttendanceUnlockRequestModel,
   SalaryRecordModel,
   ExpenseModel,
   ItDailyReportModel,
