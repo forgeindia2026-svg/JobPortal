@@ -25,7 +25,8 @@ import {
   getEarliestSelectedTime,
   getEarliestClosedTime,
   isApplicationSelected,
-  isApplicationClosed
+  isApplicationClosed,
+  isApplicationDocumentSubmitted
 } from '../utils/leaderboardDateFilter';
 
 const CLOSED_STATUSES = ['selected', 'joined', 'joined manipal', 'converted', 'hired'];
@@ -260,21 +261,8 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
   const docSubmissionCount = useMemo(() => {
     const ids = new Set();
     applications.forEach((a) => {
-      const s = String(a.status || '').toLowerCase().trim();
-      if (
-        ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) ||
-        s.includes('document')
-      ) {
+      if (isApplicationDocumentSubmitted(a, allInterviews)) {
         ids.add(a.id);
-      }
-    });
-    (allInterviews || []).forEach((int) => {
-      const s = String(int.status || '').toLowerCase().trim();
-      if (
-        ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) ||
-        s.includes('document')
-      ) {
-        if (int.applicationId) ids.add(int.applicationId);
       }
     });
     return ids.size;
@@ -286,7 +274,7 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
       const intStatus = String(int.status || '').toLowerCase().trim();
       if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
       if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
-      if (intStatus.includes('document')) return false;
+      if (isApplicationDocumentSubmitted({ status: intStatus })) return false;
 
       const app = rawApplications.find(
         (a) =>
@@ -2883,6 +2871,13 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
               <option value="HR Screening">HR Screening</option>
               <option value="Interview Scheduled">Interview Scheduled</option>
               <option value="Document Submission">Document Submission</option>
+              <optgroup label="── Document Submitted Statuses ──">
+                <option value="CRM Applied">↳ CRM Applied</option>
+                <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                <option value="L1 Finished">↳ L1 Finished</option>
+                <option value="L2 Finished">↳ L2 Finished</option>
+                <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+              </optgroup>
               <option value="Enrollment">📝 Enrollment</option>
               <option value="Selected">Selected</option>
               <option value="Closed">🔒 Closed</option>

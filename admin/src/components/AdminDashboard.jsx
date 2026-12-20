@@ -54,6 +54,9 @@ import {
   isTrainingProcessApp,
   isApplicationSelected,
   isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted,
   getEarliestApplicationTime,
   getEarliestSelectedTime,
   getEarliestClosedTime
@@ -141,15 +144,8 @@ const getBankAppCategoryStatus = (app, interviewsList = []) => {
   // 3. Selected (Final Selection only, NOT L1 / L2 interview rounds)
   if (!s.includes('l1') && !s.includes('l2') && (['selected', 'final selected', 'loan process finished'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')))) return 'selected';
 
-  // 3. Document Submission / Verification
-  const hasDocInterview = (interviewsList || []).some(i => {
-    const match = (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
-                  (i.candidateId && String(i.candidateId) === String(app.candidateId));
-    if (!match) return false;
-    const intStatus = String(i.status || '').toLowerCase().trim();
-    return intStatus.includes('document');
-  });
-  if (s.includes('document') || s === 'document submission' || s === 'document submitted' || hasDocInterview) {
+  // 3. Document Submission / Verification (includes CRM Applied, CRM Not Applied, L1/L2 Finished, Enrollment Waiting)
+  if (isApplicationDocumentSubmitted(app, interviewsList)) {
     return 'document';
   }
 
@@ -1037,7 +1033,12 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     { value: 'Shortlisted', label: 'Shortlisted' },
     { value: 'HR Screening', label: 'HR Screening' },
     { value: 'Interview Scheduled', label: 'Interview Scheduled' },
-    { value: 'Document Submission', label: 'Document Submission' },
+    { value: 'Document Submission', label: '📄 Document Submission (All)' },
+    { value: 'CRM Applied', label: '  ↳ CRM Applied' },
+    { value: 'CRM Not Applied', label: '  ↳ CRM Not Applied' },
+    { value: 'L1 Finished', label: '  ↳ L1 Finished' },
+    { value: 'L2 Finished', label: '  ↳ L2 Finished' },
+    { value: 'Enrollment Waiting', label: '  ↳ Enrollment Waiting' },
     { value: 'Enrollment', label: '📝 Enrollment' },
     { value: 'Selected', label: 'Selected' },
     { value: 'Joined in Manipal Training', label: '🎓 Joined in Manipal Training' },
@@ -1838,38 +1839,26 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const validApplications = applications.filter(app => app.status !== 'Payment Pending' && String(app.status || '').toLowerCase() !== 'enquiry' && !app.isEnquiry);
 
   const docSubmissionCount = useMemo(() => {
-    const ids = new Set();
-    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-    validApplications.forEach(a => {
-      const s = String(a.status || '').toLowerCase().trim();
-      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return;
-      if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
-        ids.add(a.id);
-      }
-    });
-    (interviews || []).forEach(int => {
-      const s = String(int.status || '').toLowerCase().trim();
-      if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
-        if (int.applicationId) {
-          const app = validApplications.find(a => String(a.id) === String(int.applicationId) || String(a._id) === String(int.applicationId));
-          if (app) {
-            const appS = String(app.status || '').toLowerCase().trim();
-            if (!TERMINAL.includes(appS) && !appS.includes('reject') && !appS.includes('select') && !appS.includes('close') && !appS.includes('join')) {
-              ids.add(app.id);
-            }
-          }
-        }
-      }
-    });
-    return ids.size;
+    return validApplications.filter(a => isApplicationDocumentSubmitted(a, interviews)).length;
   }, [validApplications, interviews]);
+
+  const docStageCounts = useMemo(() => {
+    const counts = {};
+    DOCUMENT_STAGE_STATUSES.forEach(st => { counts[st] = 0; });
+    validApplications.forEach(a => {
+      DOCUMENT_STAGE_STATUSES.forEach(st => {
+        if (matchesDocumentStage(a.status, st)) counts[st] += 1;
+      });
+    });
+    return counts;
+  }, [validApplications]);
 
   const activeInterviews = useMemo(() => {
     return (interviews || []).filter(int => {
       const intStatus = String(int.status || '').toLowerCase().trim();
       if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
       if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
-      if (intStatus.includes('document')) return false;
+      if (isApplicationDocumentSubmitted({ status: intStatus })) return false;
 
       const app = applications.find(a => 
         (int.applicationId && String(a.id) === String(int.applicationId)) ||
@@ -1880,7 +1869,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         const appStatus = String(app.status || '').toLowerCase().trim();
         if (appStatus === 'payment pending' || appStatus === 'unpaid') return false;
         if (['rejected', 'not interested'].includes(appStatus)) return false;
-        if (appStatus.includes('document')) return false;
+        if (isApplicationDocumentSubmitted({ status: appStatus })) return false;
         if (['selected', 'converted', 'hired'].includes(appStatus)) return false;
       }
       return true;
@@ -2350,7 +2339,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       if (tLow === 'processing') {
         const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
         const s = (app.status || '').toLowerCase();
-        return procStatuses.includes(s) && !s.includes('interview') && !s.includes('document');
+        return procStatuses.includes(s) && !s.includes('interview') && !isApplicationDocumentSubmitted(app, interviews);
       }
       if (tLow === 'selected') {
         return isApplicationSelected(app);
@@ -2358,13 +2347,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
       if (tLow === 'closed') {
         return isApplicationClosed(app);
       }
-      if (tLow === 'document submission') {
-        const s = (app.status || '').toLowerCase().trim();
-        const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-        if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
-        const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-        const hasDocInterview = (interviews || []).some(int => (String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
-        return isDoc || hasDocInterview;
+      if (tLow === 'document submission' || tLow === 'document submitted') {
+        return isApplicationDocumentSubmitted(app, interviews);
+      }
+      if (DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === tLow)) {
+        return matchesDocumentStage(app.status, tLow);
       }
       return (app.status || '').toLowerCase() === tLow;
     };
@@ -2413,18 +2400,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         const s = String(app.status || '').toLowerCase().trim();
 
         if (filterLower === 'processing') {
-          const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending', 'interview scheduled', 'scheduled', 'l1 selected', 'l2 selected'];
-          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected', 'loan process finished'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
-          const isFinalClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined');
+          const isDoc = isApplicationDocumentSubmitted(app, interviews);
+          const isFinalSel = isApplicationSelected(app);
+          const isFinalClo = isApplicationClosed(app);
           const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;
         } else if (filterLower === 'document submission' || filterLower === 'document submitted' || filterLower === 'document') {
-          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
-          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-          const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
-          if (!isDoc && !hasDocInt) return false;
+          if (!isApplicationDocumentSubmitted(app, interviews)) return false;
+        } else if (DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === filterLower)) {
+          if (!matchesDocumentStage(app.status, filterLower)) return false;
         } else if (filterLower === 'selected_closed' || filterLower === 'selected & closed') {
           if (!isApplicationSelected(app) && !isApplicationClosed(app)) return false;
         } else if (filterLower === 'selected') {
@@ -2465,14 +2449,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     if (!selectedHrForCandidates) return { total: 0, closed: 0, selected: 0, documentSubmitted: 0, processing: 0, rejected: 0, incentives: 0, upcomingAmount: 0 };
     const total = hrAllCandidates.length;
 
-    const isDoc = (app) => {
-      const s = String(app.status || '').toLowerCase().trim();
-      const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
-      const isDocStatus = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-      const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id)) && String(int.status || '').toLowerCase().includes('document'));
-      return isDocStatus || hasDocInt;
-    };
+    const isDoc = (app) => isApplicationDocumentSubmitted(app, interviews);
 
     // Strictly final selected (excludes L1, L2, Dropped)
     const isSel = (app) => isApplicationSelected(app);
@@ -4714,7 +4691,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <div className="kpi-val" style={{ color: '#312e81' }}>
                     {validApplications.filter(a => {
                       const s = String(a.status || '').toLowerCase();
-                      return !['selected', 'converted', 'rejected', 'not interested', 'interview scheduled'].includes(s) && !s.includes('interview') && !s.includes('document');
+                      return !['selected', 'converted', 'rejected', 'not interested', 'interview scheduled'].includes(s) && !s.includes('interview') && !isApplicationDocumentSubmitted(a, interviews);
                     }).length}
                   </div>
                   <div className="kpi-label" style={{ color: '#312e81', opacity: 0.8, fontWeight: 600 }}>Processing</div>
@@ -4740,25 +4717,54 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </div>
               </div>
 
-              {/* 5. Document Submission */}
+              {/* 5. Document Submission + Sub-Stages Breakdown */}
               <div 
                 className="kpi-card" 
                 onClick={() => { setActiveTab('applications'); setAppStatusFilter('Document Submission'); }}
                 style={{
                   background: '#ecfeff', border: '1px solid #67e8f9', cursor: 'pointer',
-                  transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', alignItems: 'center', gap: '16px'
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease', display: 'flex', flexDirection: 'column', gap: '10px', gridColumn: '1 / -1'
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1)'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1)'; }}
               >
-                <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}>
-                  <FileCheck size={22} />
-                </div>
-                <div>
-                  <div className="kpi-val" style={{ color: '#164e63' }}>
-                    {docSubmissionCount}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}>
+                    <FileCheck size={22} />
                   </div>
-                  <div className="kpi-label" style={{ color: '#164e63', opacity: 0.8, fontWeight: 600 }}>Document Submission</div>
+                  <div>
+                    <div className="kpi-val" style={{ color: '#164e63' }}>
+                      {docSubmissionCount}
+                    </div>
+                    <div className="kpi-label" style={{ color: '#164e63', opacity: 0.85, fontWeight: 700 }}>Document Submitted (All Stages)</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingTop: '8px', borderTop: '1px dashed #67e8f9' }}>
+                  {DOCUMENT_STAGE_STATUSES.map(st => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setActiveTab('applications'); setAppStatusFilter(st); }}
+                      style={{
+                        border: '1px solid #a5f3fc',
+                        background: '#ffffff',
+                        color: '#0e7490',
+                        borderRadius: '8px',
+                        padding: '5px 10px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <span>{st}</span>
+                      <span style={{ background: '#cffafe', color: '#155e75', padding: '1px 7px', borderRadius: '999px', fontWeight: 800 }}>
+                        {docStageCounts[st] || 0}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -6858,6 +6864,56 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 </button>
               </div>
             </div>
+
+            {(selectedStatusList.includes('Document Submission') || DOCUMENT_STAGE_STATUSES.some(st => selectedStatusList.includes(st))) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '1.25rem', background: '#ecfeff', border: '1px solid #67e8f9', borderRadius: '12px', padding: '10px 14px' }}>
+                <button
+                  type="button"
+                  onClick={() => setAppStatusFilter('Document Submission')}
+                  style={{
+                    border: selectedStatusList.includes('Document Submission') ? '2px solid #0891b2' : '1px solid #67e8f9',
+                    background: selectedStatusList.includes('Document Submission') ? '#0891b2' : '#ffffff',
+                    color: selectedStatusList.includes('Document Submission') ? '#ffffff' : '#164e63',
+                    borderRadius: '8px',
+                    padding: '6px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  📄 Document Submitted ({docSubmissionCount})
+                </button>
+                <span style={{ color: '#0891b2', fontWeight: 800, fontSize: '0.8rem' }}>→</span>
+                {DOCUMENT_STAGE_STATUSES.map(st => {
+                  const active = selectedStatusList.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setAppStatusFilter(st)}
+                      style={{
+                        border: active ? '2px solid #0e7490' : '1px solid #a5f3fc',
+                        background: active ? '#0e7490' : '#ffffff',
+                        color: active ? '#ffffff' : '#0e7490',
+                        borderRadius: '8px',
+                        padding: '5px 10px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <span>{st}</span>
+                      <span style={{ background: active ? 'rgba(255,255,255,0.22)' : '#cffafe', color: active ? '#fff' : '#155e75', padding: '1px 6px', borderRadius: '999px', fontWeight: 800 }}>
+                        {docStageCounts[st] || 0}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             </div>
 
             {/* Mobile-Only Header, Swipeable Date Chips & Compact Search (Visible on Mobile <= 768px, Hidden on Desktop) */}
@@ -10229,22 +10285,6 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         color: activeItCategoryTab === cat ? 'var(--primary-color)' : '#64748b',
                         borderBottom: activeItCategoryTab === cat ? '2px solid var(--primary-color)' : '2px solid transparent',
                         cursor: 'pointer',
-                        transition: 'all 0.2s ease'
-                      }}
-                    >
-                      {cat} Programs
-                    </button>
-                  ))}
-                </div>
-                <div className="table-container">
-                <table className="custom-table">
-                  <thead>
-                    <tr>
-                      <th>Process Name</th>
-                      <th>Program & Role</th>
-                      <th>Training Duration</th>
-                      <th>Stipend</th>
-                      <th>Bond & Originals</th>
                       <th>Training Cost</th>
                       <th>Status</th>
                       <th>Actions</th>
@@ -13077,6 +13117,13 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Statuses ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>

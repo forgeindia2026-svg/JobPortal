@@ -2179,16 +2179,20 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
     });
 
     // Overall KPIs matching AdminDashboard exactly
+    const DOC_SUB_STATUSES = [
+      'document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification',
+      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l2 finished', 'l2 fininshed', 'enrollment waiting', 'enrollement waiting'
+    ];
     const docIds = new Set();
     applications.forEach(a => {
       const s = String(a.status || '').toLowerCase().trim();
-      if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
+      if (DOC_SUB_STATUSES.includes(s) || s.includes('document')) {
         docIds.add(a.id);
       }
     });
     populatedInterviews.forEach(int => {
       const s = String(int.status || '').toLowerCase().trim();
-      if (['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document')) {
+      if (DOC_SUB_STATUSES.includes(s) || s.includes('document')) {
         if (int.applicationId) docIds.add(int.applicationId);
       }
     });
@@ -2198,7 +2202,7 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
       const intStatus = String(int.status || '').toLowerCase().trim();
       if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
       if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
-      if (intStatus.includes('document')) return false;
+      if (DOC_SUB_STATUSES.includes(intStatus) || intStatus.includes('document')) return false;
 
       const app = allApps.find(a =>
         (int.applicationId && String(a.id) === String(int.applicationId)) ||
@@ -2208,7 +2212,7 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
         const appStatus = String(app.status || '').toLowerCase().trim();
         if (appStatus === 'payment pending' || appStatus === 'unpaid') return false;
         if (['rejected', 'not interested'].includes(appStatus)) return false;
-        if (appStatus.includes('document')) return false;
+        if (DOC_SUB_STATUSES.includes(appStatus) || appStatus.includes('document')) return false;
         if (['selected', 'converted', 'hired'].includes(appStatus)) return false;
       }
       return true;

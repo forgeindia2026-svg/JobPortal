@@ -31,7 +31,10 @@ import {
   getEarliestSelectedTime,
   getEarliestClosedTime,
   isApplicationSelected,
-  isApplicationClosed
+  isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted
 } from '../utils/leaderboardDateFilter';
 
 export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onBack, onLogout }) {
@@ -398,9 +401,10 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
         if (!isApplicationSelected(app)) return false;
       } else if (f === 'closed') {
         if (!isApplicationClosed(app)) return false;
-      } else if (f === 'document submission') {
-        const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-        if (!isDoc) return false;
+      } else if (f === 'document submission' || f === 'document submitted') {
+        if (!isApplicationDocumentSubmitted(app, branchInterviews)) return false;
+      } else if (DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === f)) {
+        if (!matchesDocumentStage(app.status, f)) return false;
       } else {
         if (s !== f) return false;
       }
@@ -1256,26 +1260,35 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               {/* 5. Document Submission */}
               <div
                 className="dashboard-kpi-card"
-                style={{ background: '#ecfeff', border: '1px solid #67e8f9', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', cursor: 'pointer', transition: 'transform 0.2s ease' }}
+                style={{ background: '#ecfeff', border: '1px solid #67e8f9', padding: '1.25rem', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', cursor: 'pointer', transition: 'transform 0.2s ease', gridColumn: '1 / -1' }}
                 onClick={() => { handleTabChange('applications'); setAppStatusFilter('Document Submission'); }}
                 onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-2px)'}
                 onMouseLeave={e => e.currentTarget.style.transform = 'none'}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <span className="dashboard-kpi-title" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#164e63', textTransform: 'uppercase' }}>Document Submission</span>
+                  <span className="dashboard-kpi-title" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#164e63', textTransform: 'uppercase' }}>Document Submitted (All Stages)</span>
                   <div className="dashboard-kpi-icon-box" style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#cffafe', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <FileCheck size={18} color="#0891b2" />
                   </div>
                 </div>
                 <div className="dashboard-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#164e63' }}>
-                  {validApplications.filter(a => {
-                    const s = String(a.status || '').toLowerCase().trim();
-                    const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-                    const hasDocInt = (branchInterviews || []).some(int => int.applicationId === a.id && String(int.status || '').toLowerCase().includes('document'));
-                    return isDoc || hasDocInt;
-                  }).length}
+                  {validApplications.filter(a => isApplicationDocumentSubmitted(a, branchInterviews)).length}
                 </div>
-                <span className="dashboard-kpi-sub" style={{ fontSize: '0.75rem', color: '#0e7490', fontWeight: 600 }}>Verification Stage</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #67e8f9' }}>
+                  {DOCUMENT_STAGE_STATUSES.map(st => {
+                    const cnt = validApplications.filter(a => matchesDocumentStage(a.status, st)).length;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleTabChange('applications'); setAppStatusFilter(st); }}
+                        style={{ border: '1px solid #a5f3fc', background: '#ffffff', color: '#0e7490', borderRadius: '6px', padding: '4px 9px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {st}: {cnt}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* 6. Selected / Placed */}
@@ -1422,8 +1435,9 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               };
               const isTargetStatus = (statusStr) => {
                 const s = String(statusStr || '').toLowerCase().trim();
-                if (!s || s.includes('l1') || s.includes('l2')) return false;
-                if (s.includes('document')) return 'document';
+                if (!s) return false;
+                if (isApplicationDocumentSubmitted({ status: statusStr })) return 'document';
+                if (s.includes('l1') || s.includes('l2')) return false;
                 if (s.includes('enroll')) return 'enrollment';
                 if (s === 'selected' || s === 'final selected' || s === 'loan process finished' || s.includes('select') || s === 'closed' || s === 'joined' || s === 'hired' || s === 'converted' || s === 'joined manipal') return 'selected';
                 return false;
@@ -2762,6 +2776,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <option value="under review">Under Review</option>
                   <option value="interview scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Statuses ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="selected">Selected</option>
                   <option value="Closed">🤝 Closed</option>
                   <option value="rejected">Rejected</option>
@@ -3473,6 +3494,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Statuses ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>

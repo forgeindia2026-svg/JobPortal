@@ -389,7 +389,11 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
       const intStatus = String(i.status || '').toLowerCase().trim();
       return intStatus.includes('document');
     });
-    if (s.includes('document') || s === 'document submission' || s === 'document submitted' || hasDocInterview) {
+    const DOC_SUB_STATUSES = [
+      'document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification',
+      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l2 finished', 'l2 fininshed', 'enrollment waiting', 'enrollement waiting'
+    ];
+    if (DOC_SUB_STATUSES.includes(s) || s.includes('document') || hasDocInterview) {
       return 'document';
     }
 

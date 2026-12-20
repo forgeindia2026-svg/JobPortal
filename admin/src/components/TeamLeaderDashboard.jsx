@@ -19,7 +19,10 @@ import {
   getEarliestSelectedTime,
   getEarliestClosedTime,
   isApplicationSelected,
-  isApplicationClosed
+  isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted
 } from '../utils/leaderboardDateFilter';
 
 export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen, setSidebarOpen, onLogout }) {
@@ -288,7 +291,11 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
 
     const matchesStatus =
       appStatusFilter === 'all' ||
-      String(app.status || '').toLowerCase() === appStatusFilter.toLowerCase();
+      (appStatusFilter.toLowerCase() === 'document submission'
+        ? isApplicationDocumentSubmitted(app)
+        : DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === appStatusFilter.toLowerCase())
+        ? matchesDocumentStage(app.status, appStatusFilter)
+        : String(app.status || '').toLowerCase() === appStatusFilter.toLowerCase());
 
     return matchesSearch && matchesStatus;
   });
@@ -296,7 +303,7 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
   const tlInterviews = applications.filter(app => {
     const s = String(app.status || '').toLowerCase().trim();
     if (['rejected', 'not interested', 'cancelled', 'payment pending', 'unpaid', 'selected', 'joined', 'converted'].includes(s)) return false;
-    if (s.includes('document')) return false;
+    if (isApplicationDocumentSubmitted(app)) return false;
     return s.includes('interview') || (app.interviewDate && !s.includes('reject') && !s.includes('select'));
   });
 
@@ -1371,6 +1378,14 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="applied">Applied</option>
                   <option value="under review">Under Review</option>
                   <option value="interview scheduled">Interview Scheduled</option>
+                  <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Statuses ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="selected">Selected / Joined</option>
                   <option value="rejected">Rejected</option>
                 </select>
@@ -1630,6 +1645,13 @@ export default function TeamLeaderDashboard({ API_URL, currentUser, sidebarOpen,
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Statuses ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Joined in Manipal Training" style={{ fontWeight: 'bold', color: '#059669' }}>🎓 Joined in Manipal Training (Wallet Credit)</option>

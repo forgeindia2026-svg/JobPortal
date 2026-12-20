@@ -34,7 +34,10 @@ import {
   filterApplicationsByProcess,
   isTrainingProcessApp,
   isApplicationSelected,
-  isApplicationClosed
+  isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted
 } from '../utils/leaderboardDateFilter';
 import { uploadToCloudinary, fileToBase64 } from '../utils/cloudinary';
 
@@ -1013,13 +1016,19 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
   const docSubmissionCount = useMemo(() => {
     if (!stats?.applications) return 0;
-    return stats.applications.filter(a => {
-      const s = String(a.status || '').toLowerCase().trim();
-      const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-      const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(a.candidateId) || String(int.applicationId) === String(a.id)) && String(int.status || '').toLowerCase().includes('document'));
-      return isDoc || hasDocInt;
-    }).length;
+    return stats.applications.filter(a => isApplicationDocumentSubmitted(a, interviews)).length;
   }, [stats?.applications, interviews]);
+
+  const docStageCounts = useMemo(() => {
+    const counts = {};
+    DOCUMENT_STAGE_STATUSES.forEach(st => { counts[st] = 0; });
+    (stats?.applications || []).forEach(a => {
+      DOCUMENT_STAGE_STATUSES.forEach(st => {
+        if (matchesDocumentStage(a.status, st)) counts[st] += 1;
+      });
+    });
+    return counts;
+  }, [stats?.applications]);
 
   const enquiryApps = useMemo(() => {
     if (!stats?.applications) return [];
@@ -1065,10 +1074,9 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       if (statusFilter === 'Processing') {
         matchesStatus = !app.status || ['Applied', 'Shortlisted', 'Follow up'].includes(app.status);
       } else if (statusFilter === 'Document Submission' || statusFilter === 'Document Submitted') {
-        const s = String(app.status || '').toLowerCase().trim();
-        const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-        const hasDocInt = (interviews || []).some(int => (String(int.candidateId) === String(app.candidateId) || String(int.applicationId) === String(app.id)) && String(int.status || '').toLowerCase().includes('document'));
-        matchesStatus = isDoc || hasDocInt;
+        matchesStatus = isApplicationDocumentSubmitted(app, interviews);
+      } else if (DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === String(statusFilter || '').toLowerCase().trim())) {
+        matchesStatus = matchesDocumentStage(app.status, statusFilter);
       } else if (statusFilter === 'Selected') {
         matchesStatus = isApplicationSelected(app);
       } else if (statusFilter === 'Closed') {
@@ -2656,9 +2664,23 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                 <div className="kpi-icon" style={{ background: '#fde68a', color: '#d97706' }}><CalendarDays size={20} /></div>
                 <div><div className="kpi-val">{stats?.applications?.filter(a => a.status === 'Interview Scheduled').length || 0}</div><div className="kpi-label">Interview Scheduled</div></div>
               </div>
-              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Document Submission'); }} style={{ borderLeft: '4px solid #06b6d4', background: '#ecfeff', cursor: 'pointer' }}>
-                <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}><FileCheck size={20} /></div>
-                <div><div className="kpi-val">{docSubmissionCount}</div><div className="kpi-label">Document Submission</div></div>
+              <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Document Submission'); }} style={{ borderLeft: '4px solid #06b6d4', background: '#ecfeff', cursor: 'pointer', gridColumn: '1 / -1', flexDirection: 'column', alignItems: 'stretch', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div className="kpi-icon" style={{ background: '#cffafe', color: '#0891b2' }}><FileCheck size={20} /></div>
+                  <div><div className="kpi-val">{docSubmissionCount}</div><div className="kpi-label">Document Submitted (All Stages)</div></div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', paddingTop: '6px', borderTop: '1px dashed #67e8f9' }}>
+                  {DOCUMENT_STAGE_STATUSES.map(st => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setActiveTab('applied'); setStatusFilter(st); }}
+                      style={{ border: '1px solid #a5f3fc', background: '#fff', color: '#0e7490', borderRadius: '6px', padding: '3px 8px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {st}: {docStageCounts[st] || 0}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="kpi-card" onClick={() => { setActiveTab('applied'); setStatusFilter('Selected'); }} style={{ borderLeft: '4px solid #059669', background: '#ecfdf5', cursor: 'pointer' }}>
                 <div className="kpi-icon" style={{ background: '#a7f3d0', color: '#047857' }}><CheckCircle size={20} /></div>
@@ -3347,6 +3369,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Applied">Applied</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Stages ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed">🤝 Closed</option>
@@ -3811,6 +3840,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="Closed">🤝 Closed</option>
                               <option value="Rejected">Rejected</option>
                               <option value="Document Submitted">Document Submitted</option>
+                              <optgroup label="── Document Submitted Stages ──">
+                                <option value="CRM Applied">↳ CRM Applied</option>
+                                <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                                <option value="L1 Finished">↳ L1 Finished</option>
+                                <option value="L2 Finished">↳ L2 Finished</option>
+                                <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                              </optgroup>
                               <option value="L1 Selected">L1 Selected</option>
                               <option value="L2 Selected">L2 Selected</option>
                               <option value="2 Times re-scheduled interview">2 Times re-scheduled interview</option>
@@ -5561,6 +5597,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                   <option value="HR Screening">HR Screening</option>
                   <option value="Interview Scheduled">Interview Scheduled</option>
                   <option value="Document Submission">Document Submission</option>
+                  <optgroup label="── Document Submitted Stages ──">
+                    <option value="CRM Applied">↳ CRM Applied</option>
+                    <option value="CRM Not Applied">↳ CRM Not Applied</option>
+                    <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
+                  </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
                   <option value="Selected">Selected</option>
                   <option value="Closed">🤝 Closed</option>
