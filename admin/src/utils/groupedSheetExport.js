@@ -152,6 +152,7 @@ export function buildGroupedSheetSections(
       mobile: app?.candidateMobile || app?.candidateDetails?.mobile || app?.candidateDetails?.phone || 'N/A',
       jobTitle: app?.jobTitle || matchedJob?.title || 'N/A',
       hrName: resolveHrDisplay(app, hr, agent),
+      status: String(app?.status || 'Applied').trim(),
     });
   });
 
@@ -172,6 +173,110 @@ export function buildGroupedSheetSections(
     });
 
   return sections;
+}
+
+const CANONICAL_BREAKDOWN_ORDER = [
+  'Document Submission',
+  'CRM Applied',
+  'CRM Not Applied',
+  'L1 Finished',
+  'L2 Finished',
+  'Enrollment Waiting',
+  'Enrollment',
+  'Selected',
+  'Joined in Manipal Training',
+  'Joined in Cracket Training',
+  'Loan Process Finished',
+  'Loan Process Dropped',
+  'Training Dropped',
+  'Closed',
+  'Interview Scheduled',
+  'Rejected',
+];
+
+const DOC_GROUP_LOWER = new Set([
+  'document submission',
+  'document submitted',
+  'documents submitted',
+  'documents submission',
+  'document verification',
+  'crm applied',
+  'crm not applied',
+  'l1 finished',
+  'l1 fininshed',
+  'l2 finished',
+  'l2 fininshed',
+  'enrollment waiting',
+  'enrollement waiting',
+]);
+
+function computeSheetStatusBreakdown(sections = []) {
+  const countsMap = new Map();
+  let totalCount = 0;
+  let docTotalCount = 0;
+
+  sections.forEach(sec => {
+    (sec.banks || []).forEach(bank => {
+      (bank.rows || []).forEach(row => {
+        totalCount += 1;
+        const raw = String(row?.status || 'Applied').trim() || 'Applied';
+        const low = raw.toLowerCase();
+        if (DOC_GROUP_LOWER.has(low) || low.includes('document')) {
+          docTotalCount += 1;
+        }
+        const canonical =
+          CANONICAL_BREAKDOWN_ORDER.find(c => c.toLowerCase() === low) ||
+          (low === 'l1 fininshed' ? 'L1 Finished' : low === 'l2 fininshed' ? 'L2 Finished' : low === 'enrollement waiting' ? 'Enrollment Waiting' : raw);
+        countsMap.set(canonical, (countsMap.get(canonical) || 0) + 1);
+      });
+    });
+  });
+
+  const orderIndex = new Map(CANONICAL_BREAKDOWN_ORDER.map((name, idx) => [name.toLowerCase(), idx]));
+  const entries = Array.from(countsMap.entries())
+    .map(([status, count]) => ({ status, count }))
+    .sort((a, b) => {
+      const ia = orderIndex.has(a.status.toLowerCase()) ? orderIndex.get(a.status.toLowerCase()) : 999;
+      const ib = orderIndex.has(b.status.toLowerCase()) ? orderIndex.get(b.status.toLowerCase()) : 999;
+      if (ia !== ib) return ia - ib;
+      return b.count - a.count || a.status.localeCompare(b.status);
+    });
+
+  return { totalCount, docTotalCount, entries };
+}
+
+function computeBranchBankJobBreakdown(sections = []) {
+  const branchGroups = [];
+  let grandTotal = 0;
+
+  sections.forEach(sec => {
+    let branchTotal = 0;
+    const banks = [];
+
+    (sec.banks || []).forEach(bank => {
+      const jobMap = new Map();
+      let bankTotal = 0;
+      (bank.rows || []).forEach(row => {
+        const jobTitle = String(row?.jobTitle || 'N/A').trim() || 'N/A';
+        jobMap.set(jobTitle, (jobMap.get(jobTitle) || 0) + 1);
+        bankTotal += 1;
+        branchTotal += 1;
+        grandTotal += 1;
+      });
+      const jobs = Array.from(jobMap.entries())
+        .map(([jobTitle, count]) => ({ jobTitle, count }))
+        .sort((a, b) => b.count - a.count || a.jobTitle.localeCompare(b.jobTitle));
+      if (jobs.length > 0) {
+        banks.push({ bankName: bank.bankName, bankTotal, jobs });
+      }
+    });
+
+    if (banks.length > 0) {
+      branchGroups.push({ branchTitle: sec.title, branchTotal, banks });
+    }
+  });
+
+  return { grandTotal, branchGroups };
 }
 
 const escapeHtml = (str) =>
@@ -220,7 +325,7 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
             `<td style="border:1px solid #000;text-align:center;padding:5px;mso-number-format:'\\@';">${escapeHtml(row.mobile)}</td>` +
             `<td style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(row.jobTitle)}</td>` +
             (omitAppNo ? '' : `<td style="border:1px solid #000;text-align:left;padding:5px;">${fifthCell}</td>`) +
-            `<td style="border:1px solid #000;padding:5px;"></td>` +
+            `<td style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(row.status || '')}</td>` +
           `</tr>`
         );
       });
@@ -228,6 +333,77 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
       bodyBlocks.push(`<tr><td colspan="${colSpan}" style="height:8px;border:none;"></td></tr>`);
     });
   });
+
+  const breakdown = computeSheetStatusBreakdown(sections);
+  if (breakdown.entries.length > 0) {
+    bodyBlocks.push(`<tr><td colspan="${colSpan}" style="height:10px;border:none;"></td></tr>`);
+    bodyBlocks.push(
+      `<tr><td colspan="${colSpan}" style="text-align:left;font-weight:bold;font-size:11.5pt;padding:8px 6px;border:none;background:#ecfeff;color:#164e63;">Status Breakdown Summary (Total: ${breakdown.totalCount}${breakdown.docTotalCount > 0 ? ` | Document Submitted Total: ${breakdown.docTotalCount}` : ''})</td></tr>`
+    );
+    bodyBlocks.push(
+      `<tr>` +
+        `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;background:#f1f5f9;">S.NO</th>` +
+        `<th colspan="${Math.max(1, colSpan - 2)}" style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;background:#f1f5f9;">Status</th>` +
+        `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;background:#f1f5f9;">Count</th>` +
+      `</tr>`
+    );
+    breakdown.entries.forEach((item, idx) => {
+      bodyBlocks.push(
+        `<tr>` +
+          `<td style="border:1px solid #000;text-align:center;padding:5px;">${idx + 1}</td>` +
+          `<td colspan="${Math.max(1, colSpan - 2)}" style="border:1px solid #000;text-align:left;padding:5px;font-weight:bold;">${escapeHtml(item.status)}</td>` +
+          `<td style="border:1px solid #000;text-align:center;padding:5px;font-weight:bold;">${item.count}</td>` +
+        `</tr>`
+      );
+    });
+    bodyBlocks.push(
+      `<tr>` +
+        `<td colspan="${Math.max(1, colSpan - 1)}" style="border:1px solid #000;text-align:right;padding:5px;font-weight:bold;background:#f8fafc;">Total Candidates</td>` +
+        `<td style="border:1px solid #000;text-align:center;padding:5px;font-weight:bold;background:#f8fafc;">${breakdown.totalCount}</td>` +
+      `</tr>`
+    );
+  }
+
+  const branchBreakdown = computeBranchBankJobBreakdown(sections);
+  if (branchBreakdown.branchGroups.length > 0) {
+    bodyBlocks.push(`<tr><td colspan="${colSpan}" style="height:12px;border:none;"></td></tr>`);
+    bodyBlocks.push(
+      `<tr><td colspan="${colSpan}" style="text-align:left;font-weight:bold;font-size:11.5pt;padding:8px 6px;border:none;background:#eff6ff;color:#1e3a8a;">Branch-Wise Bank & Job Breakdown (Total: ${branchBreakdown.grandTotal})</td></tr>`
+    );
+    branchBreakdown.branchGroups.forEach(bg => {
+      bodyBlocks.push(
+        `<tr><td colspan="${colSpan}" style="text-align:left;font-weight:bold;font-size:10.5pt;padding:6px;border:1px solid #000;background:#ecfeff;color:#164e63;">${escapeHtml(bg.branchTitle)} — Total: ${bg.branchTotal}</td></tr>`
+      );
+      bodyBlocks.push(
+        `<tr>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;background:#f1f5f9;">S.NO</th>` +
+          `<th style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;background:#f1f5f9;">Bank Name</th>` +
+          `<th colspan="${Math.max(1, colSpan - 3)}" style="border:1px solid #000;text-align:left;font-weight:bold;padding:5px;background:#f1f5f9;">Job Title</th>` +
+          `<th style="border:1px solid #000;text-align:center;font-weight:bold;padding:5px;background:#f1f5f9;">Count</th>` +
+        `</tr>`
+      );
+      let rowNum = 0;
+      bg.banks.forEach(b => {
+        b.jobs.forEach(j => {
+          rowNum += 1;
+          bodyBlocks.push(
+            `<tr>` +
+              `<td style="border:1px solid #000;text-align:center;padding:5px;">${rowNum}</td>` +
+              `<td style="border:1px solid #000;text-align:left;padding:5px;font-weight:bold;">${escapeHtml(b.bankName)} (${b.bankTotal})</td>` +
+              `<td colspan="${Math.max(1, colSpan - 3)}" style="border:1px solid #000;text-align:left;padding:5px;">${escapeHtml(j.jobTitle)}</td>` +
+              `<td style="border:1px solid #000;text-align:center;padding:5px;font-weight:bold;">${j.count}</td>` +
+            `</tr>`
+          );
+        });
+      });
+      bodyBlocks.push(
+        `<tr>` +
+          `<td colspan="${Math.max(1, colSpan - 1)}" style="border:1px solid #000;text-align:right;padding:5px;font-weight:bold;background:#f8fafc;">Branch Total (${escapeHtml(bg.branchTitle)})</td>` +
+          `<td style="border:1px solid #000;text-align:center;padding:5px;font-weight:bold;background:#f8fafc;">${bg.branchTotal}</td>` +
+        `</tr>`
+      );
+    });
+  }
 
   const html =
     `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">` +
@@ -341,15 +517,170 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
       drawRow(headers, { isHeader: true });
       bank.rows.forEach((row, rIdx) => {
         if (omitAppNo) {
-          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, '']);
+          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, row.status || '']);
         } else {
-          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, includeHrName ? row.hrName : '', '']);
+          drawRow([String(rIdx + 1), row.name, row.mobile, row.jobTitle, includeHrName ? row.hrName : '', row.status || '']);
         }
       });
 
       y += 14;
     });
   });
+
+  // Status Breakdown Summary Table at bottom of PDF
+  const breakdown = computeSheetStatusBreakdown(sections);
+  if (breakdown.entries.length > 0) {
+    const neededHeight = 52 + (breakdown.entries.length + 2) * 22;
+    if (y + Math.min(neededHeight, 120) > pageHeight - bottomMargin) {
+      doc.addPage();
+      y = topMargin;
+    } else {
+      y += 8;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(22, 78, 99);
+    const summaryTitle = `Status Breakdown Summary (Total: ${breakdown.totalCount}${
+      breakdown.docTotalCount > 0 ? `  |  Document Submitted: ${breakdown.docTotalCount}` : ''
+    })`;
+    doc.text(summaryTitle, marginX, y + 12);
+    y += 22;
+
+    const sumCols = [48, 280, 90];
+    const drawSummaryRow = (cells, { isHeader = false, isTotal = false } = {}) => {
+      const rowH = 21;
+      if (y + rowH > pageHeight - bottomMargin) {
+        doc.addPage();
+        y = topMargin;
+      }
+      let sx = marginX;
+      doc.setFont('helvetica', isHeader || isTotal ? 'bold' : 'normal');
+      doc.setFontSize(9.5);
+      for (let i = 0; i < sumCols.length; i++) {
+        if (isHeader || isTotal) {
+          doc.setFillColor(isHeader ? 236 : 248, isHeader ? 254 : 250, isHeader ? 255 : 252);
+          doc.rect(sx, y, sumCols[i], rowH, 'FD');
+        } else {
+          doc.rect(sx, y, sumCols[i], rowH);
+        }
+        doc.setTextColor(15, 23, 42);
+        const textY = y + 13.5;
+        if (i === 0 || i === 2) {
+          doc.text(String(cells[i] ?? ''), sx + sumCols[i] / 2, textY, { align: 'center' });
+        } else {
+          doc.text(String(cells[i] ?? ''), sx + 8, textY);
+        }
+        sx += sumCols[i];
+      }
+      y += rowH;
+    };
+
+    drawSummaryRow(['S.NO', 'Status', 'Count'], { isHeader: true });
+    breakdown.entries.forEach((item, idx) => {
+      drawSummaryRow([String(idx + 1), item.status, String(item.count)]);
+    });
+    drawSummaryRow(['', 'TOTAL CANDIDATES', String(breakdown.totalCount)], { isTotal: true });
+  }
+
+  // Branch-Wise Bank & Job Breakdown Table at bottom of PDF
+  const branchBreakdown = computeBranchBankJobBreakdown(sections);
+  if (branchBreakdown.branchGroups.length > 0) {
+    if (y + 85 > pageHeight - bottomMargin) {
+      doc.addPage();
+      y = topMargin;
+    } else {
+      y += 16;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(30, 58, 138);
+    doc.text(`Branch-Wise Bank & Job Breakdown (Total: ${branchBreakdown.grandTotal})`, marginX, y + 12);
+    y += 22;
+
+    const bbCols = [45, 200, 434, 90]; // Total 769pt
+    const drawBbHeaders = () => {
+      const hH = 21;
+      let hx = marginX;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      ['S.NO', 'Bank Name', 'Job Title', 'Count'].forEach((lbl, i) => {
+        doc.setFillColor(241, 245, 249);
+        doc.rect(hx, y, bbCols[i], hH, 'FD');
+        doc.setTextColor(15, 23, 42);
+        if (i === 0 || i === 3) {
+          doc.text(lbl, hx + bbCols[i] / 2, y + 13.5, { align: 'center' });
+        } else {
+          doc.text(lbl, hx + 6, y + 13.5);
+        }
+        hx += bbCols[i];
+      });
+      y += hH;
+    };
+
+    const drawBbBanner = (text) => {
+      const bH = 22;
+      if (y + bH + 22 > pageHeight - bottomMargin) {
+        doc.addPage();
+        y = topMargin;
+      }
+      doc.setFillColor(236, 254, 255);
+      doc.rect(marginX, y, 769, bH, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(22, 78, 99);
+      doc.text(text, marginX + 8, y + 14.5);
+      y += bH;
+    };
+
+    const drawBbRow = (cells, { isTotal = false } = {}) => {
+      doc.setFont('helvetica', isTotal ? 'bold' : 'normal');
+      doc.setFontSize(9.5);
+      const wrapped = cells.map((txt, idx) => doc.splitTextToSize(String(txt ?? ''), bbCols[idx] - 12));
+      const maxLines = Math.max(1, ...wrapped.map(l => l.length));
+      const rH = Math.max(20, maxLines * 12 + 8);
+      if (y + rH > pageHeight - bottomMargin) {
+        doc.addPage();
+        y = topMargin;
+        drawBbHeaders();
+      }
+      let rx = marginX;
+      for (let i = 0; i < bbCols.length; i++) {
+        if (isTotal) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(rx, y, bbCols[i], rH, 'FD');
+        } else {
+          doc.rect(rx, y, bbCols[i], rH);
+        }
+        doc.setTextColor(15, 23, 42);
+        const textY = y + 13;
+        if (i === 0 || i === 3) {
+          doc.text(wrapped[i], rx + bbCols[i] / 2, textY, { align: 'center' });
+        } else if (isTotal && i === 2) {
+          doc.text(wrapped[i], rx + bbCols[i] - 8, textY, { align: 'right' });
+        } else {
+          doc.text(wrapped[i], rx + 6, textY);
+        }
+        rx += bbCols[i];
+      }
+      y += rH;
+    };
+
+    branchBreakdown.branchGroups.forEach((bg) => {
+      drawBbBanner(`${bg.branchTitle}  (Total: ${bg.branchTotal})`);
+      drawBbHeaders();
+      let idx = 0;
+      bg.banks.forEach((b) => {
+        b.jobs.forEach((j) => {
+          idx += 1;
+          drawBbRow([String(idx), `${b.bankName} (${b.bankTotal})`, j.jobTitle, String(j.count)]);
+        });
+      });
+      drawBbRow(['', '', `Branch Total (${bg.branchTitle})`, String(bg.branchTotal)], { isTotal: true });
+      y += 8;
+    });
+  }
 
   const suffix = meta.dateSuffix || new Date().toISOString().split('T')[0];
   const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
