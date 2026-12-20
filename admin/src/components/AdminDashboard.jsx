@@ -10285,6 +10285,22 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                         color: activeItCategoryTab === cat ? 'var(--primary-color)' : '#64748b',
                         borderBottom: activeItCategoryTab === cat ? '2px solid var(--primary-color)' : '2px solid transparent',
                         cursor: 'pointer',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      {cat} Programs
+                    </button>
+                  ))}
+                </div>
+                <div className="table-container">
+                <table className="custom-table">
+                  <thead>
+                    <tr>
+                      <th>Process Name</th>
+                      <th>Program & Role</th>
+                      <th>Training Duration</th>
+                      <th>Stipend</th>
+                      <th>Bond & Originals</th>
                       <th>Training Cost</th>
                       <th>Status</th>
                       <th>Actions</th>
