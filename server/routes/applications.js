@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel } = require('../db');
+const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel, InterviewModel } = require('../db');
 const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
 const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isSelectedAppStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 const { enrichApplicationsWithCandidateOwnership } = require('../utils/candidateOwnershipHelper');
@@ -60,6 +60,149 @@ async function getCachedMeta() {
   };
   return metaCache.data;
 }
+
+// GET /api/applications/track?mobile=9876543210 (Public Candidate Status Lookup by Phone)
+router.get('/track', async (req, res) => {
+  try {
+    const rawDigits = String(req.query.mobile || '').replace(/\D/g, '');
+    if (rawDigits.length < 10) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    }
+    const last10 = rawDigits.slice(-10);
+    const fuzzyPhoneRegex = new RegExp(`${last10.split('').join('[\\s\\-]*')}$`);
+
+    const matchedCandidates = await CandidateModel.find(
+      { mobile: fuzzyPhoneRegex },
+      'id name mobile location'
+    ).lean();
+    const candIds = [...new Set((matchedCandidates || []).map(c => c.id).filter(Boolean))];
+
+    const appOrClauses = [{ 'candidateDetails.mobile': fuzzyPhoneRegex }];
+    if (candIds.length > 0) {
+      appOrClauses.push({ candidateId: { $in: candIds } });
+    }
+
+    const rawApps = await ApplicationModel.find({
+      $or: appOrClauses,
+      status: { $nin: ['Payment Pending', 'unpaid'] }
+    })
+      .sort({ appliedAt: -1, createdAt: -1 })
+      .lean();
+
+    if (!rawApps || rawApps.length === 0) {
+      return res.json({ mobile: last10, applications: [] });
+    }
+
+    const appIds = rawApps.map(a => String(a.id || a._id)).filter(Boolean);
+    const appCandIds = [...new Set(rawApps.map(a => a.candidateId).filter(Boolean))];
+    const [meta, rawInterviews] = await Promise.all([
+      getCachedMeta(),
+      InterviewModel.find({
+        $or: [
+          { applicationId: { $in: appIds } },
+          ...(appCandIds.length > 0 ? [{ candidateId: { $in: appCandIds } }] : [])
+        ]
+      })
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+
+    const { hrUsersMap, jobsMap, companiesMap, itProcessesMap } = meta;
+    const candidatesMap = new Map((matchedCandidates || []).map(c => [c.id, c]));
+
+    const applications = rawApps.map(app => {
+      const refUser = hrUsersMap[String(app.referredBy || '').toLowerCase()];
+      const cand = candidatesMap.get(app.candidateId) || {};
+      const cDet = app.candidateDetails || {};
+      let job = jobsMap.get(app.jobId);
+      if (!job) {
+        const itProc = itProcessesMap.get(app.jobId);
+        if (itProc) {
+          const compName =
+            itProc.itCategory === 'Course'
+              ? 'FIC IT Courses'
+              : itProc.itCategory === 'Internship'
+              ? 'FIC Free IT Internship'
+              : itProc.itCategory === 'Fast Track'
+              ? 'FIC Fast Track IT Training'
+              : 'FIC IT Training & Placement';
+          const procTag = itProc.processName ? ` (${itProc.processName.toUpperCase()})` : '';
+          job = {
+            id: itProc.id,
+            title: `${itProc.role || 'IT Trainee'}${procTag}`,
+            location: itProc.location || 'PAN INDIA',
+            companyId: 'comp_fic_it',
+            companyName: compName
+          };
+        }
+      }
+      const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
+
+      let offerLetterUrl = app.offerLetterUrl || '';
+      let offeredCtc = app.offeredCtc || '';
+      let offerJoiningDate = app.offerJoiningDate || '';
+      let cleanNotes = String(app.adminNotes || '').trim();
+      const offerMatch = cleanNotes.match(/\[OFFER:(\{.*?\})\]/);
+      if (offerMatch) {
+        try {
+          const parsed = JSON.parse(offerMatch[1]);
+          if (!offerLetterUrl && parsed.url) offerLetterUrl = parsed.url;
+          if (!offeredCtc && parsed.ctc) offeredCtc = parsed.ctc;
+          if (!offerJoiningDate && parsed.date) offerJoiningDate = parsed.date;
+        } catch {
+          // ignore malformed tag
+        }
+        cleanNotes = cleanNotes.replace(/\[OFFER:\{.*?\}\]/g, '').trim();
+      }
+
+      const appIdStr = String(app.id || app._id);
+      const matchingInterviews = (rawInterviews || [])
+        .filter(int =>
+          (int.applicationId && String(int.applicationId) === appIdStr) ||
+          (!int.applicationId && app.candidateId && String(int.candidateId) === String(app.candidateId))
+        )
+        .map(int => ({
+          id: int.id || String(int._id),
+          round: int.round || 'Interview',
+          date: int.date || '',
+          time: int.time || '',
+          mode: int.mode || 'In-Person / Call',
+          interviewer: int.interviewer || 'HR Team',
+          meetingLink: int.meetingLink || '',
+          location: int.location || '',
+          status: int.status || 'Scheduled'
+        }));
+
+      return {
+        id: appIdStr,
+        applicationNumber: app.applicationNumber || '',
+        candidateName: cand.name || cDet.name || 'Candidate',
+        candidateMobile: cand.mobile || cDet.mobile || last10,
+        jobTitle: job ? (job.title || job.companyName || 'Job Role') : 'Job Role',
+        jobLocation: job ? (job.location || '') : '',
+        companyName: (job && job.companyName) ? job.companyName : (company.name || 'Partner Company'),
+        companyLogo: company.logo || '/logo.png',
+        status: app.status || 'Applied',
+        appliedAt: app.appliedAt || app.createdAt,
+        statusUpdatedAt: app.statusUpdatedAt || app.updatedAt || null,
+        selectedAt: app.selectedAt || null,
+        closedAt: app.closedAt || null,
+        rejectionReason: app.rejectionReason || '',
+        adminNotes: cleanNotes,
+        offerLetterUrl,
+        offeredCtc,
+        offerJoiningDate,
+        referredHrName: refUser?.name || app.referringHrName || 'Direct',
+        interviews: matchingInterviews
+      };
+    });
+
+    res.json({ mobile: last10, applications });
+  } catch (err) {
+    console.error('Error tracking applications by mobile:', err);
+    res.status(500).json({ error: 'Unable to track application status right now.' });
+  }
+});
 
 // GET /api/applications (supports ?candidateId=xxx & ?status=xxx & ?jobId=xxx & ?mobile=xxx & ?email=xxx & ?limit=xxx)
 router.get('/', async (req, res) => {

@@ -218,6 +218,10 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
              }
              if (!updatedData) throw lastErr || new Error('Failed to update status');
 
+             try {
+               const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
+               if (cleanMob.length === 10) localStorage.setItem('fic_last_applied_mobile', cleanMob);
+             } catch {}
              setSuccessApp(updatedData);
              if (onSubmitSuccess) onSubmitSuccess(updatedData);
           } catch(err) {
@@ -295,6 +299,10 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
       }
 
       if (!isPending) {
+        try {
+          const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
+          if (cleanMob.length === 10) localStorage.setItem('fic_last_applied_mobile', cleanMob);
+        } catch {}
         setSuccessApp(data);
         if (onSubmitSuccess) onSubmitSuccess(data);
       }
@@ -365,7 +373,10 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
               }}>
                 Application Number: {successApp.applicationNumber}
               </div>
-              <div style={{ marginTop: '2rem' }}>
+              <p style={{ color: '#475569', fontSize: '0.85rem', marginTop: '12px' }}>
+                Anytime you can track your live status using mobile number <strong>{mobile}</strong> via <strong>Check Status</strong> at the top.
+              </p>
+              <div style={{ marginTop: '1.5rem' }}>
                 <button className="btn-primary" onClick={onClose} style={{ padding: '10px 24px' }}>
                   Back to Job Listings
                 </button>

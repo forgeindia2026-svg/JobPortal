@@ -232,8 +232,25 @@ const findFicBankMatch = (list, bankParam) => {
   );
 };
 
-export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob, targetCategory, onClearTargetCategory, targetFicBank, onClearTargetFicBank, isEnquiryMode = false }) {
-  const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'my_apps'
+export default function CandidateView({
+  API_URL,
+  currentUser,
+  activeView = 'browse',
+  onChangeView,
+  initialTrackMobile = '',
+  targetJobId,
+  onClearTargetJob,
+  targetCategory,
+  onClearTargetCategory,
+  targetFicBank,
+  onClearTargetFicBank,
+  isEnquiryMode = false
+}) {
+  const [activeTab, setActiveTab] = useState(activeView === 'track' ? 'my_apps' : 'browse'); // 'browse' or 'my_apps'
+
+  useEffect(() => {
+    setActiveTab(activeView === 'track' ? 'my_apps' : 'browse');
+  }, [activeView]);
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [companies, setCompanies] = useState(FALLBACK_COMPANIES);
   const [jobs, setJobs] = useState(FALLBACK_JOBS);
@@ -1022,7 +1039,15 @@ export default function CandidateView({ API_URL, currentUser, targetJobId, onCle
       {/* Navigation Sub-Header Removed per user request */}
 
       {activeTab === 'my_apps' ? (
-        <CandidateDashboard candidate={currentUser} API_URL={API_URL} onBrowseJobs={() => setActiveTab('browse')} />
+        <CandidateDashboard
+          candidate={currentUser}
+          API_URL={API_URL}
+          initialMobile={initialTrackMobile}
+          onBrowseJobs={() => {
+            setActiveTab('browse');
+            if (onChangeView) onChangeView('browse');
+          }}
+        />
       ) : (isEnquiryMode && String(targetCategory || '').toLowerCase().trim() === 'videos') ? (
         <div className="section-container animate-fade" style={{ paddingBottom: '3rem' }}>
           <div className="section-header" style={{ marginBottom: '1.5rem' }}>

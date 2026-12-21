@@ -46,6 +46,24 @@ export default function App() {
     }
   });
 
+  const [activeView, setActiveView] = useState(() => {
+    try {
+      return /[?&](?:track|status)=/i.test(window.location.href) ? 'track' : 'browse';
+    } catch {
+      return 'browse';
+    }
+  });
+
+  const [initialTrackMobile] = useState(() => {
+    try {
+      const m = window.location.href.match(/[?&]mobile=([0-9+\-\s]+)/i);
+      if (m) return m[1].replace(/\D/g, '').slice(-10);
+      return '';
+    } catch {
+      return '';
+    }
+  });
+
   const handleClearTargetJob = () => {
     setTargetJobId(null);
     try {
@@ -122,12 +140,19 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <CandidateNavbar />
+      <CandidateNavbar
+        activeView={activeView}
+        onOpenTrackStatus={() => setActiveView('track')}
+        onGoHome={() => setActiveView('browse')}
+      />
 
       <main style={{ flex: 1 }}>
         <CandidateView
           API_URL={API_URL}
           currentUser={currentUser}
+          activeView={activeView}
+          onChangeView={setActiveView}
+          initialTrackMobile={initialTrackMobile}
           targetJobId={targetJobId}
           onClearTargetJob={handleClearTargetJob}
           targetCategory={targetCategory}
