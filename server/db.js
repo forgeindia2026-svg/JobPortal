@@ -943,6 +943,33 @@ hrDailyReportSchema.index({ hrId: 1, date: -1 }, { unique: true });
 hrDailyReportSchema.index({ month: -1, branch: 1 });
 const HrDailyReportModel = mongoose.model('HrDailyReport', hrDailyReportSchema);
 
+const callRequestSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  applicationId: { type: String, required: true },
+  applicationNumber: { type: String, default: '' },
+  candidateId: { type: String, default: '' },
+  candidateName: { type: String, default: 'Candidate' },
+  candidateMobile: { type: String, default: '' },
+  jobId: { type: String, default: '' },
+  jobTitle: { type: String, default: '' },
+  companyName: { type: String, default: '' },
+  referralCode: { type: String, default: '' },
+  hrId: { type: String, default: '' },
+  parentHrId: { type: String, default: '' },
+  hrName: { type: String, default: 'HR' },
+  hrRole: { type: String, default: 'hr' },
+  note: { type: String, default: 'Requested a callback from Candidate Portal' },
+  status: { type: String, default: 'Pending' }, // 'Pending' | 'Called'
+  resolvedAt: { type: String, default: null },
+  resolvedBy: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() }
+}, { timestamps: true });
+callRequestSchema.index({ hrId: 1, status: 1, createdAt: -1 });
+callRequestSchema.index({ parentHrId: 1, status: 1, createdAt: -1 });
+callRequestSchema.index({ referralCode: 1, status: 1, createdAt: -1 });
+callRequestSchema.index({ applicationId: 1, status: 1, createdAt: -1 });
+const CallRequestModel = mongoose.model('CallRequest', callRequestSchema);
+
 const initialData = {
   users: [
     {
@@ -1629,6 +1656,7 @@ module.exports = {
   SalaryRecordModel,
   ExpenseModel,
   ItDailyReportModel,
-  HrDailyReportModel
+  HrDailyReportModel,
+  CallRequestModel
 };
 

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel, InterviewModel } = require('../db');
-const { notifyAdminNewApplication, notifyAdminApplicationStatusChange } = require('../services/fcmService');
+const { readDBAsync, ApplicationModel, CandidateModel, JobModel, UserModel, CompanyModel, ItTrainingProcessModel, InterviewModel, CallRequestModel } = require('../db');
+const { notifyAdminNewApplication, notifyAdminApplicationStatusChange, sendHrPushNotification, sendAdminPushNotification } = require('../services/fcmService');
 const { WALLET_APPROVER_ROLES, isWalletApprovalStatus, isSelectedAppStatus, isClosedAppStatus, isSalaryModeActiveForDate, resolveHrIncentiveForApp } = require('../utils/hrPayHelper');
 const { enrichApplicationsWithCandidateOwnership } = require('../utils/candidateOwnershipHelper');
 
@@ -95,7 +95,7 @@ router.get('/track', async (req, res) => {
 
     const appIds = rawApps.map(a => String(a.id || a._id)).filter(Boolean);
     const appCandIds = [...new Set(rawApps.map(a => a.candidateId).filter(Boolean))];
-    const [meta, rawInterviews] = await Promise.all([
+    const [meta, rawInterviews, rawCallRequests] = await Promise.all([
       getCachedMeta(),
       InterviewModel.find({
         $or: [
@@ -103,6 +103,9 @@ router.get('/track', async (req, res) => {
           ...(appCandIds.length > 0 ? [{ candidateId: { $in: appCandIds } }] : [])
         ]
       })
+        .sort({ createdAt: -1 })
+        .lean(),
+      CallRequestModel.find({ applicationId: { $in: appIds } })
         .sort({ createdAt: -1 })
         .lean()
     ]);
@@ -193,7 +196,18 @@ router.get('/track', async (req, res) => {
         offeredCtc,
         offerJoiningDate,
         referredHrName: refUser?.name || app.referringHrName || 'Direct',
-        interviews: matchingInterviews
+        interviews: matchingInterviews,
+        callRequest: (() => {
+          const latest = (rawCallRequests || []).find(cr => String(cr.applicationId) === appIdStr);
+          if (!latest) return null;
+          return {
+            id: latest.id,
+            status: latest.status || 'Pending',
+            note: latest.note || '',
+            createdAt: latest.createdAt,
+            resolvedAt: latest.resolvedAt || null
+          };
+        })()
       };
     });
 
@@ -201,6 +215,203 @@ router.get('/track', async (req, res) => {
   } catch (err) {
     console.error('Error tracking applications by mobile:', err);
     res.status(500).json({ error: 'Unable to track application status right now.' });
+  }
+});
+
+// GET /api/applications/call-requests?hrId=...&referralCode=...
+router.get('/call-requests', async (req, res) => {
+  try {
+    const { hrId, referralCode, status, limit } = req.query;
+    const mongoFilter = {};
+
+    const orConditions = [];
+    if (hrId) {
+      orConditions.push({ hrId: String(hrId).trim() });
+      orConditions.push({ parentHrId: String(hrId).trim() });
+    }
+    if (referralCode) {
+      const escapedCode = String(referralCode).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      orConditions.push({ referralCode: new RegExp(`^${escapedCode}$`, 'i') });
+    }
+    if (orConditions.length > 0) {
+      mongoFilter.$or = orConditions;
+    }
+    if (status) {
+      mongoFilter.status = status;
+    }
+
+    const limitNum = Math.min(parseInt(limit, 10) || 80, 200);
+    const list = await CallRequestModel.find(mongoFilter)
+      .sort({ createdAt: -1 })
+      .limit(limitNum)
+      .lean();
+
+    // Sort Pending first, then Called newest first
+    const sorted = [...(list || [])].sort((a, b) => {
+      const pa = a.status === 'Pending' ? 0 : 1;
+      const pb = b.status === 'Pending' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+
+    const pendingCount = sorted.filter(item => item.status === 'Pending').length;
+    res.json({ callRequests: sorted, pendingCount });
+  } catch (err) {
+    console.error('Error fetching call requests:', err);
+    res.status(500).json({ error: 'Failed to fetch call requests' });
+  }
+});
+
+// POST /api/applications/:id/call-request (Candidate requests callback from their HR)
+router.post('/:id/call-request', async (req, res) => {
+  try {
+    const appKey = String(req.params.id || '').trim();
+    const note = String(req.body?.note || 'Candidate requested a callback').trim().slice(0, 200);
+
+    const app = await ApplicationModel.findOne({ id: appKey }).lean()
+      || (/^[a-f0-9]{24}$/i.test(appKey) ? await ApplicationModel.findById(appKey).lean() : null);
+
+    if (!app) {
+      return res.status(404).json({ error: 'Application not found' });
+    }
+
+    const appIdStr = String(app.id || app._id);
+
+    // Avoid duplicate spam if a Pending request already exists
+    const existingPending = await CallRequestModel.findOne({
+      applicationId: appIdStr,
+      status: 'Pending'
+    }).sort({ createdAt: -1 }).lean();
+
+    if (existingPending) {
+      return res.json({
+        success: true,
+        alreadyPending: true,
+        message: 'Call request already sent to your HR.',
+        callRequest: existingPending
+      });
+    }
+
+    const [candidate, meta] = await Promise.all([
+      app.candidateId ? CandidateModel.findOne({ id: app.candidateId }, 'id name mobile').lean() : null,
+      getCachedMeta()
+    ]);
+
+    const { users, hrUsersMap, jobsMap, companiesMap, itProcessesMap } = meta;
+    const usersById = new Map((users || []).map(u => [String(u.id || u._id), u]));
+
+    let job = jobsMap.get(app.jobId);
+    if (!job) {
+      const itProc = itProcessesMap.get(app.jobId);
+      if (itProc) {
+        const compName =
+          itProc.itCategory === 'Course' ? 'FIC IT Courses'
+            : itProc.itCategory === 'Internship' ? 'FIC Free IT Internship'
+              : itProc.itCategory === 'Fast Track' ? 'FIC Fast Track IT Training'
+                : 'FIC IT Training & Placement';
+        job = {
+          id: itProc.id,
+          title: `${itProc.role || 'IT Trainee'}${itProc.processName ? ` (${itProc.processName.toUpperCase()})` : ''}`,
+          companyName: compName,
+          companyId: 'comp_fic_it'
+        };
+      }
+    }
+    const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
+
+    const refCodeRaw = String(app.referredBy || '').trim();
+    const refUser = hrUsersMap[refCodeRaw.toLowerCase()] || null;
+    const isAgent = Boolean(refUser && refUser.role === 'agent');
+    const parentHr = isAgent && refUser.parentHrId ? usersById.get(String(refUser.parentHrId)) : null;
+
+    const targetHrId = refUser ? String(refUser.id || refUser._id) : 'admin';
+    const targetParentHrId = parentHr ? String(parentHr.id || parentHr._id) : '';
+    const targetHrName = refUser ? refUser.name : (app.referringHrName || 'Support Team');
+
+    const candidateName = candidate?.name || app.candidateDetails?.name || 'Candidate';
+    const candidateMobile = candidate?.mobile || app.candidateDetails?.mobile || '';
+    const jobTitle = job?.title || app.jobTitle || 'Job Application';
+    const companyName = company?.name || job?.companyName || '';
+    const applicationNumber = app.applicationNumber || '';
+
+    const newReq = await CallRequestModel.create({
+      id: `cr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      applicationId: appIdStr,
+      applicationNumber,
+      candidateId: app.candidateId || '',
+      candidateName,
+      candidateMobile,
+      jobId: app.jobId || '',
+      jobTitle,
+      companyName,
+      referralCode: refUser?.referralCode || refCodeRaw,
+      hrId: targetHrId,
+      parentHrId: targetParentHrId,
+      hrName: targetHrName,
+      hrRole: refUser?.role || 'admin',
+      note,
+      status: 'Pending',
+      createdAt: new Date().toISOString()
+    });
+
+    // Trigger real-time push notification to referring HR (+ parent HR if Agent, or Admin if Direct)
+    const notifTitle = '📞 Candidate Call Request!';
+    const notifBody = `${candidateName} (${candidateMobile || 'No Phone'})${applicationNumber ? ` • ${applicationNumber}` : ''} wants a callback for ${jobTitle}`;
+    const notifData = {
+      type: 'call_request',
+      callRequestId: newReq.id,
+      applicationId: appIdStr,
+      applicationNumber,
+      candidateName,
+      candidateMobile
+    };
+
+    if (targetHrId && targetHrId !== 'admin') {
+      sendHrPushNotification({ hrId: targetHrId, title: notifTitle, body: notifBody, data: notifData }).catch(() => {});
+      if (targetParentHrId && targetParentHrId !== targetHrId) {
+        sendHrPushNotification({ hrId: targetParentHrId, title: notifTitle, body: notifBody, data: notifData }).catch(() => {});
+      }
+    } else {
+      sendAdminPushNotification({ title: notifTitle, body: notifBody, data: notifData }).catch(() => {});
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Call request sent to your HR.',
+      callRequest: newReq.toObject()
+    });
+  } catch (err) {
+    console.error('Error creating call request:', err);
+    res.status(500).json({ error: 'Failed to submit call request' });
+  }
+});
+
+// PUT /api/applications/call-requests/:reqId/resolve (HR marks call request as Called)
+router.put('/call-requests/:reqId/resolve', async (req, res) => {
+  try {
+    const reqId = String(req.params.reqId || '').trim();
+    const resolvedBy = String(req.body?.resolvedBy || '').trim();
+
+    const updated = await CallRequestModel.findOneAndUpdate(
+      { id: reqId },
+      {
+        $set: {
+          status: 'Called',
+          resolvedAt: new Date().toISOString(),
+          resolvedBy
+        }
+      },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Call request not found' });
+    }
+
+    res.json({ success: true, callRequest: updated });
+  } catch (err) {
+    console.error('Error resolving call request:', err);
+    res.status(500).json({ error: 'Failed to update call request' });
   }
 });
 

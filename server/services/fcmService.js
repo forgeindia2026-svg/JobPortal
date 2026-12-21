@@ -44,6 +44,79 @@ async function saveAdminFcmToken(token) {
   }
 }
 
+async function saveHrFcmToken(userId, token) {
+  if (!userId || !token || typeof token !== 'string') return;
+  const uid = String(userId).trim();
+  const clean = token.trim();
+  if (!uid || !clean) return;
+  const existing = await GlobalSettingsModel.findOne({ type: 'hr-fcm-tokens' }).lean();
+  const tokenMap = (existing?.data && typeof existing.data === 'object' && !Array.isArray(existing.data))
+    ? { ...existing.data }
+    : {};
+  const list = Array.isArray(tokenMap[uid]) ? tokenMap[uid] : [];
+  if (!list.includes(clean)) {
+    tokenMap[uid] = [clean, ...list].slice(0, 10);
+    await GlobalSettingsModel.findOneAndUpdate(
+      { type: 'hr-fcm-tokens' },
+      { $set: { data: tokenMap } },
+      { upsert: true }
+    );
+  }
+}
+
+async function sendHrPushNotification({ hrId, title, body, data = {} }) {
+  try {
+    if (!hrId) return { sent: 0, reason: 'Missing hrId' };
+    const messaging = getFirebaseMessaging();
+    if (!messaging) {
+      return { sent: 0, reason: 'firebase-admin not initialized' };
+    }
+    const record = await GlobalSettingsModel.findOne({ type: 'hr-fcm-tokens' }).lean();
+    const tokenMap = (record?.data && typeof record.data === 'object') ? record.data : {};
+    const uid = String(hrId).trim();
+    const tokens = Array.isArray(tokenMap[uid]) ? tokenMap[uid].filter(Boolean) : [];
+    if (tokens.length === 0) {
+      return { sent: 0, reason: 'No registered device tokens for HR' };
+    }
+    const stringData = {};
+    Object.entries(data || {}).forEach(([k, v]) => {
+      stringData[k] = String(v ?? '');
+    });
+    const response = await messaging.sendEachForMulticast({
+      tokens,
+      notification: { title, body },
+      data: stringData,
+      android: {
+        priority: 'high',
+        notification: {
+          channelId: 'ad_updates',
+          sound: 'default',
+          defaultSound: true,
+          notificationCount: 1,
+        },
+      },
+    });
+    const invalidTokens = [];
+    response.responses.forEach((resp, idx) => {
+      if (!resp.success && resp.error?.code && /registration-token-not-registered|invalid-argument/i.test(resp.error.code)) {
+        invalidTokens.push(tokens[idx]);
+      }
+    });
+    if (invalidTokens.length > 0) {
+      tokenMap[uid] = tokens.filter(t => !invalidTokens.includes(t));
+      await GlobalSettingsModel.findOneAndUpdate(
+        { type: 'hr-fcm-tokens' },
+        { $set: { data: tokenMap } },
+        { upsert: true }
+      );
+    }
+    return { sent: response.successCount, failed: response.failureCount };
+  } catch (err) {
+    console.error('Error sending HR FCM push notification:', err.message);
+    return { sent: 0, error: err.message };
+  }
+}
+
 async function saveAdminNotificationLog({ title, body, data = {} }) {
   try {
     const cleanData = {};
@@ -298,7 +371,9 @@ async function notifyAdminApplicationStatusChange(app, previousStatus, newStatus
 
 module.exports = {
   saveAdminFcmToken,
+  saveHrFcmToken,
   sendAdminPushNotification,
+  sendHrPushNotification,
   getAdminNotificationsLog,
   markAdminNotificationsRead,
   notifyAdminNewApplication,

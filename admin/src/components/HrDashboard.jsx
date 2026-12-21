@@ -261,6 +261,65 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   const [agentIncentiveInput, setAgentIncentiveInput] = useState('');
   const [savingAgentIncentive, setSavingAgentIncentive] = useState(false);
 
+  const [callRequests, setCallRequests] = useState([]);
+  const [resolvingCallReqId, setResolvingCallReqId] = useState('');
+  const seenCallReqIdsRef = React.useRef(null);
+
+  const pendingCallRequests = useMemo(
+    () => (callRequests || []).filter((r) => r.status === 'Pending'),
+    [callRequests]
+  );
+
+  const fetchCallRequests = (isPoll = false) => {
+    if (!currentUser?.id && !currentUser?.referralCode) return;
+    const qs = new URLSearchParams();
+    if (currentUser?.id) qs.set('hrId', currentUser.id);
+    if (currentUser?.referralCode) qs.set('referralCode', currentUser.referralCode);
+    fetch(`${API_URL}/api/applications/call-requests?${qs.toString()}`)
+      .then((res) => (res.ok ? res.json() : { callRequests: [] }))
+      .then((data) => {
+        const list = Array.isArray(data?.callRequests) ? data.callRequests : [];
+        setCallRequests(list);
+        const pending = list.filter((r) => r.status === 'Pending');
+        if (seenCallReqIdsRef.current === null) {
+          seenCallReqIdsRef.current = new Set(pending.map((r) => r.id));
+        } else {
+          const newlyArrived = pending.filter((r) => !seenCallReqIdsRef.current.has(r.id));
+          if (isPoll && newlyArrived.length > 0) {
+            const top = newlyArrived[0];
+            showToast(
+              `📞 New Call Request from ${top.candidateName}${top.candidateMobile ? ` (${top.candidateMobile})` : ''}!`,
+              'info'
+            );
+          }
+          newlyArrived.forEach((r) => seenCallReqIdsRef.current.add(r.id));
+        }
+      })
+      .catch(() => null);
+  };
+
+  const handleResolveCallRequest = async (reqId) => {
+    if (!reqId) return;
+    setResolvingCallReqId(reqId);
+    try {
+      const res = await fetch(`${API_URL}/api/applications/call-requests/${encodeURIComponent(reqId)}/resolve`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolvedBy: currentUser?.name || currentUser?.referralCode || 'HR' })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update');
+      setCallRequests((prev) =>
+        prev.map((item) => (item.id === reqId ? { ...item, ...(data.callRequest || { status: 'Called' }) } : item))
+      );
+      showToast('Call Request marked as Called!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update call request', 'error');
+    } finally {
+      setResolvingCallReqId('');
+    }
+  };
+
   const [profileData, setProfileData] = useState({
     name: currentUser.name || '',
     bankAccountNumber: currentUser.bankAccountNumber || '',
@@ -415,6 +474,7 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
   useEffect(() => {
     fetchStats();
     fetchLeaderboardData();
+    fetchCallRequests(false);
     // Live check if current HR has follow-up assignment directly on HR profile
     if (currentUser?.isFollowUpHr) {
       setIsFollowUpAssigned(true);
@@ -440,7 +500,13 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
       fetchStats();
       fetchLeaderboardData();
     }, 30000);
-    return () => clearInterval(interval);
+    const callReqInterval = setInterval(() => {
+      fetchCallRequests(true);
+    }, 12000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(callReqInterval);
+    };
   }, [API_URL, currentUser]);
 
   useEffect(() => {
@@ -1521,24 +1587,69 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
           <div style={{ position: 'relative' }}>
             <button
               onClick={() => setShowNotifications(!showNotifications)}
-              style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '50%', padding: '10px', cursor: 'pointer', position: 'relative' }}
+              style={{ background: 'white', border: pendingCallRequests.length > 0 ? '2px solid #ef4444' : '1px solid #e2e8f0', borderRadius: '50%', padding: '10px', cursor: 'pointer', position: 'relative' }}
             >
-              <Bell size={20} color="#64748b" />
-              {recentNotifications.length > 0 && (
-                <span style={{ position: 'absolute', top: '-2px', right: '-2px', background: '#ef4444', color: 'white', fontSize: '0.65rem', padding: '2px 6px', borderRadius: '10px', fontWeight: 'bold' }}>
-                  {recentNotifications.length}
+              <Bell size={20} color={pendingCallRequests.length > 0 ? '#ef4444' : '#64748b'} />
+              {(pendingCallRequests.length + recentNotifications.length) > 0 && (
+                <span style={{ position: 'absolute', top: '-4px', right: '-4px', background: '#ef4444', color: 'white', fontSize: '0.68rem', padding: '2px 6px', borderRadius: '10px', fontWeight: 'bold' }}>
+                  {pendingCallRequests.length > 0 ? pendingCallRequests.length : recentNotifications.length}
                 </span>
               )}
             </button>
 
             {showNotifications && (
-              <div style={{ position: 'absolute', right: 0, top: '45px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', width: '300px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', zIndex: 50, overflow: 'hidden' }}>
+              <div style={{ position: 'absolute', right: 0, top: '46px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', width: '340px', maxWidth: '90vw', boxShadow: '0 12px 28px rgba(0,0,0,0.15)', zIndex: 50, overflow: 'hidden' }}>
                 <div style={{ padding: '12px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h4 style={{ margin: 0, fontSize: '0.9rem', color: '#0f172a' }}>Recent Activity</h4>
+                  <h4 style={{ margin: 0, fontSize: '0.9rem', color: '#0f172a' }}>
+                    Notifications {pendingCallRequests.length > 0 ? `(${pendingCallRequests.length} Call Requests)` : ''}
+                  </h4>
                   <X size={16} color="#64748b" cursor="pointer" onClick={() => setShowNotifications(false)} />
                 </div>
-                <div style={{ padding: '8px' }}>
-                  {recentNotifications.length === 0 ? (
+                <div style={{ padding: '8px', maxHeight: '380px', overflowY: 'auto' }}>
+                  {pendingCallRequests.length > 0 && (
+                    <div style={{ marginBottom: '8px' }}>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', padding: '4px 8px' }}>
+                        📞 Candidate Call Requests ({pendingCallRequests.length})
+                      </div>
+                      {pendingCallRequests.map((req) => (
+                        <div key={req.id} style={{ padding: '10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', marginBottom: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                            <div>
+                              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+                                {req.candidateName} {req.applicationNumber ? `(${req.applicationNumber})` : ''}
+                              </div>
+                              <div style={{ fontSize: '0.76rem', color: '#475569', marginTop: '2px' }}>
+                                {req.jobTitle}{req.companyName ? ` • ${req.companyName}` : ''}
+                              </div>
+                              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                                📱 {req.candidateMobile || 'N/A'} • {new Date(req.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
+                            {req.candidateMobile && (
+                              <a
+                                href={`tel:${req.candidateMobile}`}
+                                style={{ flex: 1, textAlign: 'center', background: '#2563eb', color: 'white', fontSize: '0.75rem', fontWeight: 700, padding: '5px 8px', borderRadius: '6px', textDecoration: 'none' }}
+                              >
+                                📞 Call
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleResolveCallRequest(req.id)}
+                              disabled={resolvingCallReqId === req.id}
+                              style={{ flex: 1, background: '#10b981', color: 'white', border: 'none', fontSize: '0.75rem', fontWeight: 700, padding: '5px 8px', borderRadius: '6px', cursor: 'pointer' }}
+                            >
+                              {resolvingCallReqId === req.id ? 'Saving...' : '✅ Mark Called'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {recentNotifications.length === 0 && pendingCallRequests.length === 0 ? (
                     <div style={{ padding: '1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>No recent notifications</div>
                   ) : (
                     recentNotifications.map((notif, idx) => (
@@ -1687,6 +1798,117 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
 
         {activeTab === 'overview' && (
           <div className="animate-fade">
+
+            {/* Live Candidate Call Request Notification Banner */}
+            {pendingCallRequests.length > 0 && (
+              <div
+                style={{
+                  marginBottom: '1.25rem',
+                  background: 'linear-gradient(135deg, #fff1f2 0%, #fef2f2 100%)',
+                  border: '1.5px solid #fca5a5',
+                  borderRadius: '14px',
+                  padding: '1rem 1.25rem',
+                  boxShadow: '0 6px 18px rgba(239, 68, 68, 0.12)'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ background: '#ef4444', color: 'white', width: '32px', height: '32px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>
+                      📞
+                    </span>
+                    <div>
+                      <h4 style={{ margin: 0, color: '#991b1b', fontSize: '1rem', fontWeight: 800 }}>
+                        Candidate Call Requests ({pendingCallRequests.length} Pending)
+                      </h4>
+                      <p style={{ margin: 0, color: '#b91c1c', fontSize: '0.78rem' }}>
+                        Candidates pressed Call Request on Status Portal — call them & mark as Called.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+                  {pendingCallRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      style={{
+                        background: '#ffffff',
+                        border: '1px solid #fecaca',
+                        borderRadius: '10px',
+                        padding: '0.85rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: '8px'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                          <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>{req.candidateName}</strong>
+                          {req.applicationNumber && (
+                            <span style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '0.72rem', fontWeight: 700, padding: '2px 7px', borderRadius: '6px' }}>
+                              {req.applicationNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '3px' }}>
+                          {req.jobTitle}{req.companyName ? ` • ${req.companyName}` : ''}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
+                          📱 <strong>{req.candidateMobile || 'N/A'}</strong> • {new Date(req.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                        {req.candidateMobile && (
+                          <a
+                            href={`tel:${req.candidateMobile}`}
+                            style={{
+                              flex: 1,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '5px',
+                              background: '#2563eb',
+                              color: '#ffffff',
+                              padding: '7px 10px',
+                              borderRadius: '8px',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                              textDecoration: 'none'
+                            }}
+                          >
+                            <Phone size={13} /> Call
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleResolveCallRequest(req.id)}
+                          disabled={resolvingCallReqId === req.id}
+                          style={{
+                            flex: 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '5px',
+                            background: resolvingCallReqId === req.id ? '#94a3b8' : '#10b981',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '7px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: resolvingCallReqId === req.id ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <Check size={14} /> {resolvingCallReqId === req.id ? 'Updating...' : 'Mark Called'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Per-HR Branch Spotlight Carousel (Own Profile First, Then Branch Teammates) */}
             {!isAgent && (

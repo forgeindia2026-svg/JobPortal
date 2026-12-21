@@ -146,7 +146,7 @@ router.post('/hr', async (req, res) => {
     try {
       const appsRouter = require('./applications');
       if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
-    } catch (_) {}
+    } catch (_) { }
     const { passwordHash, ...safe } = savedUser.toObject();
     res.status(201).json(safe);
   } catch (error) {
@@ -221,7 +221,7 @@ router.put('/hr/:id', async (req, res) => {
     try {
       const appsRouter = require('./applications');
       if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
-    } catch (_) {}
+    } catch (_) { }
     const { passwordHash, ...safe } = hrUser.toObject();
     res.json(safe);
   } catch (error) {
@@ -347,7 +347,7 @@ router.post('/client', async (req, res) => {
     try {
       const appsRouter = require('./applications');
       if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
-    } catch (_) {}
+    } catch (_) { }
     const { passwordHash, ...safe } = savedUser.toObject();
     res.status(201).json(safe);
   } catch (error) {
@@ -2321,17 +2321,20 @@ router.post('/tl-history', async (req, res) => {
   }
 });
 
-// POST Register / Update FCM Push Token (Admin mobile app)
+// POST Register / Update FCM Push Token (Admin & HR mobile app)
 router.post('/fcm-token', async (req, res) => {
   try {
-    const { token, role } = req.body;
+    const { token, role, userId } = req.body;
     if (!token) {
       return res.status(400).json({ error: 'FCM token is required.' });
     }
+    const { saveAdminFcmToken, saveHrFcmToken } = require('../services/fcmService');
     if (role === 'admin') {
-      const { saveAdminFcmToken } = require('../services/fcmService');
       await saveAdminFcmToken(token);
       console.log('[FCM] Registered admin token:', String(token).slice(0, 18) + '...');
+    } else if (['hr', 'wfh_hr', 'agent'].includes(role) && userId) {
+      await saveHrFcmToken(userId, token);
+      console.log('[FCM] Registered HR token for', userId, ':', String(token).slice(0, 18) + '...');
     }
     res.json({ success: true });
   } catch (err) {
@@ -2550,11 +2553,11 @@ const buildEmployeeIdFilter = (rawId) => {
 const invalidateAllUserCaches = () => {
   try {
     if (typeof invalidateDBCache === 'function') invalidateDBCache();
-  } catch (_) {}
+  } catch (_) { }
   try {
     const appsRouter = require('./applications');
     if (typeof appsRouter.invalidateAppsCache === 'function') appsRouter.invalidateAppsCache();
-  } catch (_) {}
+  } catch (_) { }
 };
 
 // GET /api/users/employees?branch=all&role=all

@@ -46,6 +46,53 @@ export default function CandidateDashboard({ candidate, API_URL, initialMobile =
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
+  const [requestingAppId, setRequestingAppId] = useState('');
+  const [callReqFeedback, setCallReqFeedback] = useState({});
+
+  const handleCallRequest = async (app) => {
+    if (!app?.id) return;
+    setRequestingAppId(app.id);
+    setCallReqFeedback((prev) => ({ ...prev, [app.id]: null }));
+    try {
+      const res = await fetch(`${API_URL}/api/applications/${encodeURIComponent(app.id)}/call-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: 'Requested a callback from Candidate Status Portal' })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to send call request');
+      }
+      if (data.callRequest) {
+        setApplications((prev) =>
+          prev.map((item) =>
+            item.id === app.id
+              ? { ...item, callRequest: data.callRequest }
+              : item
+          )
+        );
+      }
+      setCallReqFeedback((prev) => ({
+        ...prev,
+        [app.id]: {
+          type: 'success',
+          text: data.alreadyPending
+            ? 'Call request is already active. Your HR will call you shortly.'
+            : 'Call Request sent! Your HR has been notified.'
+        }
+      }));
+    } catch (err) {
+      setCallReqFeedback((prev) => ({
+        ...prev,
+        [app.id]: {
+          type: 'error',
+          text: err.message || 'Unable to send call request right now.'
+        }
+      }));
+    } finally {
+      setRequestingAppId('');
+    }
+  };
 
   const trackByPhone = useCallback(async (mobileToSearch) => {
     const digits = String(mobileToSearch || '').replace(/\D/g, '').slice(-10);
@@ -346,28 +393,89 @@ export default function CandidateDashboard({ candidate, API_URL, initialMobile =
                       </div>
                     </div>
 
-                    {/* Progress Bar */}
-                    <div style={{ margin: '0.9rem 0' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#64748b', marginBottom: '6px', fontWeight: 600 }}>
-                        <span>Current Stage{meta.isDoc ? ' (Document Submitted)' : ''}</span>
-                        <span style={{ color: meta.color, fontWeight: 700 }}>{app.status}</span>
-                      </div>
-                      <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '99px', overflow: 'hidden' }}>
+                    {/* Candidate Call Request Action (Notifies referring HR directly) */}
+                    <div
+                      style={{
+                        marginTop: '0.85rem',
+                        paddingTop: '0.75rem',
+                        borderTop: '1px dashed #e2e8f0',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '10px'
+                      }}
+                    >
+                      {app.callRequest?.status === 'Pending' ? (
                         <div style={{
-                          height: '100%',
-                          width: `${meta.percent}%`,
-                          background: meta.isNegative
-                            ? 'linear-gradient(90deg, #f97316, #ef4444)'
-                            : meta.isDoc
-                            ? 'linear-gradient(90deg, #06b6d4, #0891b2)'
-                            : 'linear-gradient(90deg, #3b82f6, #10b981)',
-                          borderRadius: '99px',
-                          transition: 'width 0.5s ease'
-                        }} />
-                      </div>
-                      {app.statusUpdatedAt && (
-                        <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '4px' }}>
-                          Last updated: {new Date(app.statusUpdatedAt).toLocaleString('en-IN')}
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: '#ecfdf5',
+                          border: '1px solid #6ee7b7',
+                          color: '#047857',
+                          padding: '8px 14px',
+                          borderRadius: '10px',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          width: '100%',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap'
+                        }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <CheckCircle size={16} />
+                            Call Requested — Waiting for HR Callback
+                          </span>
+                          {app.callRequest.createdAt && (
+                            <span style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>
+                              {new Date(app.callRequest.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                            {app.callRequest?.status === 'Called' && app.callRequest.resolvedAt
+                              ? `Previous call completed on ${new Date(app.callRequest.resolvedAt).toLocaleDateString('en-IN')}`
+                              : 'Need a status update from your HR?'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCallRequest(app)}
+                            disabled={requestingAppId === app.id}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '7px',
+                              background: requestingAppId === app.id
+                                ? '#94a3b8'
+                                : 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '9px 16px',
+                              borderRadius: '10px',
+                              fontSize: '0.86rem',
+                              fontWeight: 700,
+                              cursor: requestingAppId === app.id ? 'not-allowed' : 'pointer',
+                              boxShadow: '0 4px 10px rgba(37, 99, 235, 0.25)',
+                              transition: 'transform 0.15s ease'
+                            }}
+                          >
+                            <Phone size={15} />
+                            {requestingAppId === app.id ? 'Sending Request...' : 'Call Request'}
+                          </button>
+                        </>
+                      )}
+
+                      {callReqFeedback[app.id]?.text && app.callRequest?.status !== 'Pending' && (
+                        <div style={{
+                          width: '100%',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          color: callReqFeedback[app.id].type === 'error' ? '#dc2626' : '#059669'
+                        }}>
+                          {callReqFeedback[app.id].text}
                         </div>
                       )}
                     </div>
