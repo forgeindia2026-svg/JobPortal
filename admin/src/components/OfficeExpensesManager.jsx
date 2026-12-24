@@ -15,6 +15,15 @@ const EXPENSE_CATEGORIES = [
   'Other'
 ];
 
+const INCOME_CATEGORIES = [
+  'Candidate Fee',
+  'Client / Placement Commission',
+  'Branch Fund Received',
+  'Training / Registration Fee',
+  'Refund / Adjustment',
+  'Other Income'
+];
+
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Transfer', 'Card'];
 
 const normalizeBranch = (b) => {
@@ -52,11 +61,12 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
   const lockedBranch = isBranchManager && branch ? normalizeBranch(branch) : '';
 
   const [expenses, setExpenses] = useState([]);
-  const [stats, setStats] = useState({ count: 0, totalAmount: 0, approvedAmount: 0, pendingAmount: 0, paidAmount: 0 });
+  const [stats, setStats] = useState({ count: 0, totalAmount: 0, totalIncome: 0, totalExpense: 0, netBalance: 0, approvedAmount: 0, pendingAmount: 0, paidAmount: 0 });
   const [branches, setBranches] = useState(['Krishnagiri', 'Bengaluru', 'Tirupattur', 'Work From Home']);
   const [loading, setLoading] = useState(true);
 
   const [monthFilter, setMonthFilter] = useState(getCurrentMonthIst());
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'income' | 'expense'
   const [branchFilter, setBranchFilter] = useState(lockedBranch || 'all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -69,6 +79,7 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
   const [message, setMessage] = useState({ type: '', text: '' });
 
   const [formData, setFormData] = useState({
+    entryType: 'expense',
     title: '',
     category: 'Office Supplies',
     amount: '',
@@ -90,6 +101,7 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
       setLoading(true);
       const params = new URLSearchParams();
       if (monthFilter) params.append('month', monthFilter);
+      if (typeFilter && typeFilter !== 'all') params.append('entryType', typeFilter);
       const effectiveBranch = lockedBranch || branchFilter;
       if (effectiveBranch && effectiveBranch !== 'all') params.append('branch', effectiveBranch);
       if (categoryFilter && categoryFilter !== 'all') params.append('category', categoryFilter);
@@ -122,13 +134,15 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
 
   useEffect(() => {
     loadExpenses();
-  }, [monthFilter, branchFilter, categoryFilter, statusFilter, isAdminOrBm, currentUser?.id]);
+  }, [monthFilter, typeFilter, branchFilter, categoryFilter, statusFilter, isAdminOrBm, currentUser?.id]);
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = (defaultType = 'expense') => {
+    const isInc = defaultType === 'income';
     setEditingExpense(null);
     setFormData({
+      entryType: isInc ? 'income' : 'expense',
       title: '',
-      category: 'Office Supplies',
+      category: isInc ? 'Candidate Fee' : 'Office Supplies',
       amount: '',
       expenseDate: getTodayDateIst(),
       branch: lockedBranch || normalizeBranch(currentUser?.branch) || (currentUser?.role === 'wfh_hr' ? 'Work From Home' : 'Krishnagiri'),
@@ -141,10 +155,12 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
   };
 
   const handleOpenEdit = (exp) => {
+    const expType = String(exp.entryType || 'expense').toLowerCase() === 'income' ? 'income' : 'expense';
     setEditingExpense(exp);
     setFormData({
+      entryType: expType,
       title: exp.title || '',
-      category: exp.category || 'Office Supplies',
+      category: exp.category || (expType === 'income' ? 'Candidate Fee' : 'Office Supplies'),
       amount: exp.amount || '',
       expenseDate: exp.expenseDate || getTodayDateIst(),
       branch: exp.branch || lockedBranch || 'Krishnagiri',
@@ -189,7 +205,8 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save expense');
       setShowModal(false);
-      showToast('success', editingExpense ? 'Expense updated!' : 'Office expense added!');
+      const isInc = formData.entryType === 'income';
+      showToast('success', editingExpense ? `${isInc ? 'Income' : 'Expense'} updated!` : `${isInc ? 'Office Income' : 'Office Expense'} added!`);
       await loadExpenses();
     } catch (err) {
       showToast('error', err.message);
@@ -263,16 +280,16 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
       }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Receipt size={22} color="#ea580c" /> Office Expenses {lockedBranch ? `(${lockedBranch})` : ''}
+            <Receipt size={22} color="#ea580c" /> Office Income &amp; Expenses {lockedBranch ? `(${lockedBranch})` : ''}
           </h2>
           <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
             {isAdminOrBm
-              ? 'Add branch/office expenses, review HR expense bills, approve & track payouts.'
-              : 'Submit office or branch expenses with bill photo and track approval status.'}
+              ? 'Add branch Income & Expenses, review HR bills, approve & track net balance.'
+              : 'Submit office income/expenses with receipt photo and track approval status.'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <input
             type="month"
             value={monthFilter}
@@ -297,9 +314,28 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
           </button>
           <button
             type="button"
-            onClick={handleOpenAdd}
+            onClick={() => handleOpenAdd('income')}
             style={{
-              padding: '9px 16px',
+              padding: '9px 15px',
+              borderRadius: '10px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+              color: '#ffffff',
+              fontWeight: 800,
+              fontSize: '0.86rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <Plus size={16} /> Add Income
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOpenAdd('expense')}
+            style={{
+              padding: '9px 15px',
               borderRadius: '10px',
               border: 'none',
               background: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
@@ -334,21 +370,28 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
 
       {/* KPI Strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '1.25rem' }}>
-        <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '12px', padding: '1rem' }}>
-          <div style={{ fontSize: '0.78rem', color: '#c2410c', fontWeight: 700 }}>Total Expenses ({stats.count || 0})</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#9a3412' }}>₹{(stats.totalAmount || 0).toLocaleString('en-IN')}</div>
+        <div style={{ background: '#ecfdf5', border: '1px solid #6ee7b7', borderRadius: '12px', padding: '1rem' }}>
+          <div style={{ fontSize: '0.78rem', color: '#047857', fontWeight: 700 }}>💰 Total Income ({stats.incomeCount || 0})</div>
+          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#065f46' }}>+₹{(stats.totalIncome || 0).toLocaleString('en-IN')}</div>
         </div>
-        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '1rem' }}>
-          <div style={{ fontSize: '0.78rem', color: '#1d4ed8', fontWeight: 700 }}>Approved / Paid</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#1e3a8a' }}>₹{(stats.approvedAmount || 0).toLocaleString('en-IN')}</div>
+        <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '12px', padding: '1rem' }}>
+          <div style={{ fontSize: '0.78rem', color: '#c2410c', fontWeight: 700 }}>🧾 Total Expenses ({stats.expenseCount || 0})</div>
+          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#9a3412' }}>-₹{(stats.totalExpense ?? stats.totalAmount ?? 0).toLocaleString('en-IN')}</div>
+        </div>
+        <div style={{
+          background: (stats.netBalance || 0) >= 0 ? '#eff6ff' : '#fef2f2',
+          border: `1px solid ${(stats.netBalance || 0) >= 0 ? '#93c5fd' : '#fecaca'}`,
+          borderRadius: '12px',
+          padding: '1rem'
+        }}>
+          <div style={{ fontSize: '0.78rem', color: (stats.netBalance || 0) >= 0 ? '#1d4ed8' : '#b91c1c', fontWeight: 700 }}>📊 Net Balance</div>
+          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: (stats.netBalance || 0) >= 0 ? '#1e3a8a' : '#991b1b' }}>
+            {(stats.netBalance || 0) < 0 ? '-' : ''}₹{Math.abs(stats.netBalance || 0).toLocaleString('en-IN')}
+          </div>
         </div>
         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px', padding: '1rem' }}>
-          <div style={{ fontSize: '0.78rem', color: '#b45309', fontWeight: 700 }}>Pending Approval</div>
+          <div style={{ fontSize: '0.78rem', color: '#b45309', fontWeight: 700 }}>⏳ Pending Approval</div>
           <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#92400e' }}>₹{(stats.pendingAmount || 0).toLocaleString('en-IN')}</div>
-        </div>
-        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '12px', padding: '1rem' }}>
-          <div style={{ fontSize: '0.78rem', color: '#047857', fontWeight: 700 }}>Paid Out</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#065f46' }}>₹{(stats.paidAmount || 0).toLocaleString('en-IN')}</div>
         </div>
       </div>
 
@@ -358,12 +401,17 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
           <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
           <input
             type="text"
-            placeholder="Search expense title, category, staff..."
+            placeholder="Search income/expense title, category, staff..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{ width: '100%', padding: '8px 12px 8px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem' }}
           />
         </div>
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 700 }}>
+          <option value="all">All (Income + Expense)</option>
+          <option value="income">💰 Income Only</option>
+          <option value="expense">🧾 Expense Only</option>
+        </select>
         {!lockedBranch && (
           <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
             <option value="all">All Branches</option>
@@ -372,7 +420,8 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
         )}
         <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
           <option value="all">All Categories</option>
-          {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          {INCOME_CATEGORIES.map((c) => <option key={`inc_${c}`} value={c}>💰 {c}</option>)}
+          {EXPENSE_CATEGORIES.map((c) => <option key={`exp_${c}`} value={c}>🧾 {c}</option>)}
         </select>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
           <option value="all">All Status</option>
@@ -393,8 +442,9 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
             <thead>
               <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569', borderBottom: '1px solid #e2e8f0' }}>
                 <th style={{ padding: '10px 12px', width: '52px' }}>S.No</th>
+                <th style={{ padding: '10px 12px' }}>Type</th>
                 <th style={{ padding: '10px 12px' }}>Date</th>
-                <th style={{ padding: '10px 12px' }}>Expense & Category</th>
+                <th style={{ padding: '10px 12px' }}>Title & Category</th>
                 <th style={{ padding: '10px 12px' }}>Branch & Added By</th>
                 <th style={{ padding: '10px 12px' }}>Mode</th>
                 <th style={{ padding: '10px 12px' }}>Bill</th>
@@ -405,19 +455,34 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading expenses...</td></tr>
+                <tr><td colSpan={10} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading entries...</td></tr>
               ) : filteredExpenses.length === 0 ? (
-                <tr><td colSpan={9} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>No office expenses found.</td></tr>
+                <tr><td colSpan={10} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>No income or expense entries found.</td></tr>
               ) : (
                 filteredExpenses.map((exp, idx) => {
                   const st = STATUS_STYLE[exp.status] || STATUS_STYLE.Pending;
+                  const isInc = String(exp.entryType || 'expense').toLowerCase() === 'income';
                   const canEditSelf = exp.addedById === currentUser?.id && exp.status === 'Pending';
                   const fullReceiptUrl = exp.receiptUrl
                     ? (exp.receiptUrl.startsWith('http') || exp.receiptUrl.startsWith('data:') ? exp.receiptUrl : `${API_URL}${exp.receiptUrl}`)
                     : '';
                   return (
-                    <tr key={exp.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <tr key={exp.id || idx} style={{ borderBottom: '1px solid #f1f5f9', background: isInc ? '#f0fdf4' : undefined }}>
                       <td style={{ padding: '10px 12px', fontWeight: 700, color: '#64748b' }}>{idx + 1}</td>
+                      <td style={{ padding: '10px 12px' }}>
+                        <span style={{
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          fontSize: '0.73rem',
+                          fontWeight: 800,
+                          background: isInc ? '#dcfce7' : '#ffedd5',
+                          color: isInc ? '#047857' : '#c2410c',
+                          border: `1px solid ${isInc ? '#6ee7b7' : '#fdba74'}`,
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {isInc ? '💰 Income' : '🧾 Expense'}
+                        </span>
+                      </td>
                       <td style={{ padding: '10px 12px', fontWeight: 600 }}>{exp.expenseDate}</td>
                       <td style={{ padding: '10px 12px' }}>
                         <div style={{ fontWeight: 700, color: '#0f172a' }}>{exp.title}</div>
@@ -442,7 +507,9 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
                           </button>
                         ) : <span style={{ color: '#cbd5e1' }}>—</span>}
                       </td>
-                      <td style={{ padding: '10px 12px', fontWeight: 900, color: '#0f172a' }}>₹{(Number(exp.amount) || 0).toLocaleString('en-IN')}</td>
+                      <td style={{ padding: '10px 12px', fontWeight: 900, color: isInc ? '#047857' : '#c2410c' }}>
+                        {isInc ? '+' : '-'}₹{(Number(exp.amount) || 0).toLocaleString('en-IN')}
+                      </td>
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{
                           padding: '3px 10px',
@@ -484,23 +551,63 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
         </div>
       </div>
 
-      {/* ADD / EDIT EXPENSE MODAL */}
+      {/* ADD / EDIT INCOME OR EXPENSE MODAL */}
       {showModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
           <div style={{ background: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, fontWeight: 800, color: '#0f172a' }}>{editingExpense ? 'Edit Office Expense' : 'Add Office Expense'}</h3>
+              <h3 style={{ margin: 0, fontWeight: 800, color: '#0f172a' }}>
+                {editingExpense
+                  ? (formData.entryType === 'income' ? 'Edit Income Entry' : 'Edit Office Expense')
+                  : (formData.entryType === 'income' ? '💰 Add Office Income' : '🧾 Add Office Expense')}
+              </h3>
               <button type="button" onClick={() => setShowModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
             </div>
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setFormData((p) => ({ ...p, entryType: 'income', category: INCOME_CATEGORIES[0] }))}
+                  style={{
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontWeight: 800,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    background: formData.entryType === 'income' ? '#10b981' : 'transparent',
+                    color: formData.entryType === 'income' ? '#ffffff' : '#475569'
+                  }}
+                >
+                  💰 Income (Money In)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData((p) => ({ ...p, entryType: 'expense', category: EXPENSE_CATEGORIES[0] }))}
+                  style={{
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontWeight: 800,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    background: formData.entryType !== 'income' ? '#ea580c' : 'transparent',
+                    color: formData.entryType !== 'income' ? '#ffffff' : '#475569'
+                  }}
+                >
+                  🧾 Expense (Money Out)
+                </button>
+              </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Expense Title *</label>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>
+                  {formData.entryType === 'income' ? 'Income Title *' : 'Expense Title *'}
+                </label>
                 <input
                   type="text"
                   required
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Office Wi-Fi Bill, Tea & Snacks, Stationery"
+                  placeholder={formData.entryType === 'income' ? 'e.g. Candidate Registration Fee, Client Commission' : 'e.g. Office Wi-Fi Bill, Tea & Snacks, Stationery'}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
                 />
               </div>
@@ -508,7 +615,7 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Category</label>
                   <select value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-                    {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {(formData.entryType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
@@ -570,9 +677,9 @@ export default function OfficeExpensesManager({ API_URL, currentUser, userRole =
               <button
                 type="submit"
                 disabled={submitting}
-                style={{ padding: '11px', borderRadius: '10px', border: 'none', background: '#ea580c', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.95rem' }}
+                style={{ padding: '11px', borderRadius: '10px', border: 'none', background: formData.entryType === 'income' ? '#059669' : '#ea580c', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.95rem' }}
               >
-                {submitting ? 'Saving...' : (editingExpense ? 'Update Expense' : 'Submit Expense')}
+                {submitting ? 'Saving...' : (editingExpense ? 'Update Entry' : (formData.entryType === 'income' ? 'Submit Income' : 'Submit Expense'))}
               </button>
             </form>
           </div>

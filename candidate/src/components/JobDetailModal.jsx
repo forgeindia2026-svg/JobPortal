@@ -1,5 +1,8 @@
 import React from 'react';
 import { X, MapPin, Briefcase, GraduationCap, Clock, CheckCircle2, FileText, Send, Building2, Layers, Award, ChevronRight, ChevronDown, Wallet, User, Banknote, IndianRupee, ArrowLeft, ShieldCheck } from 'lucide-react';
+import FicTrainingCostDisplay from './FicTrainingCostDisplay';
+import AboutBankGallery from './AboutBankGallery';
+import ElevateSmartBankersView from './ElevateSmartBankersView';
 
 export default function JobDetailModal({
   job,
@@ -110,7 +113,7 @@ export default function JobDetailModal({
         let stipend = '';
 
         const cleanText = text.replace(/^Phase\s*\d+\s*:\s*/i, '');
-        
+
         const dashSplit = cleanText.split('-');
         if (dashSplit.length > 1) {
           stipend = dashSplit.slice(1).join('-').trim();
@@ -173,14 +176,27 @@ export default function JobDetailModal({
     'YES Bank': '/logos/Yes_Bank_Logo.jpg',
     'TATA AIG': '/logos/tata_aig.png',
     'Suryoday Small Finance Bank': '/logos/suryoday.webp',
-      'Hero Housing Finance': '/logos/hero_housing_finance.webp',
+    'Hero Housing Finance': '/logos/hero_housing_finance.webp',
     'FIC IT Training & Placement': '/logo.png',
     'FIC IT Training': '/logo.png',
     'FIC HR Hiring': '/logo.png',
+    'FIc Hiring': '/logo.png',
+    'FIC Hiring': '/logo.png',
     'FIC': '/logo.png'
   };
 
-  const logoSrc = fallbackMap[job.companyName] || (job.companyLogo && job.companyLogo.includes('/logos/') ? `/logos/${job.companyLogo.split('/').pop()}` : job.companyLogo);
+  const normalizedCompName = String(job.companyName || '').trim().toLowerCase();
+  const matchedCompLogo =
+    fallbackMap[job.companyName] ||
+    Object.entries(fallbackMap).find(([k]) => k.toLowerCase() === normalizedCompName)?.[1] ||
+    (job.companyId === 'comp_fic_hr' || /\bfic\b/i.test(normalizedCompName) ? '/logo.png' : '');
+  const logoSrc =
+    matchedCompLogo ||
+    (job.companyLogo && job.companyLogo.includes('/logos/')
+      ? `/logos/${job.companyLogo.split('/').pop()}`
+      : job.companyLogo && job.companyLogo.endsWith('/logo.png')
+        ? '/logo.png'
+        : job.companyLogo);
 
   // Detect IT job (only FIC IT Training jobs)
   const isItJob = (job.categoryId === 'cat_it') ||
@@ -188,7 +204,10 @@ export default function JobDetailModal({
 
   const itCategory = job.itCategory || 'Placement';
   const isHoldOn = job?.status && job.status.toLowerCase() === 'hold on';
-  
+  const isElevateSmartProgram =
+    job.id === 'job_idfc_elevate_smart_bankers' ||
+    /elevate\s*smart\s*bankers/i.test(`${job.programName || ''} ${job.title || ''}`);
+
   let labelApply = isEnquiryMode ? 'Enquiry Now' : 'Apply Now';
   let labelResponsibilities = 'Roles & Responsibilities';
   let labelOverview = 'Job Overview';
@@ -210,7 +229,7 @@ export default function JobDetailModal({
   if (currentSubView === 'ficTraining') {
     const ficTrainingContent = (
       <div className={isFullPage ? "full-page-job-container animate-fade" : "modal-content"} style={isFullPage ? { background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)', maxWidth: '980px', margin: '0 auto' } : { maxWidth: '780px' }}>
-        
+
         {/* HEADER BAR FOR FIC TRAINING PAGE */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -250,9 +269,11 @@ export default function JobDetailModal({
                 <span style={{ fontSize: '0.725rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.04em' }}>
                   💳 FIC Training Cost
                 </span>
-                <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1e3a8a' }}>
-                  {job.interviewCrackFee || job.trainingFee || '30,000'}
-                </span>
+                <FicTrainingCostDisplay
+                  job={job}
+                  fallbackCost="30,000"
+                  valueStyle={{ fontSize: '1.25rem', fontWeight: 800, color: '#1e3a8a' }}
+                />
               </div>
             )}
 
@@ -482,7 +503,7 @@ export default function JobDetailModal({
   if (currentSubView === 'afterSelection') {
     const afterSelectionContent = (
       <div className={isFullPage ? "full-page-job-container animate-fade" : "modal-content"} style={isFullPage ? { background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)', maxWidth: '980px', margin: '0 auto' } : { maxWidth: '780px' }}>
-        
+
         {/* HEADER BAR FOR AFTER SELECTION SUB-PAGE */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -628,79 +649,79 @@ export default function JobDetailModal({
 
           {/* COURSE / TRAINING FEES (IMAGE 2 CARD RESTORED) */}
           {!isEnquiryMode && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#dbeafe', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Award size={18} color="#2563eb" />
-              </div>
-              <div>
-                <h4 style={{ fontSize: '1rem', color: '#0f172a', fontWeight: 700, margin: 0 }}>
-                  Course / Training Fees
-                </h4>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                  Complete breakdown of course charges and refund eligibility
-                </span>
-              </div>
-            </div>
-
-            <div style={{
-              background: '#ffffff',
-              border: '1.5px solid #93c5fd',
-              borderRadius: '12px',
-              padding: '1rem 1.25rem',
-              boxShadow: '0 4px 12px rgba(37, 99, 235, 0.08)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#1e40af', background: '#dbeafe', padding: '3px 10px', borderRadius: '6px' }}>
-                    💳 COURSE / TRAINING FEE DETAILS
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#dbeafe', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Award size={18} color="#2563eb" />
+                </div>
+                <div>
+                  <h4 style={{ fontSize: '1rem', color: '#0f172a', fontWeight: 700, margin: 0 }}>
+                    Course / Training Fees
+                  </h4>
+                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                    Complete breakdown of course charges and refund eligibility
                   </span>
                 </div>
-                <span style={{
-                  fontSize: '0.8rem',
-                  fontWeight: 700,
-                  color: job.feeRefundType && job.feeRefundType.includes('100%') ? '#15803d' : '#1d4ed8',
-                  background: job.feeRefundType && job.feeRefundType.includes('100%') ? '#dcfce7' : '#eff6ff',
-                  border: `1px solid ${job.feeRefundType && job.feeRefundType.includes('100%') ? '#86efac' : '#bfdbfe'}`,
-                  padding: '4px 12px',
-                  borderRadius: '20px'
-                }}>
-                  🔄 {job.feeRefundType || 'Non-Refundable'}
-                </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '4px' }}>
-                {!isEnquiryMode && (
-                  <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                      Course / Training Fee Amount
-                    </span>
-                    <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a' }}>
-                      {job.trainingFee || '2,90,000 (Including GST)'}
+              <div style={{
+                background: '#ffffff',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '12px',
+                padding: '1rem 1.25rem',
+                boxShadow: '0 4px 12px rgba(37, 99, 235, 0.08)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.75rem'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#1e40af', background: '#dbeafe', padding: '3px 10px', borderRadius: '6px' }}>
+                      💳 COURSE / TRAINING FEE DETAILS
                     </span>
                   </div>
+                  <span style={{
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: job.feeRefundType && job.feeRefundType.includes('100%') ? '#15803d' : '#1d4ed8',
+                    background: job.feeRefundType && job.feeRefundType.includes('100%') ? '#dcfce7' : '#eff6ff',
+                    border: `1px solid ${job.feeRefundType && job.feeRefundType.includes('100%') ? '#86efac' : '#bfdbfe'}`,
+                    padding: '4px 12px',
+                    borderRadius: '20px'
+                  }}>
+                    🔄 {job.feeRefundType || 'Non-Refundable'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '4px' }}>
+                  {!isEnquiryMode && (
+                    <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                      <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
+                        Course / Training Fee Amount
+                      </span>
+                      <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a' }}>
+                        {job.trainingFee || '2,90,000 (Including GST)'}
+                      </span>
+                    </div>
+                  )}
+
+                  <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
+                      {isItJob ? 'Placement Guarantee' : 'Fee Refund Eligibility'}
+                    </span>
+                    <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#2563eb' }}>
+                      {job.feeRefundType || 'Subject to probation policy'}
+                    </span>
+                  </div>
+                </div>
+
+                {job.feeRefundDetails && (
+                  <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '10px 14px', fontSize: '0.875rem', color: '#1e40af', fontWeight: 600, lineHeight: 1.5 }}>
+                    ℹ️ <strong>Refund & Payment Terms:</strong> {job.feeRefundDetails}
+                  </div>
                 )}
-
-                <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                    {isItJob ? 'Placement Guarantee' : 'Fee Refund Eligibility'}
-                  </span>
-                  <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#2563eb' }}>
-                    {job.feeRefundType || 'Subject to probation policy'}
-                  </span>
-                </div>
               </div>
-
-              {job.feeRefundDetails && (
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '10px 14px', fontSize: '0.875rem', color: '#1e40af', fontWeight: 600, lineHeight: 1.5 }}>
-                  ℹ️ <strong>Refund & Payment Terms:</strong> {job.feeRefundDetails}
-                </div>
-              )}
             </div>
-          </div>
           )}
 
 
@@ -865,8 +886,8 @@ export default function JobDetailModal({
             }).map((proc) => {
               const procNum = (String(proc.processName || '').match(/\d+/) || [''])[0];
               const jobNum = (String(job.programName || job.title || '').match(/process\s*(\d+)/i) || [''])[1];
-              const isSelected = (job.id === proc.id) || 
-                (procNum && jobNum && procNum === jobNum) || 
+              const isSelected = (job.id === proc.id) ||
+                (procNum && jobNum && procNum === jobNum) ||
                 (job.programName && String(proc.processName || '').trim() && job.programName.toLowerCase().includes(String(proc.processName).toLowerCase().trim()));
               return (
                 <button
@@ -900,6 +921,10 @@ export default function JobDetailModal({
           </div>
         )}
 
+        {isElevateSmartProgram ? (
+          <ElevateSmartBankersView job={job} />
+        ) : (
+        <>
         {/* INFOGRAPHIC POSTER GRID (3 COLUMNS x 2 ROWS GUARANTEED ON ALL SCREENS INCLUDING MOBILE) */}
         <div className="infographic-poster-container">
           {job.programName && (
@@ -968,10 +993,10 @@ export default function JobDetailModal({
                       cleanRawLocation.length > 50
                         ? '0.8rem'
                         : cleanRawLocation.length > 25
-                        ? '0.95rem'
-                        : cleanRawLocation.length > 15
-                        ? '1.15rem'
-                        : '1.4rem',
+                          ? '0.95rem'
+                          : cleanRawLocation.length > 15
+                            ? '1.15rem'
+                            : '1.4rem',
                     lineHeight: cleanRawLocation.length > 25 ? '1.3' : '1.15',
                     textTransform: 'uppercase',
                     wordBreak: 'break-word',
@@ -1012,9 +1037,9 @@ export default function JobDetailModal({
                 <p className="info-value">
                   {job.trainingTitle
                     ? job.trainingTitle
-                    : (trainingList.length > 0 
-                        ? trainingList.map(t => t.duration).filter(Boolean).join(' + ') || 'Structured Plan'
-                        : (job.trainingPeriod || 'Structured Period'))}
+                    : (trainingList.length > 0
+                      ? trainingList.map(t => t.duration).filter(Boolean).join(' + ') || 'Structured Plan'
+                      : (job.trainingPeriod || 'Structured Period'))}
                 </p>
               </div>
               <div className="info-subtext">
@@ -1034,11 +1059,11 @@ export default function JobDetailModal({
                 <div>
                   <Banknote size={32} color="#334155" strokeWidth={1.75} style={{ marginBottom: '8px' }} />
                   <p className="info-value" style={{ fontSize: '1.3rem', textTransform: 'uppercase' }}>
-                    {job.stipendTitle 
-                      ? job.stipendTitle 
-                      : (trainingList.length > 0 && trainingList[0].stipend 
-                          ? trainingList[0].stipend 
-                          : (job.stipend || 'STIPEND PROVIDED'))}
+                    {job.stipendTitle
+                      ? job.stipendTitle
+                      : (trainingList.length > 0 && trainingList[0].stipend
+                        ? trainingList[0].stipend
+                        : (job.stipend || 'STIPEND PROVIDED'))}
                   </p>
                 </div>
                 <div className="info-subtext">
@@ -1053,8 +1078,8 @@ export default function JobDetailModal({
               </div>
             )}
 
-            {/* ITEM 6: PROGRAM FEES - hidden for Internship, FIC HR Hiring, and non-Course Enquiry Mode */}
-            {itCategory !== 'Internship' && job.companyId !== 'comp_fic_hr' && (!isEnquiryMode || itCategory === 'Course') && (
+            {/* ITEM 6: PROGRAM FEES - shown when trainingFee/interviewCrackFee exists or for non-FIC-HR non-Internship jobs */}
+            {itCategory !== 'Internship' && (!isEnquiryMode || itCategory === 'Course') && (job.companyId !== 'comp_fic_hr' || Boolean(job.trainingFee || job.interviewCrackFee)) && (
               <div className="infographic-poster-item">
                 <div>
                   <IndianRupee size={32} color="#334155" strokeWidth={1.75} style={{ marginBottom: '8px' }} />
@@ -1123,7 +1148,7 @@ export default function JobDetailModal({
           const hasRawBranchText = (job.description || '').includes('(') && branchLocations.length > 0 &&
             (job.description || '').split('\n').length > 5;
 
-          const isPureLocationText = hasRawBranchText || (branchLocations.length > 0 && 
+          const isPureLocationText = hasRawBranchText || (branchLocations.length > 0 &&
             (job.description || '')
               .replace(/Job Location\s*:\s*/gi, '')
               .replace(/[A-Za-z\s]+?\s*\([^)]*\)/gi, '')
@@ -1370,7 +1395,7 @@ export default function JobDetailModal({
 
             {/* EXPANDABLE INLINE AFTER SELECTION SECTION (FLAT CLEAN UI WITHOUT NESTED BOXES) */}
             {expandedAfterSelection && (
-              <div 
+              <div
                 className="animate-fade"
                 style={{
                   marginTop: '1.5rem',
@@ -1430,7 +1455,7 @@ export default function JobDetailModal({
                               Stage {idx + 1} of {trainingList.length}
                             </span>
                           </div>
-                          
+
                           <h5 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
                             {phase.title || `Phase ${idx + 1} Training`}
                           </h5>
@@ -1473,55 +1498,61 @@ export default function JobDetailModal({
 
                 {/* COURSE / TRAINING FEES CARD */}
                 {!isEnquiryMode && (
-                <div style={{
-                  background: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '12px',
-                  padding: '1.1rem 1.25rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.85rem'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Award size={18} color="#2563eb" />
-                      <h4 style={{ fontSize: '0.95rem', color: '#0f172a', fontWeight: 800, margin: 0 }}>
-                        Course / Training Fees
-                      </h4>
-                    </div>
-                    <span style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      color: '#15803d',
-                      background: '#dcfce7',
-                      border: '1px solid #86efac',
-                      padding: '3px 10px',
-                      borderRadius: '20px'
-                    }}>
-                      🔄 {job.feeRefundType || '100% Placement Guarantee or Full Refund'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                    <div>
-                      <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                        Course / Training Fee Amount
-                      </span>
-                      <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a', display: 'block', marginTop: '2px' }}>
-                        {job.trainingFee || '2,90,000 (Including GST)'}
+                  <div style={{
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '12px',
+                    padding: '1.1rem 1.25rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Award size={18} color="#2563eb" />
+                        <h4 style={{ fontSize: '0.95rem', color: '#0f172a', fontWeight: 800, margin: 0 }}>
+                          Course / Training Fees
+                        </h4>
+                      </div>
+                      <span style={{
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        color: '#15803d',
+                        background: '#dcfce7',
+                        border: '1px solid #86efac',
+                        padding: '3px 10px',
+                        borderRadius: '20px'
+                      }}>
+                        🔄 {job.feeRefundType || '100% Placement Guarantee or Full Refund'}
                       </span>
                     </div>
 
-                    <div>
-                      <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                        Fee Refund Eligibility
-                      </span>
-                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#2563eb', display: 'block', marginTop: '2px' }}>
-                        {job.feeRefundType || '100% Placement Guarantee or Full Refund'}
-                      </span>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                      <div>
+                        <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
+                          Course / Training Fee Amount
+                        </span>
+                        <span style={{ fontSize: '1.05rem', fontWeight: 800, color: job.trainingFee && job.trainingFee.toLowerCase().includes('free') ? '#16a34a' : '#0f172a', display: 'block', marginTop: '2px' }}>
+                          {job.trainingFee || '2,90,000 (Including GST)'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span style={{ fontSize: '0.725rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
+                          Fee Refund Eligibility
+                        </span>
+                        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#2563eb', display: 'block', marginTop: '2px' }}>
+                          {job.feeRefundType || '100% Placement Guarantee or Full Refund'}
+                        </span>
+                      </div>
                     </div>
+
+                    {job.feeRefundDetails && (
+                      <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '10px 14px', fontSize: '0.875rem', color: '#1e40af', fontWeight: 600, lineHeight: 1.5 }}>
+                        ℹ️ <strong>Terms &amp; Conditions:</strong> {job.feeRefundDetails}
+                      </div>
+                    )}
                   </div>
-                </div>
                 )}
 
 
@@ -1534,9 +1565,11 @@ export default function JobDetailModal({
                         <span style={{ fontSize: '0.725rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
                           💰 FIC Training Cost
                         </span>
-                        <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}>
-                          {job.interviewCrackFee || '10,000'}
-                        </span>
+                        <FicTrainingCostDisplay
+                          job={job}
+                          fallbackCost="10,000"
+                          valueStyle={{ fontSize: '1.25rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}
+                        />
                       </div>
 
                       <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '1rem' }}>
@@ -1585,8 +1618,17 @@ export default function JobDetailModal({
                 )}
               </div>
             )}
-            </div>
-          )}
+          </div>
+        )}
+
+        {/* ABOUT COMPANY & PHOTO GALLERY */}
+        <AboutBankGallery
+          companyName={job.companyName}
+          description={job.companyDescription}
+          galleryPhotos={job.companyGallery}
+        />
+        </>
+        )}
 
         {/* BOTTOM APPLY NOW ACTION BAR */}
         <div style={{

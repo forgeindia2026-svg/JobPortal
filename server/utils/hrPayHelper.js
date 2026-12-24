@@ -59,20 +59,28 @@ function isSalaryModeActiveForDate(hrUser, dateStr = null) {
 }
 
 /**
- * Resolves the effective HR incentive for an application, falling back to the job's
- * Paid (>=1499 / isFicFlow) or Free rate whenever incentiveAmount is still at its
- * schema default (0) or mismatched on a Paid flow, while honoring Salary mode & manual confirms.
+ * Computes the current Job rate (Paid >=1499 / isFicFlow vs Free <1499) for an application.
  */
-function resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount, fallbackOverride = null) {
+function resolveJobBaseIncentive(app, job, computedPaymentAmount = null) {
   const payAmt = Number(
     computedPaymentAmount !== undefined && computedPaymentAmount !== null
       ? computedPaymentAmount
       : (app?.paymentAmount || app?.feeAmount || 0)
   ) || 0;
   const isPaidFlow = payAmt >= 1499 || Boolean(job?.isFicFlow);
-  let fallback = isPaidFlow
+  const fallback = isPaidFlow
     ? (Number(job?.hrIncentivePaid) || 0)
     : (job?.hrIncentiveFree !== undefined ? (Number(job.hrIncentiveFree) || 0) : (Number(job?.hrIncentiveAmount) || 0));
+  return { isPaidFlow, fallback };
+}
+
+/**
+ * Resolves the effective HR incentive for an application, preserving locked/historical rates
+ * applied before any job incentive edit while honoring Salary mode & manual confirms.
+ */
+function resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount, fallbackOverride = null) {
+  const { isPaidFlow, fallback: jobFallback } = resolveJobBaseIncentive(app, job, computedPaymentAmount);
+  let fallback = jobFallback;
 
   if (fallbackOverride !== null && fallbackOverride !== undefined && Number(fallbackOverride) > 0) {
     fallback = Number(fallbackOverride);
@@ -81,17 +89,28 @@ function resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount, 
   let actual = Number(app?.incentiveAmount);
   if (isNaN(actual)) actual = 0;
 
-  if (actual > 0 && !isPaidFlow) {
-    if (actual === Number(job?.hrIncentivePaid) || actual > fallback) {
+  const isIncentiveLocked = Boolean(app?.incentiveLocked || app?.incentiveConfirmed);
+  const jobChangedMs = job?.incentiveUpdatedAt ? new Date(job.incentiveUpdatedAt).getTime() : NaN;
+  const appAppliedMs = app?.appliedAt ? new Date(app.appliedAt).getTime() : NaN;
+  const isBeforeJobRateChange = Boolean(
+    Number.isFinite(jobChangedMs) &&
+    Number.isFinite(appAppliedMs) &&
+    appAppliedMs < jobChangedMs
+  );
+
+  // Only fix legacy Paid-rate-on-Free-app mismatch on unlocked apps created at/after the latest job rate change
+  if (actual > 0 && !isPaidFlow && !isIncentiveLocked && !isBeforeJobRateChange) {
+    const jobPaidAmt = Number(job?.hrIncentivePaid) || 0;
+    if (jobPaidAmt > 0 && actual === jobPaidAmt && jobPaidAmt > fallback) {
       actual = fallback;
     }
   }
 
   let baseIncentive = actual;
-  if (!app?.incentiveConfirmed) {
+  if (!isIncentiveLocked) {
     if (actual <= 0) {
       baseIncentive = fallback;
-    } else if (isPaidFlow && fallback > actual && actual === (Number(job?.hrIncentiveFree) || 0)) {
+    } else if (!isBeforeJobRateChange && isPaidFlow && fallback > actual && actual === (Number(job?.hrIncentiveFree) || 0)) {
       baseIncentive = fallback;
     }
   }
@@ -116,5 +135,6 @@ module.exports = {
   isSelectedAppStatus,
   isClosedAppStatus,
   isSalaryModeActiveForDate,
+  resolveJobBaseIncentive,
   resolveHrIncentiveForApp,
 };

@@ -21,17 +21,26 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
   }, [job]);
 
   const effectiveJob = activeJob || job;
-  const isFicHrHiringJob = Boolean(
+  const isFicHrFreeWfh = effectiveJob?.id === 'job_fic_hr_wfh';
+  const isFicHr69Job = !isFicHrFreeWfh && Boolean(
     effectiveJob?.id === 'job_fic_hr_wfo' ||
-    effectiveJob?.id === 'job_fic_hr_wfh' ||
-    /fic\s*hr\s*hiring/i.test(String(effectiveJob?.companyName || '')) ||
-    /fic\s*hr\s*executive/i.test(String(effectiveJob?.title || ''))
+    effectiveJob?.id === 'job_1797957069908'
+  );
+  const isFicHrCompany = Boolean(
+    effectiveJob?.companyId === 'comp_fic_hr' ||
+    /fic\s*(hr\s*)?hiring/i.test(String(effectiveJob?.companyName || ''))
   );
   const isInternship = effectiveJob?.itCategory === 'Internship' || effectiveJob?.title?.toLowerCase().includes('free') || effectiveJob?.title?.toLowerCase().includes('internship') || effectiveJob?.companyName?.toLowerCase().includes('free') || effectiveJob?.companyName?.toLowerCase().includes('internship');
   const isSuryoday = /suryoday/i.test(String(effectiveJob?.companyName || ''));
   const isCasaProcess = !isSuryoday && (effectiveJob?.title?.toLowerCase().includes('casa') || effectiveJob?.programName?.toLowerCase().includes('casa') || effectiveJob?.role?.toLowerCase().includes('casa') || effectiveJob?.description?.toLowerCase().includes('casa process'));
-  const isFicOrItPaid = !isFicHrHiringJob && Boolean(effectiveJob?.isFicFlow || effectiveJob?.categoryId === 'cat_it' || (effectiveJob?.itCategory && effectiveJob.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(effectiveJob?.companyName || '')));
-  const feeAmount = isFicHrHiringJob ? 0 : (isSuryoday ? 49 : (isCasaProcess ? 149 : (isFicOrItPaid && !isInternship ? 1499 : 49)));
+  const isFicOrItPaid = !isFicHrFreeWfh && !isFicHr69Job && !isFicHrCompany && Boolean(effectiveJob?.isFicFlow || effectiveJob?.categoryId === 'cat_it' || (effectiveJob?.itCategory && effectiveJob.itCategory !== 'Internship') || /fic it|it training|fast track it|fic courses/i.test(String(effectiveJob?.companyName || '')));
+  const feeAmount = isFicHrFreeWfh
+    ? 0
+    : (isFicHr69Job
+      ? 69
+      : (isFicOrItPaid && !isInternship
+        ? 1499
+        : (isSuryoday ? 49 : (isCasaProcess ? 149 : 49))));
 
   useEffect(() => {
     // Load Razorpay script
@@ -119,7 +128,7 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
       }
       return;
     }
-    if (isFicHrHiringJob) {
+    if (isFicHrFreeWfh) {
       setSubmitting(true);
       setError('');
       try {
@@ -269,7 +278,8 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
         isEnquiry: Boolean(isEnquiryMode),
         enquiryCategory: effectiveJob?.itCategory || effectiveJob?.categoryName || '',
         paymentId: paymentId || 'FREE_TEST_' + Date.now(),
-        paymentAmount: (isEnquiryMode || isFicHrHiringJob) ? 0 : feeAmount,
+        paymentAmount: (isEnquiryMode || isFicHrFreeWfh) ? 0 : feeAmount,
+        isFicFlow: Boolean(effectiveJob?.isFicFlow),
         processName: effectiveJob?.processName || null,
         candidateDetails: {
           userId: candidate ? candidate.id : null,
@@ -521,9 +531,9 @@ export default function ApplicationModal({ job, candidate, isOpen, onClose, onSu
                 <button type="submit" className="btn-primary" disabled={submitting}>
                   <Send size={16} /> {isEnquiryMode
                     ? (submitting ? 'Submitting...' : 'Submit Enquiry')
-                    : isFicHrHiringJob
+                    : isFicHrFreeWfh
                       ? (submitting ? 'Submitting...' : 'Submit Free Application (₹0)')
-                      : 'Continue to Payment'}
+                      : `Continue to Payment (₹${feeAmount})`}
                 </button>
               </div>
             </form>

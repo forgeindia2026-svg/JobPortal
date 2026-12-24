@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   FileText, Copy, Check, Send, RefreshCw, Download, Calendar, BarChart3, Trash2
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
 
 const getTodayYMD = () => {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
@@ -248,7 +249,384 @@ export default function HrDailyReportManager({
     } catch {}
   };
 
-  const handleDownloadMonthReport = () => {
+  const loadFicLogoDataUrl = () =>
+    new Promise((resolve) => {
+      if (typeof window === 'undefined' || typeof Image === 'undefined') return resolve(null);
+      if (window.__ficPdfLogoDataUrl) return resolve(window.__ficPdfLogoDataUrl);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; resolve(null); }
+      }, 1500);
+      const tryLoad = (src, onFail) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          if (settled) return;
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || 200;
+            canvas.height = img.naturalHeight || 200;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            const dataUrl = canvas.toDataURL('image/png');
+            window.__ficPdfLogoDataUrl = dataUrl;
+            settled = true;
+            clearTimeout(timer);
+            resolve(dataUrl);
+          } catch { onFail(); }
+        };
+        img.onerror = onFail;
+        img.src = src;
+      };
+      tryLoad('/logos/fic_branch_logo.png', () => {
+        tryLoad('/logo.png', () => {
+          if (!settled) { settled = true; clearTimeout(timer); resolve(null); }
+        });
+      });
+    });
+
+  const handleDownloadMonthPdfReport = async () => {
+    const labelMonth = selectedMonth || getCurrentYM();
+    const periodLabel = viewMode === 'daily' && !isHr ? `Date: ${selectedDate}` : `Month: ${labelMonth}`;
+    const effectiveBranch = lockedBranch || (branchFilter !== 'all' ? branchFilter : 'All Branches');
+
+    // Group daily entries by HR (always produce clear HR-wise groups even in daily view)
+    const hrGroupsMap = new Map();
+    const summaryRows = [];
+
+    if (hrSummary.length > 0) {
+      hrSummary.forEach((h) => {
+        summaryRows.push({
+          hrName: h.hrName || 'HR',
+          referralCode: h.referralCode || '-',
+          branch: h.branch || '-',
+          daysSubmitted: Number(h.daysSubmitted || 0),
+          leadsAssigned: Number(h.leadsAssigned || 0),
+          callsDone: Number(h.callsDone || 0),
+          linkShared: Number(h.linkShared || 0),
+          appliedCount: Number(h.appliedCount || 0),
+          notResponseCount: Number(h.notResponseCount || 0),
+          rejectedCount: Number(h.rejectedCount || 0),
+          todayCloserCount: Number(h.todayCloserCount || 0),
+          todayDocCloserCount: Number(h.todayDocCloserCount || 0),
+          interviewSchedulesCount: Number(h.interviewSchedulesCount || 0),
+        });
+      });
+    }
+
+    (reports || []).forEach((r) => {
+      const hrKey = r.hrId || `${r.hrName || 'HR'}||${r.branch || ''}`;
+      if (!hrGroupsMap.has(hrKey)) {
+        hrGroupsMap.set(hrKey, {
+          hrName: r.hrName || 'HR',
+          branch: r.branch || '-',
+          referralCode: r.referralCode || '',
+          entries: [],
+          totals: {
+            leadsAssigned: 0, callsDone: 0, linkShared: 0, appliedCount: 0,
+            notResponseCount: 0, rejectedCount: 0, todayCloserCount: 0,
+            todayDocCloserCount: 0, interviewSchedulesCount: 0,
+          },
+        });
+      }
+      const grp = hrGroupsMap.get(hrKey);
+      grp.entries.push(r);
+      grp.totals.leadsAssigned += Number(r.leadsAssigned || 0);
+      grp.totals.callsDone += Number(r.callsDone || 0);
+      grp.totals.linkShared += Number(r.linkShared || 0);
+      grp.totals.appliedCount += Number(r.appliedCount || 0);
+      grp.totals.notResponseCount += Number(r.notResponseCount || 0);
+      grp.totals.rejectedCount += Number(r.rejectedCount || 0);
+      grp.totals.todayCloserCount += Number(r.todayCloserCount || 0);
+      grp.totals.todayDocCloserCount += Number(r.todayDocCloserCount || 0);
+      grp.totals.interviewSchedulesCount += Number(r.interviewSchedulesCount || 0);
+    });
+
+    if (summaryRows.length === 0 && hrGroupsMap.size > 0) {
+      hrGroupsMap.forEach((g) => {
+        summaryRows.push({
+          hrName: g.hrName,
+          referralCode: g.referralCode || '-',
+          branch: g.branch,
+          daysSubmitted: g.entries.length,
+          ...g.totals,
+        });
+      });
+    }
+
+    const logoDataUrl = await loadFicLogoDataUrl();
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth(); // 841.89
+    const pageHeight = doc.internal.pageSize.getHeight(); // 595.28
+    const marginX = 28;
+    const contentWidth = pageWidth - marginX * 2; // 785.89
+    const topMargin = 32;
+    const bottomMargin = 34;
+    let y = topMargin;
+
+    // 1. Company Logo + Name Header
+    const companyTitle = 'Forge India Connect Pvt. Ltd.';
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    const titleW = doc.getTextWidth(companyTitle);
+    const logoSize = logoDataUrl ? 34 : 0;
+    const logoGap = logoDataUrl ? 10 : 0;
+    const headerStartX = (pageWidth - (logoSize + logoGap + titleW)) / 2;
+    if (logoDataUrl) {
+      doc.addImage(logoDataUrl, 'PNG', headerStartX, y - 4, logoSize, logoSize);
+    }
+    doc.text(companyTitle, headerStartX + logoSize + logoGap, y + 18);
+    y += 38;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11.5);
+    doc.setTextColor(30, 58, 138);
+    doc.text(`HR Daily & Month-End Report  (${periodLabel}  |  Branch: ${effectiveBranch})`, pageWidth / 2, y + 4, { align: 'center' });
+    y += 14;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated on: ${new Date().toLocaleString('en-IN')}  •  Reports Included: ${reports.length}`, pageWidth / 2, y + 6, { align: 'center' });
+    y += 14;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.8);
+    doc.line(marginX, y, pageWidth - marginX, y);
+    y += 14;
+
+    const ensureSpace = (neededH, onPageAdd = null) => {
+      if (y + neededH > pageHeight - bottomMargin) {
+        doc.addPage();
+        y = topMargin;
+        if (onPageAdd) onPageAdd();
+      }
+    };
+
+    const drawGridTable = ({ title, subtitle = '', columns, rowsData, totalRow = null }) => {
+      if (title) {
+        ensureSpace(58);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(title, marginX, y + 11);
+        if (subtitle) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(subtitle, pageWidth - marginX, y + 11, { align: 'right' });
+        }
+        y += 18;
+      }
+
+      const drawHeaderRow = () => {
+        const hH = 24;
+        let hx = marginX;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        columns.forEach((col) => {
+          doc.setFillColor(15, 23, 42);
+          doc.setDrawColor(148, 163, 184);
+          doc.setLineWidth(0.5);
+          doc.rect(hx, y, col.w, hH, 'FD');
+          doc.setTextColor(255, 255, 255);
+          const align = col.align || 'center';
+          const tx = align === 'left' ? hx + 5 : hx + col.w / 2;
+          doc.text(String(col.label), tx, y + 15, { align });
+          hx += col.w;
+        });
+        y += hH;
+      };
+
+      const drawBodyRow = (cells, { isTotal = false, rowIndex = 0 } = {}) => {
+        doc.setFont('helvetica', isTotal ? 'bold' : 'normal');
+        doc.setFontSize(8.2);
+        const wrapped = cells.map((val, idx) => doc.splitTextToSize(String(val ?? ''), columns[idx].w - 8));
+        const maxLines = Math.max(1, ...wrapped.map((l) => l.length));
+        const rH = Math.max(19, maxLines * 10.5 + 8);
+        ensureSpace(rH, drawHeaderRow);
+
+        let rx = marginX;
+        columns.forEach((col, idx) => {
+          if (isTotal) {
+            doc.setFillColor(236, 253, 245);
+          } else if (rowIndex % 2 === 1) {
+            doc.setFillColor(248, 250, 252);
+          } else {
+            doc.setFillColor(255, 255, 255);
+          }
+          doc.setDrawColor(203, 213, 225);
+          doc.setLineWidth(0.5);
+          doc.rect(rx, y, col.w, rH, 'FD');
+          doc.setTextColor(isTotal ? 6 : 15, isTotal ? 95 : 23, isTotal ? 70 : 42);
+          const align = col.align || 'center';
+          const tx = align === 'left' ? rx + 5 : rx + col.w / 2;
+          doc.text(wrapped[idx], tx, y + 12.5, { align });
+          rx += col.w;
+        });
+        y += rH;
+      };
+
+      drawHeaderRow();
+      rowsData.forEach((r, idx) => drawBodyRow(r, { rowIndex: idx }));
+      if (totalRow) drawBodyRow(totalRow, { isTotal: true });
+      y += 14;
+    };
+
+    // 2. HR-Wise Consolidated Summary Table (total width = 786pt)
+    if (summaryRows.length > 0) {
+      const sumCols = [
+        { label: 'S.No', w: 30, align: 'center' },
+        { label: 'HR Name', w: 120, align: 'left' },
+        { label: 'Branch', w: 80, align: 'left' },
+        { label: 'Days', w: 38, align: 'center' },
+        { label: 'Leads', w: 54, align: 'center' },
+        { label: 'Calls', w: 54, align: 'center' },
+        { label: 'Links', w: 54, align: 'center' },
+        { label: 'Applied', w: 56, align: 'center' },
+        { label: 'No Resp', w: 58, align: 'center' },
+        { label: 'Rejected', w: 58, align: 'center' },
+        { label: 'Closer', w: 54, align: 'center' },
+        { label: 'Doc Sub', w: 62, align: 'center' },
+        { label: 'Interviews', w: 68, align: 'center' },
+      ];
+      const sumData = summaryRows.map((h, idx) => [
+        idx + 1,
+        h.hrName,
+        h.branch || '-',
+        h.daysSubmitted || 0,
+        h.leadsAssigned || 0,
+        h.callsDone || 0,
+        h.linkShared || 0,
+        h.appliedCount || 0,
+        h.notResponseCount || 0,
+        h.rejectedCount || 0,
+        h.todayCloserCount || 0,
+        h.todayDocCloserCount || 0,
+        h.interviewSchedulesCount || 0,
+      ]);
+      const sumGrand = [
+        '',
+        'GRAND TOTAL',
+        `${summaryRows.length} HRs`,
+        totals.reportCount || reports.length,
+        totals.leadsAssigned || 0,
+        totals.callsDone || 0,
+        totals.linkShared || 0,
+        totals.appliedCount || 0,
+        totals.notResponseCount || 0,
+        totals.rejectedCount || 0,
+        totals.todayCloserCount || 0,
+        totals.todayDocCloserCount || 0,
+        totals.interviewSchedulesCount || 0,
+      ];
+      drawGridTable({
+        title: `1. HR-Wise Consolidated Summary (${periodLabel})`,
+        subtitle: `Total Reports: ${reports.length}`,
+        columns: sumCols,
+        rowsData: sumData,
+        totalRow: sumGrand,
+      });
+    }
+
+    // 3. Detailed HR-Wise Day-by-Day Breakdown Below (total width = 786pt)
+    const hrGroupsList = Array.from(hrGroupsMap.values()).sort((a, b) =>
+      String(a.hrName || '').localeCompare(String(b.hrName || ''))
+    );
+
+    if (hrGroupsList.length > 0) {
+      ensureSpace(45);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`2. HR-Wise Detailed Daily Breakdown (${hrGroupsList.length} HRs)`, marginX, y + 10);
+      y += 20;
+
+      const detailCols = [
+        { label: 'S.No', w: 30, align: 'center' },
+        { label: 'Date', w: 68, align: 'center' },
+        { label: 'Leads', w: 50, align: 'center' },
+        { label: 'Calls', w: 50, align: 'center' },
+        { label: 'Links', w: 50, align: 'center' },
+        { label: 'Applied', w: 52, align: 'center' },
+        { label: 'No Resp', w: 54, align: 'center' },
+        { label: 'Rejected', w: 54, align: 'center' },
+        { label: 'Closer', w: 48, align: 'center' },
+        { label: 'Doc Sub', w: 54, align: 'center' },
+        { label: 'Interviews', w: 60, align: 'center' },
+        { label: 'Notes', w: 216, align: 'left' },
+      ];
+
+      hrGroupsList.forEach((grp, gIdx) => {
+        ensureSpace(72);
+        // Distinct Colored HR Section Banner
+        doc.setFillColor(239, 246, 255);
+        doc.setDrawColor(147, 197, 253);
+        doc.setLineWidth(0.75);
+        doc.rect(marginX, y, contentWidth, 22, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(30, 58, 138);
+        doc.text(
+          `${gIdx + 1}. ${grp.hrName}${grp.branch && grp.branch !== '-' ? ` (${grp.branch})` : ''}   —   ${grp.entries.length} Day(s)`,
+          marginX + 8,
+          y + 14.5
+        );
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(5, 150, 105);
+        doc.text(
+          `Applied: ${grp.totals.appliedCount}  |  Closer: ${grp.totals.todayCloserCount}  |  Doc Sub: ${grp.totals.todayDocCloserCount}  |  Interviews: ${grp.totals.interviewSchedulesCount}`,
+          pageWidth - marginX - 8,
+          y + 14.5,
+          { align: 'right' }
+        );
+        y += 22;
+
+        const sortedEntries = [...grp.entries].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        const rowsData = sortedEntries.map((r, idx) => [
+          idx + 1,
+          r.date || '-',
+          r.leadsAssigned || 0,
+          r.callsDone || 0,
+          r.linkShared || 0,
+          r.appliedCount || 0,
+          r.notResponseCount || 0,
+          r.rejectedCount || 0,
+          r.todayCloserCount || 0,
+          r.todayDocCloserCount || 0,
+          r.interviewSchedulesCount || 0,
+          r.notes || '-',
+        ]);
+        const hrTotalRow = [
+          '',
+          `Total (${grp.entries.length}d)`,
+          grp.totals.leadsAssigned,
+          grp.totals.callsDone,
+          grp.totals.linkShared,
+          grp.totals.appliedCount,
+          grp.totals.notResponseCount,
+          grp.totals.rejectedCount,
+          grp.totals.todayCloserCount,
+          grp.totals.todayDocCloserCount,
+          grp.totals.interviewSchedulesCount,
+          '',
+        ];
+
+        drawGridTable({
+          title: '',
+          columns: detailCols,
+          rowsData,
+          totalRow: hrTotalRow,
+        });
+      });
+    }
+
+    const filePrefix = isHr
+      ? `${(currentUser.name || 'HR').replace(/\s+/g, '_')}_MonthEnd_Report_${labelMonth}`
+      : `HR_MonthEnd_Report_${viewMode === 'daily' ? selectedDate : labelMonth}`;
+    doc.save(`${filePrefix}.pdf`);
+  };
+
+  const handleDownloadMonthCsvReport = () => {
     const labelMonth = selectedMonth || getCurrentYM();
     const rows = [];
 
@@ -383,20 +761,37 @@ export default function HrDailyReportManager({
 
           <button
             type="button"
-            onClick={handleDownloadMonthReport}
+            onClick={handleDownloadMonthPdfReport}
             disabled={reports.length === 0 && hrSummary.length === 0}
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-              background: (reports.length === 0 && hrSummary.length === 0) ? '#cbd5e1' : 'linear-gradient(135deg, #059669, #047857)',
+              background: (reports.length === 0 && hrSummary.length === 0) ? '#cbd5e1' : 'linear-gradient(135deg, #2563eb, #1d4ed8)',
               color: '#ffffff', border: 'none', borderRadius: '10px',
               padding: '8px 14px', fontWeight: 800, fontSize: '0.82rem',
               cursor: (reports.length === 0 && hrSummary.length === 0) ? 'not-allowed' : 'pointer',
-              boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)',
+              boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
               flex: '1 1 190px',
               whiteSpace: 'nowrap',
             }}
           >
-            <Download size={15} style={{ flexShrink: 0 }} /> Download Month-End Report
+            <Download size={15} style={{ flexShrink: 0 }} /> Download Month-End PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadMonthCsvReport}
+            disabled={reports.length === 0 && hrSummary.length === 0}
+            style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+              background: (reports.length === 0 && hrSummary.length === 0) ? '#cbd5e1' : '#ecfdf5',
+              color: (reports.length === 0 && hrSummary.length === 0) ? '#ffffff' : '#047857',
+              border: '1px solid #a7f3d0', borderRadius: '10px',
+              padding: '8px 12px', fontWeight: 800, fontSize: '0.8rem',
+              cursor: (reports.length === 0 && hrSummary.length === 0) ? 'not-allowed' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Download size={14} style={{ flexShrink: 0 }} /> CSV
           </button>
 
           <button

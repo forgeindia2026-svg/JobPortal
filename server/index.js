@@ -40,6 +40,13 @@ if (!fs.existsSync(logosDir)) {
   fs.mkdirSync(logosDir, { recursive: true });
 }
 app.use('/logos', express.static(logosDir));
+app.get('/logo.png', (req, res) => {
+  const ficLogo = path.join(logosDir, 'fic_logo.png');
+  if (fs.existsSync(ficLogo)) return res.sendFile(ficLogo);
+  const fallbackUpload = path.join(uploadsDir, 'logo.png');
+  if (fs.existsSync(fallbackUpload)) return res.sendFile(fallbackUpload);
+  return res.status(404).end();
+});
 
 // Sample dummy resume creation for seed candidate if missing
 const sampleResumePath = path.join(uploadsDir, 'sample_resume_rahul.pdf');
@@ -79,6 +86,7 @@ app.use('/api/monthly-targets', require('./routes/monthlyTargets'));
 app.use('/api/assets', require('./routes/assets'));
 app.use('/api/hr-ops', require('./routes/hrOperations'));
 app.use('/api/it-team', require('./routes/itTeam'));
+app.use('/api/projects', require('./routes/projects'));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

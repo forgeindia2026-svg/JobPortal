@@ -2037,3 +2037,369 @@ h1, h2, h3, h4, h5, h6 {
     margin-bottom: 0.75rem;
   }
 }
+
+/* =========================================================
+   IDFC ELEVATE SMART BANKERS BROCHURE (MOBILE + DESKTOP PARITY)
+   Always keeps horizontal brochure columns on both desktop & mobile view
+   ========================================================= */
+.elevate-brochure-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  padding: 0.35rem 0;
+}
+
+.elevate-section-heading {
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #9B1B2E;
+  margin: 0 0 1rem 0;
+}
+
+.elevate-summary-strip {
+  border: 1.25px solid #9B1B2E;
+  border-radius: 14px;
+  background: #ffffff;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(155, 27, 46, 0.06);
+}
+
+.elevate-summary-cell {
+  padding: 1.1rem 0.9rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  border-right: 1px solid #d4a3aa;
+}
+
+.elevate-summary-cell:last-child {
+  border-right: none;
+}
+
+.elevate-summary-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #9B1B2E;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.elevate-summary-label {
+  font-size: 0.82rem;
+  color: #475569;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.elevate-summary-val {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #1e293b;
+  margin-top: 2px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.elevate-summary-sub {
+  font-size: 0.69rem;
+  color: #475569;
+  margin-top: 3px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.elevate-features-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.elevate-feature-card {
+  position: relative;
+  display: flex;
+  background: #ffffff;
+  border: 1.25px solid #9B1B2E;
+  border-radius: 10px;
+  overflow: hidden;
+  min-height: 190px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.elevate-feature-sidebar {
+  width: 82px;
+  flex-shrink: 0;
+  background: #9B1B2E;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 8px;
+}
+
+.elevate-feature-badge {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  width: 26px;
+  height: 26px;
+  background: #9B1B2E;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.elevate-feature-body {
+  flex: 1;
+  min-width: 0;
+  padding: 0.95rem 1.15rem 1rem;
+}
+
+.elevate-feature-title {
+  color: #9B1B2E;
+  font-size: 1.02rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+  padding-right: 26px;
+  line-height: 1.25;
+}
+
+.elevate-process-wrap {
+  background: #f8fafc;
+  border-radius: 12px;
+  padding: 1.25rem 0.9rem;
+  border: 1px solid #e2e8f0;
+}
+
+.elevate-process-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+}
+
+.elevate-chevron-step {
+  color: #ffffff;
+  padding: 12px 10px 12px 14px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.76rem;
+  line-height: 1.2;
+  white-space: pre-line;
+  clip-path: polygon(0% 0%, 88% 0%, 100% 50%, 88% 100%, 0% 100%, 12% 50%);
+  min-width: 0;
+}
+
+.elevate-pin-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #9B1B2E;
+  font-weight: 800;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: left;
+  padding: 4px 2px;
+  min-width: 0;
+}
+
+.elevate-eligibility-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.elevate-eligibility-card {
+  display: flex;
+  align-items: stretch;
+  background: #ffffff;
+  border: 1.25px solid #9B1B2E;
+  border-radius: 4px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.elevate-portrait-box {
+  width: 86px;
+  min-height: 82px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.elevate-about-grid {
+  display: grid;
+  grid-template-columns: 0.95fr 1.25fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .elevate-brochure-wrap {
+    gap: 1.05rem;
+    padding: 0.15rem 0;
+  }
+
+  .elevate-section-heading {
+    font-size: 1rem;
+    margin: 0 0 0.55rem 0;
+  }
+
+  .elevate-summary-strip {
+    border-radius: 10px;
+  }
+
+  .elevate-summary-cell {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 8px 4px;
+    gap: 5px;
+  }
+
+  .elevate-summary-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .elevate-summary-icon svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .elevate-summary-label {
+    font-size: 0.56rem;
+  }
+
+  .elevate-summary-val {
+    font-size: 0.66rem;
+    margin-top: 2px;
+  }
+
+  .elevate-summary-sub {
+    font-size: 0.5rem;
+    line-height: 1.15;
+  }
+
+  .elevate-features-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px;
+  }
+
+  .elevate-feature-card {
+    min-height: 132px;
+    border-radius: 7px;
+  }
+
+  .elevate-feature-sidebar {
+    width: 28px;
+    padding: 10px 3px;
+  }
+
+  .elevate-feature-sidebar svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .elevate-feature-badge {
+    right: 5px;
+    width: 16px;
+    height: 16px;
+    font-size: 0.6rem;
+  }
+
+  .elevate-feature-body {
+    padding: 7px 6px 8px;
+    font-size: 0.64rem;
+  }
+
+  .elevate-feature-title {
+    font-size: 0.7rem;
+    margin-bottom: 5px;
+    padding-right: 22px;
+  }
+
+  .elevate-process-wrap {
+    padding: 0.75rem 0.3rem;
+  }
+
+  .elevate-process-row {
+    grid-template-columns: 1fr 1.08fr 0.98fr 1.15fr 0.96fr 0.96fr 0.92fr !important;
+    gap: 2px;
+  }
+
+  .elevate-chevron-step {
+    padding: 6px 3px 6px 4px;
+    min-height: 36px;
+    font-size: clamp(5.4px, 1.55vw, 8px);
+    line-height: 1.15;
+    clip-path: polygon(0% 0%, 94% 0%, 100% 50%, 94% 100%, 0% 100%, 6% 50%);
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+
+  .elevate-pin-step {
+    font-size: 6.8px;
+    gap: 2px;
+    flex-direction: column;
+    text-align: center;
+    padding: 2px 1px;
+  }
+
+  .elevate-pin-step svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .elevate-eligibility-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 5px;
+  }
+
+  .elevate-portrait-box {
+    width: 26px;
+    min-height: 54px;
+  }
+
+  .elevate-portrait-box svg {
+    width: 25px;
+    height: 34px;
+  }
+
+  .elevate-eligibility-body {
+    padding: 5px 4px !important;
+  }
+
+  .elevate-eligibility-label {
+    font-size: 7.8px !important;
+    line-height: 1.2 !important;
+  }
+
+  .elevate-eligibility-val {
+    font-size: 8.2px !important;
+    line-height: 1.22 !important;
+  }
+
+  .elevate-about-grid {
+    grid-template-columns: 0.9fr 1.2fr !important;
+    gap: 8px;
+  }
+}

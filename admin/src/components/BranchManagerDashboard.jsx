@@ -8,6 +8,7 @@ import {
   Trash2, DollarSign, Receipt
 } from 'lucide-react';
 import BranchItProjectsTab from './BranchItProjectsTab';
+import ProjectsManager from './ProjectsManager';
 import ManipalPayoutManager from './ManipalPayoutManager';
 import OffersAndTargetsView from './OffersAndTargetsView';
 import AdsManager from './AdsManager';
@@ -20,6 +21,13 @@ import OfferLettersManager from './OfferLettersManager';
 import BankProofAdminManager from './BankProofAdminManager';
 import QuickAttendanceBar from './QuickAttendanceBar';
 import UnlockPendingBanner from './UnlockPendingBanner';
+import FicClosedSeal from './FicClosedSeal';
+import ScheduleInterviewModal from './ScheduleInterviewModal';
+import {
+  getBankBrandTheme,
+  getAppPaymentAmount,
+  getApplicationStatusBadge
+} from '../utils/applicationDisplayHelper';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
@@ -110,6 +118,8 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
   const [newAppStatus, setNewAppStatus] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [savingStatus, setSavingStatus] = useState(false);
+  const [interviewModalOpen, setInterviewModalOpen] = useState(false);
+  const [appToSchedule, setAppToSchedule] = useState(null);
 
   const handleUpdateStatus = async () => {
     if (!statusModalApp || !newAppStatus) return;
@@ -448,19 +458,39 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
 
   const exportToCSV = () => {
     if (!filteredApps || !filteredApps.length) return;
-    const headers = ['App ID', 'Candidate Name', 'Mobile', 'Email', 'Job Title', 'Company', 'Referred By (HR)', 'Team Leader', 'Status', 'Incentive', 'Date Applied'];
+    const headers = [
+      'App ID',
+      'Candidate Name',
+      'Mobile',
+      'Email',
+      'DOB / Qualification',
+      'City',
+      'Experience',
+      'Job Title',
+      'Company',
+      'Referred By (HR / Partner)',
+      'Team Leader',
+      'Payment',
+      'HR Incentive',
+      'Status',
+      'Date Applied'
+    ];
     const rows = filteredApps.map(app => [
       app.applicationNumber || app.id,
       app.candidateName,
       app.candidateMobile || 'N/A',
       app.candidateEmail || 'N/A',
+      app.candidateQualification || app.candidateDob || 'N/A',
+      app.candidateLocation || app.candidateDetails?.location || 'N/A',
+      app.candidateExperience || app.candidateDetails?.experience || 'N/A',
       app.jobTitle,
       app.companyName,
-      app.referringHrName || 'Direct',
+      app.isPartnerReferral && app.partnerName ? `${app.partnerName} (HR: ${app.referringHrName || 'N/A'})` : (app.referringHrName || 'Direct'),
       app.referringTlName || 'N/A',
+      `₹${getAppPaymentAmount(app)}`,
+      `₹${(Number(app.incentiveAmount) || 0).toLocaleString('en-IN')}`,
       app.status,
-      `₹${(Number(app.incentiveAmount) || 1000).toLocaleString('en-IN')}`,
-      app.appliedAt ? `${new Date(app.appliedAt).toLocaleDateString('en-IN')} ${new Date(app.appliedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}` : 'N/A'
+      app.appliedAt ? `${new Date(app.appliedAt).toLocaleDateString('en-GB')} ${new Date(app.appliedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}` : 'N/A'
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n');
@@ -811,6 +841,18 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           onClick={() => handleTabChange('interviews')}
         >
           <CalendarDays size={18} /> Interviews ({branchInterviews.length})
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'projects' ? 'active' : ''}`}
+          onClick={() => handleTabChange('projects')}
+          style={{
+            background: activeTab === 'projects' ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.14) 0%, rgba(16, 185, 129, 0.14) 100%)' : undefined,
+            color: activeTab === 'projects' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'projects' ? 700 : undefined
+          }}
+        >
+          <Briefcase size={18} color={activeTab === 'projects' ? '#2563eb' : undefined} /> Projects 🚀
         </button>
 
         <button
@@ -2780,7 +2822,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                     <option value="CRM Applied">↳ CRM Applied</option>
                     <option value="CRM Not Applied">↳ CRM Not Applied</option>
                     <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                    <option value="L1 Reject">↳ L1 Reject</option>
                     <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                    <option value="L2 Reject">↳ L2 Reject</option>
                     <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                   </optgroup>
                   <option value="selected">Selected</option>
@@ -2825,73 +2871,278 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               </div>
             </div>
 
+            {(['document submission', 'document submitted'].includes(String(appStatusFilter || '').toLowerCase()) ||
+              DOCUMENT_STAGE_STATUSES.some(st => st.toLowerCase() === String(appStatusFilter || '').toLowerCase())) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '12px 1.5rem', background: '#ecfeff', borderBottom: '1px solid #bae6fd', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0e7490', marginRight: '4px' }}>
+                  📄 Document Stage Breakdown:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAppStatusFilter('Document Submission')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '16px',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    border: '1px solid #06b6d4',
+                    cursor: 'pointer',
+                    background: ['document submission', 'document submitted'].includes(String(appStatusFilter || '').toLowerCase()) ? '#0891b2' : '#ffffff',
+                    color: ['document submission', 'document submitted'].includes(String(appStatusFilter || '').toLowerCase()) ? '#ffffff' : '#0e7490'
+                  }}
+                >
+                  All Submitted ({dateFilteredApps.filter(a => isApplicationDocumentSubmitted(a, branchInterviews)).length})
+                </button>
+                {DOCUMENT_STAGE_STATUSES.map(stage => {
+                  const stageCount = dateFilteredApps.filter(a => matchesDocumentStage(a.status, stage)).length;
+                  const active = String(appStatusFilter || '').toLowerCase() === stage.toLowerCase();
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      onClick={() => setAppStatusFilter(stage)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '16px',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        border: '1px solid #67e8f9',
+                        cursor: 'pointer',
+                        background: active ? '#0e7490' : '#ffffff',
+                        color: active ? '#ffffff' : '#0e7490'
+                      }}
+                    >
+                      {stage} ({stageCount})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+              <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
-                    <th style={{ padding: '12px 14px', textAlign: 'center', width: '56px' }}>S.No</th>
-                    <th style={{ padding: '12px 16px' }}>Candidate Name</th>
-                    <th style={{ padding: '12px 16px' }}>Contact</th>
-                    <th style={{ padding: '12px 16px' }}>Job Role & Company</th>
-                    <th style={{ padding: '12px 16px' }}>Referred By (HR / TL)</th>
-                    <th style={{ padding: '12px 16px' }}>Status</th>
-                    <th style={{ padding: '12px 16px' }}>Date Applied</th>
+                    <th style={{ padding: '12px 12px', textAlign: 'center' }}>S.No</th>
+                    <th style={{ padding: '12px 14px' }}>App ID</th>
+                    <th style={{ padding: '12px 14px', minWidth: '280px' }}>Candidate Details</th>
+                    <th style={{ padding: '12px 14px' }}>Applied Job</th>
+                    <th style={{ padding: '12px 14px' }}>Company</th>
+                    <th style={{ padding: '12px 14px' }}>Applied On</th>
+                    <th style={{ padding: '12px 14px' }}>HR Reference</th>
+                    <th style={{ padding: '12px 14px' }}>Payment</th>
+                    <th style={{ padding: '12px 14px' }}>HR Incentive</th>
+                    <th style={{ padding: '12px 14px' }}>Status</th>
+                    <th style={{ padding: '12px 14px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredApps.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan="11" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                         No matching candidate applications found for this branch.
                       </td>
                     </tr>
                   ) : (
-                    filteredApps.map((app, idx) => (
-                      <tr key={app.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
-                          {idx + 1}
-                        </td>
-                        <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0f172a' }}>
-                          {app.candidateName}
-                        </td>
-                        <td style={{ padding: '14px 16px', color: '#475569' }}>
-                          <div>{app.candidateEmail}</div>
-                          {app.candidateMobile && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '2px' }}>{app.candidateMobile}</div>}
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 600, color: '#0f172a' }}>{app.jobTitle}</div>
-                          <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>{app.companyName}</div>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 700, color: '#0284c7' }}>HR: {app.referringHrName}</div>
-                          {app.referringTlName && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>TL: {app.referringTlName}</div>}
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span
-                            onClick={() => { setStatusModalApp(app); setNewAppStatus(app.status || 'Applied'); }}
-                            style={{
-                              cursor: 'pointer',
-                              padding: '4px 10px',
-                              borderRadius: '20px',
+                    filteredApps.map((app, idx) => {
+                      const bankTheme = getBankBrandTheme(app.companyName);
+                      const paymentAmt = getAppPaymentAmount(app);
+                      const resumeLink = app.candidateResumeUrl || app.resumeUrl || app.candidateDetails?.resumeUrl || '';
+                      const candDob = app.candidateQualification || app.candidateDob || app.candidateDetails?.qualification || 'N/A';
+                      const candCity = app.candidateLocation || app.candidateDetails?.location || 'N/A';
+                      const candExp = app.candidateExperience || app.candidateDetails?.experience || 'N/A';
+
+                      return (
+                        <tr key={app.id} style={{ borderBottom: '1px solid #f1f5f9', verticalAlign: 'top' }}>
+                          <td style={{ padding: '14px 12px', fontWeight: 700, color: '#64748b', textAlign: 'center' }}>
+                            {idx + 1}
+                          </td>
+                          <td style={{ padding: '14px 12px', fontWeight: 700, color: '#2563eb', whiteSpace: 'nowrap' }}>
+                            {app.applicationNumber || app.id}
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '1rem', marginBottom: '6px' }}>
+                              {app.candidateName}
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.8rem' }}>
+                              <div style={{ color: '#047857', background: '#d1fae5', padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                                📱 {app.candidateMobile || 'N/A'}
+                              </div>
+                              <div style={{ color: '#1d4ed8', background: '#dbeafe', padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600, wordBreak: 'break-all' }}>
+                                ✉️ {app.candidateEmail || 'N/A'}
+                              </div>
+                              <div style={{ color: '#b45309', background: '#fef3c7', padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                                🎂 DOB: {candDob}
+                              </div>
+                              <div style={{ color: '#6d28d9', background: '#f3e8ff', padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                                🏙️ City: {candCity}
+                              </div>
+                              <div style={{ color: '#be185d', background: '#fce7f3', padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600, gridColumn: 'span 2' }}>
+                                💼 Experience: {candExp}
+                              </div>
+                            </div>
+                            {resumeLink && (
+                              <a
+                                href={resumeLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  fontSize: '0.78rem',
+                                  color: '#2563eb',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  marginTop: '8px',
+                                  fontWeight: 600,
+                                  padding: '4px 8px',
+                                  background: '#eff6ff',
+                                  borderRadius: '6px',
+                                  textDecoration: 'none'
+                                }}
+                              >
+                                <FileText size={14} /> View Resume
+                              </a>
+                            )}
+                          </td>
+                          <td style={{ padding: '14px 12px', fontWeight: 600, color: '#0f172a', minWidth: '145px' }}>
+                            {app.jobTitle}
+                          </td>
+                          <td style={{ padding: '14px 12px' }}>
+                            <span style={{
                               fontSize: '0.78rem',
                               fontWeight: 700,
-                              background: String(app.status || '').toLowerCase() === 'joined manipal' ? '#dcfce7' : (['selected', 'joined'].includes(String(app.status || '').toLowerCase()) ? '#ecfdf5' : '#eff6ff'),
-                              color: String(app.status || '').toLowerCase() === 'joined manipal' ? '#047857' : (['selected', 'joined'].includes(String(app.status || '').toLowerCase()) ? '#059669' : '#1e40af'),
-                              border: String(app.status || '').toLowerCase() === 'joined manipal' ? '1px solid #86efac' : 'none',
+                              color: bankTheme.color,
+                              background: bankTheme.bg,
+                              border: `1px solid ${bankTheme.border}`,
+                              padding: '3px 8px',
+                              borderRadius: '6px',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px'
-                            }}
-                            title="Click to update status"
-                          >
-                            {app.status === 'Joined Manipal' ? '🎓 Joined Manipal' : (app.status || 'Applied')} ✎
-                          </span>
-                        </td>
-                        <td style={{ padding: '14px 16px', color: '#94a3b8', fontSize: '0.85rem' }}>
-                          {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString() : 'Recent'}
-                        </td>
-                      </tr>
-                    ))
+                            }}>
+                              {app.companyName}
+                            </span>
+                          </td>
+                          <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: 600, color: '#1e293b' }}>
+                              {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-GB') : '-'}
+                            </div>
+                            {app.appliedAt && (
+                              <div style={{ fontSize: '0.76rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px', fontWeight: 500 }}>
+                                <Clock size={12} color="#94a3b8" />
+                                {new Date(app.appliedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '14px 12px', minWidth: '145px' }}>
+                            {app.referredBy ? (
+                              <div>
+                                <div style={{ fontWeight: 700, color: '#2563eb', fontSize: '0.84rem' }}>
+                                  <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '4px' }}>
+                                    {app.isPartnerReferral ? 'Partner:' : 'HR:'}
+                                  </span>
+                                  {app.isPartnerReferral ? (app.partnerName || app.referringHrName || 'Partner') : (app.referringHrName || app.referredBy)}
+                                </div>
+                                {app.isPartnerReferral && app.referringHrName && (
+                                  <div style={{ fontSize: '0.75rem', color: '#4f46e5', fontWeight: 700, marginTop: '2px' }}>
+                                    <span style={{ color: '#6b7280', fontWeight: 600 }}>HR: </span>
+                                    {app.referringHrName}
+                                  </div>
+                                )}
+                                <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '1px' }}>
+                                  {app.referredBy}
+                                </div>
+                                {app.referringTlName && (
+                                  <div style={{ fontSize: '0.73rem', color: '#475569', fontWeight: 600, marginTop: '2px' }}>
+                                    TL: {app.referringTlName}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: '0.84rem', fontStyle: 'italic' }}>Direct</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '14px 12px' }}>
+                            <div style={{ fontWeight: 700, color: paymentAmt > 100 ? '#10b981' : '#f59e0b', fontSize: '0.88rem' }}>
+                              ₹{paymentAmt}
+                            </div>
+                            {app.paymentId && (
+                              <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px', wordBreak: 'break-all', maxWidth: '105px' }}>
+                                {String(app.paymentId).replace('FREE_TEST_', 'Free-')}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '14px 12px' }}>
+                            {app.referredBy ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                <div style={{ fontWeight: 700, color: (app.incentiveAmount || 0) > 0 ? '#10b981' : '#64748b', fontSize: '0.88rem' }}>
+                                  ₹{app.incentiveAmount || 0}
+                                </div>
+                                {(app.incentiveAmount || 0) > 0 && (
+                                  <span style={{
+                                    background: app.incentiveStatus === 'Paid' ? '#10b981' : '#fef08a',
+                                    color: app.incentiveStatus === 'Paid' ? '#fff' : '#854d0e',
+                                    borderRadius: '6px',
+                                    padding: '2px 7px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    width: 'fit-content'
+                                  }}>
+                                    {app.incentiveStatus === 'Paid' ? 'Paid ✓' : 'Pending'}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: '0.84rem' }}>-</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '14px 12px' }}>
+                            <div>{getApplicationStatusBadge(app.status, app)}</div>
+                            {(app.followUpAssignedName || app.followUpStatus) && (
+                              <div style={{ marginTop: '4px', fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '2px 5px', fontWeight: 600 }}>
+                                🎧 {app.followUpAssignedName || 'Follow-up HR'}: <strong style={{ color: '#047857' }}>{app.followUpStatus || 'Assigned'}</strong>
+                              </div>
+                            )}
+                            {app.hasMultipleHrApplications && (
+                              <div
+                                title={`Multiple HR links: ${(app.multiHrNames || []).join(', ')}`}
+                                style={{ marginTop: '4px', fontSize: '0.72rem', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '6px', padding: '3px 7px', fontWeight: 800 }}
+                              >
+                                👑 Owner: {app.ownerHrName || app.ownerHrCode}{app.ownerHrCode ? ` (${app.ownerHrCode})` : ''}
+                                {Array.isArray(app.multiHrNames) && app.multiHrNames.length > 1 ? ` • ${app.multiHrNames.length} HRs` : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <div style={{ display: 'flex', gap: '6px', flexDirection: 'column', minWidth: '125px' }}>
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                style={{ padding: '5px 10px', fontSize: '0.76rem', borderRadius: '6px', cursor: 'pointer' }}
+                                onClick={() => {
+                                  setStatusModalApp(app);
+                                  setNewAppStatus(app.status || 'Applied');
+                                  setRejectionReason(app.rejectionReason || '');
+                                }}
+                              >
+                                Update Status
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                style={{ padding: '5px 10px', fontSize: '0.76rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontWeight: 600, cursor: 'pointer' }}
+                                onClick={() => {
+                                  setAppToSchedule(app);
+                                  setInterviewModalOpen(true);
+                                }}
+                              >
+                                <Calendar size={12} /> Schedule Interview
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -3263,6 +3514,13 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
               </div>
             </div>
           </div>
+        ) : activeTab === 'projects' ? (
+          <ProjectsManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="branch_manager"
+            lockedBranch={currentUser?.branch || ''}
+          />
         ) : activeTab === 'it_projects' ? (
           /* TAB 6: IT TEAM & PROJECTS WITH EMAIL PROOF & COUNTDOWN */
           <BranchItProjectsTab API_URL={API_URL} currentUser={currentUser} />
@@ -3498,7 +3756,11 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
                     <option value="CRM Applied">↳ CRM Applied</option>
                     <option value="CRM Not Applied">↳ CRM Not Applied</option>
                     <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                    <option value="L1 Reject">↳ L1 Reject</option>
                     <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                    <option value="L2 Reject">↳ L2 Reject</option>
                     <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                   </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
@@ -3654,6 +3916,19 @@ export default function BranchManagerDashboard({ API_URL, currentUser, sidebarOp
           </div>
         </div>
       )}
+      <ScheduleInterviewModal
+        isOpen={interviewModalOpen}
+        onClose={() => {
+          setInterviewModalOpen(false);
+          setAppToSchedule(null);
+        }}
+        application={appToSchedule}
+        API_URL={API_URL}
+        onScheduledSuccess={() => {
+          fetchOverview();
+          fetchInterviews();
+        }}
+      />
     </div>
   );
 }

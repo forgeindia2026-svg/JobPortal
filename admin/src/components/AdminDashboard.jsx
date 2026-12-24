@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 
 import JobFormModal from './JobFormModal';
-import { buildGroupedSheetSections, exportGroupedApplicationsExcel, exportGroupedApplicationsPdf } from '../utils/groupedSheetExport';
+import FicTrainingOfferModal from './FicTrainingOfferModal';
+import { buildGroupedSheetSections, getGroupedSheetBranches, exportGroupedApplicationsExcel, exportGroupedApplicationsPdf } from '../utils/groupedSheetExport';
 import CategoryFormModal from './CategoryFormModal';
 import CompanyFormModal from './CompanyFormModal';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
@@ -31,6 +32,7 @@ import AssetsManager from './AssetsManager';
 import HrAttendanceSalaryManager from './HrAttendanceSalaryManager';
 import OfficeExpensesManager from './OfficeExpensesManager';
 import ItTeamAdminManager from './ItTeamAdminManager';
+import ProjectsManager from './ProjectsManager';
 import TlDailyReportManager from './TlDailyReportManager';
 import HrDailyReportManager from './HrDailyReportManager';
 import WfhHrManager from './WfhHrManager';
@@ -856,6 +858,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   const [copiedClientId, setCopiedClientId] = useState(null);
 
   const [jobModalOpen, setJobModalOpen] = useState(false);
+  const [ficOfferModalOpen, setFicOfferModalOpen] = useState(false);
   const [jobToEdit, setJobToEdit] = useState(null);
   const [adminJobTagFilter, setAdminJobTagFilter] = useState('all'); // 'all' | 'Manipal' | 'Cracket' | 'unset'
   
@@ -1037,7 +1040,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     { value: 'CRM Applied', label: '  ↳ CRM Applied' },
     { value: 'CRM Not Applied', label: '  ↳ CRM Not Applied' },
     { value: 'L1 Finished', label: '  ↳ L1 Finished' },
+    { value: 'L1 Result Waiting', label: '  ↳ L1 Result Waiting' },
+    { value: 'L1 Reject', label: '  ↳ L1 Reject' },
     { value: 'L2 Finished', label: '  ↳ L2 Finished' },
+    { value: 'L2 Result Waiting', label: '  ↳ L2 Result Waiting' },
+    { value: 'L2 Reject', label: '  ↳ L2 Reject' },
     { value: 'Enrollment Waiting', label: '  ↳ Enrollment Waiting' },
     { value: 'Enrollment', label: '📝 Enrollment' },
     { value: 'Selected', label: 'Selected' },
@@ -2819,6 +2826,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
   };
 
   const [groupedSheetModalFormat, setGroupedSheetModalFormat] = useState(null); // null | 'excel' | 'pdf'
+  const [groupedBranchTagFilter, setGroupedBranchTagFilter] = useState('all'); // 'all' | 'Manipal' | 'Cracket'
 
   const getGroupedSheetMeta = (tagFilter = 'all') => {
     let dateSuffix = new Date().toISOString().split('T')[0];
@@ -2830,7 +2838,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
     return { hrs, allAgents, jobs, availableBranches, dateSuffix, tagFilter };
   };
 
-  const runGroupedSheetExport = (format, tagFilter = 'all') => {
+  const runGroupedSheetExport = (format, tagFilter = 'all', { branchFilter = '', separateBranches = false } = {}) => {
     const triggerDownload = (metaObj) => {
       if (format === 'excel') {
         exportGroupedApplicationsExcel(filteredApplications, metaObj);
@@ -2838,6 +2846,49 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         exportGroupedApplicationsPdf(filteredApplications, metaObj);
       }
     };
+
+    if (separateBranches) {
+      const branches = getGroupedSheetBranches(filteredApplications, {
+        ...getGroupedSheetMeta(tagFilter),
+        tagFilter,
+      });
+      if (!branches.length) {
+        alert('No branch applications found for the selected option.');
+        return;
+      }
+      branches.forEach((b, idx) => {
+        const metaObj = {
+          ...getGroupedSheetMeta(tagFilter),
+          keepBranchGrouping: true,
+          includeHrName: true,
+          branchFilter: b.branchLabel,
+        };
+        if (idx === 0) {
+          triggerDownload(metaObj);
+        } else {
+          setTimeout(() => triggerDownload(metaObj), idx * 500);
+        }
+      });
+      setGroupedSheetModalFormat(null);
+      return;
+    }
+
+    if (branchFilter) {
+      const metaObj = {
+        ...getGroupedSheetMeta(tagFilter),
+        keepBranchGrouping: true,
+        includeHrName: true,
+        branchFilter,
+      };
+      const sections = buildGroupedSheetSections(filteredApplications, metaObj);
+      if (!sections.length) {
+        alert(`No applications found for ${branchFilter}.`);
+        return;
+      }
+      triggerDownload(metaObj);
+      setGroupedSheetModalFormat(null);
+      return;
+    }
 
     if (tagFilter === 'all') {
       const candidates = [
@@ -4516,6 +4567,18 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           }}
         >
           <FileText size={18} color={activeTab === 'it_team_reports' ? '#2563eb' : undefined} /> IT Team Reports 👨‍💻
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === 'projects' ? 'active' : ''}`}
+          onClick={() => handleTabChange('projects')}
+          style={{
+            background: activeTab === 'projects' ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.14) 0%, rgba(16, 185, 129, 0.14) 100%)' : undefined,
+            color: activeTab === 'projects' ? '#2563eb' : undefined,
+            fontWeight: activeTab === 'projects' ? 700 : undefined
+          }}
+        >
+          <FolderTree size={18} color={activeTab === 'projects' ? '#2563eb' : undefined} /> Projects 🚀
         </button>
 
         <button
@@ -6203,7 +6266,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                             <Building2 size={24} color="#94a3b8" />
                           )}
                         </td>
-                        <td style={{ fontWeight: 700 }}>{comp.name}</td>
+                        <td style={{ fontWeight: 700 }}>
+                          <div>{comp.name}</div>
+                          {Array.isArray(comp.galleryPhotos) && comp.galleryPhotos.length > 0 && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#2563eb', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 7px', borderRadius: '999px', display: 'inline-block', marginTop: '3px' }}>
+                              📸 {comp.galleryPhotos.length} Photos
+                            </span>
+                          )}
+                        </td>
                         <td>{cat ? cat.name : 'Uncategorized'}</td>
                         <td>
                           {comp.website ? (
@@ -6249,9 +6319,31 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <h2 style={{ fontSize: '1.5rem', color: '#0f172a' }}>Dynamic Job Openings</h2>
                 <p style={{ color: '#64748b', fontSize: '0.9rem' }}>Create, publish, and configure requirements for recruitment posts.</p>
               </div>
-              <button className="btn-primary" onClick={() => { setJobToEdit(null); setJobModalOpen(true); }}>
-                <Plus size={16} /> Create New Job
-              </button>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setFicOfferModalOpen(true)}
+                  style={{
+                    background: 'linear-gradient(135deg, #ea580c, #c2410c)',
+                    color: '#ffffff',
+                    border: 'none',
+                    padding: '9px 16px',
+                    borderRadius: '10px',
+                    fontWeight: 800,
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    boxShadow: '0 4px 12px rgba(234, 88, 12, 0.25)'
+                  }}
+                >
+                  <Gift size={16} /> FIC Training Offers ({jobs.filter(j => j.ficTrainingOfferEnabled && j.ficTrainingOfferFee).length})
+                </button>
+                <button className="btn-primary" onClick={() => { setJobToEdit(null); setJobModalOpen(true); }}>
+                  <Plus size={16} /> Create New Job
+                </button>
+              </div>
             </div>
 
             {/* Admin-Only Manipal / Cracket Filter Pills */}
@@ -10791,6 +10883,14 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
           />
         )}
 
+        {activeTab === 'projects' && (
+          <ProjectsManager
+            API_URL={API_URL}
+            currentUser={currentUser}
+            userRole="admin"
+          />
+        )}
+
         {activeTab === 'tl_reports' && (
           <TlDailyReportManager
             API_URL={API_URL}
@@ -13076,6 +13176,15 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         onSaveSuccess={fetchAllData}
       />
 
+      <FicTrainingOfferModal
+        isOpen={ficOfferModalOpen}
+        onClose={() => setFicOfferModalOpen(false)}
+        jobs={jobs}
+        categories={categories}
+        API_URL={API_URL}
+        onUpdated={fetchAllData}
+      />
+
       <ItTrainingModal
         isOpen={itModalOpen}
         onClose={() => {
@@ -13137,7 +13246,11 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                     <option value="CRM Applied">↳ CRM Applied</option>
                     <option value="CRM Not Applied">↳ CRM Not Applied</option>
                     <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                    <option value="L1 Reject">↳ L1 Reject</option>
                     <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                    <option value="L2 Reject">↳ L2 Reject</option>
                     <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                   </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
@@ -13798,34 +13911,40 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
         </div>
       )}
 
-      {/* Grouped Sheet Process Picker Modal (Manipal / Cracket / All) */}
+      {/* Grouped Sheet Process Picker Modal (Manipal / Cracket / Branch-Wise Separate) */}
       {groupedSheetModalFormat && (() => {
         const manipalSecs = buildGroupedSheetSections(filteredApplications, getGroupedSheetMeta('Manipal'));
         const cracketSecs = buildGroupedSheetSections(filteredApplications, getGroupedSheetMeta('Cracket'));
         const countRows = (secs) => secs.reduce((s, sec) => s + sec.banks.reduce((bs, b) => bs + b.rows.length, 0), 0);
         const manipalCount = countRows(manipalSecs);
         const cracketCount = countRows(cracketSecs);
+        const branchOptions = getGroupedSheetBranches(filteredApplications, {
+          ...getGroupedSheetMeta(groupedBranchTagFilter),
+          tagFilter: groupedBranchTagFilter,
+        });
+        const isPdfMode = groupedSheetModalFormat === 'pdf';
+        const fileExtLabel = isPdfMode ? 'PDF' : 'Excel';
         return (
           <div className="modal-overlay" onClick={() => setGroupedSheetModalFormat(null)}>
-            <div className="modal-content animate-fade" style={{ maxWidth: '420px', borderRadius: '16px', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-              <div className="modal-header" style={{ background: groupedSheetModalFormat === 'pdf' ? 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)' : 'linear-gradient(135deg, #047857 0%, #059669 100%)', color: '#fff', padding: '1rem 1.25rem' }}>
+            <div className="modal-content animate-fade" style={{ maxWidth: '500px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', borderRadius: '16px', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+              <div className="modal-header" style={{ background: isPdfMode ? 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)' : 'linear-gradient(135deg, #047857 0%, #059669 100%)', color: '#fff', padding: '1rem 1.25rem' }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#fff' }}>
-                    {groupedSheetModalFormat === 'pdf' ? '📄 Download Grouped PDF Sheet' : '📊 Download Grouped Excel Sheet'}
+                    {isPdfMode ? '📄 Download Grouped PDF Sheet' : '📊 Download Grouped Excel Sheet'}
                   </h3>
                   <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'rgba(255,255,255,0.88)' }}>
-                    Manipal: App No • Status | Cracket: Status (No App No) | Branch-Wise: HR Name • Status
+                    Manipal • Cracket • Branch-Wise Separate {fileExtLabel} Downloads
                   </p>
                 </div>
                 <button onClick={() => setGroupedSheetModalFormat(null)} style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', border: 'none', borderRadius: '50%', padding: '5px', cursor: 'pointer' }}>
                   <XCircle size={18} />
                 </button>
               </div>
-              <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
                 <button
                   type="button"
                   onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'Manipal')}
-                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1e3a8a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1e3a8a', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                 >
                   <span>🏛️ Manipal Only Sheet</span>
                   <span style={{ background: '#1d4ed8', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{manipalCount}</span>
@@ -13833,7 +13952,7 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <button
                   type="button"
                   onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'Cracket')}
-                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#4c1d95', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#4c1d95', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                 >
                   <span>⚡ Cracket Only Sheet</span>
                   <span style={{ background: '#7c3aed', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem' }}>{cracketCount}</span>
@@ -13841,16 +13960,117 @@ export default function AdminDashboard({ API_URL, currentUser, onUpdateUser, sid
                 <button
                   type="button"
                   onClick={() => runGroupedSheetExport(groupedSheetModalFormat, 'all')}
-                  style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left', gap: '8px' }}
+                  style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left', gap: '8px' }}
                 >
                   <div>
-                    <div>🏢 Branch-Wise (Manipal & Cracket Separate)</div>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', marginTop: '2px' }}>
-                      Branch • HR Name • Status (downloads Manipal & Cracket separately)
+                    <div>🏢 Branch-Wise (Manipal & Cracket Combined)</div>
+                    <div style={{ fontSize: '0.71rem', fontWeight: 600, color: '#64748b', marginTop: '2px' }}>
+                      Downloads 1 combined Manipal + 1 combined Cracket file
                     </div>
                   </div>
                   <span style={{ background: '#0f172a', color: '#fff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.78rem', flexShrink: 0 }}>{filteredApplications.length}</span>
                 </button>
+
+                {/* Separate PDF / Excel Per Branch Section */}
+                <div style={{ marginTop: '4px', padding: '12px', borderRadius: '12px', border: '1.5px solid #fed7aa', background: '#fff7ed', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#9a3412' }}>
+                        📑 Branch-Wise Separate {fileExtLabel} Option
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#b45309', fontWeight: 600 }}>
+                        Download individual {fileExtLabel} files per branch
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      {[
+                        { key: 'all', label: 'All' },
+                        { key: 'Manipal', label: 'Manipal' },
+                        { key: 'Cracket', label: 'Cracket' },
+                      ].map(opt => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setGroupedBranchTagFilter(opt.key)}
+                          style={{
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            border: groupedBranchTagFilter === opt.key ? 'none' : '1px solid #fdba74',
+                            background: groupedBranchTagFilter === opt.key ? '#ea580c' : '#ffffff',
+                            color: groupedBranchTagFilter === opt.key ? '#ffffff' : '#9a3412',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={branchOptions.length === 0}
+                    onClick={() => runGroupedSheetExport(groupedSheetModalFormat, groupedBranchTagFilter, { separateBranches: true })}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '9px',
+                      border: 'none',
+                      background: branchOptions.length === 0 ? '#cbd5e1' : 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
+                      color: '#ffffff',
+                      fontWeight: 800,
+                      fontSize: '0.86rem',
+                      cursor: branchOptions.length === 0 ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <span>⬇️ Download Separate {fileExtLabel} for All Branches</span>
+                    <span style={{ background: 'rgba(255,255,255,0.22)', padding: '2px 9px', borderRadius: '999px', fontSize: '0.75rem' }}>
+                      {branchOptions.length} files
+                    </span>
+                  </button>
+
+                  {branchOptions.length > 0 ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))', gap: '7px' }}>
+                      {branchOptions.map(br => (
+                        <button
+                          key={br.branchLabel}
+                          type="button"
+                          onClick={() => runGroupedSheetExport(groupedSheetModalFormat, groupedBranchTagFilter, { branchFilter: br.branchLabel })}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            border: '1px solid #fdba74',
+                            background: '#ffffff',
+                            color: '#7c2d12',
+                            fontWeight: 700,
+                            fontSize: '0.8rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            📄 {br.branchLabel}
+                          </span>
+                          <span style={{ background: '#ffedd5', color: '#9a3412', padding: '1px 7px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800, flexShrink: 0 }}>
+                            {br.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '0.76rem', color: '#b45309', fontWeight: 600, textAlign: 'center', padding: '4px 0' }}>
+                      No branches found for {groupedBranchTagFilter}.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>

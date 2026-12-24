@@ -290,6 +290,29 @@ async function resolveHrUser(hrId) {
 
 const checkDailyReportSubmissionStatus = sharedCheckDailyReportSubmissionStatus;
 
+async function clearPriorAutoLogoutPenalties(idCandidates, upToDate, nowIso = new Date().toISOString()) {
+  if (!Array.isArray(idCandidates) || idCandidates.length === 0 || !upToDate) return;
+  await Promise.all([
+    AttendanceModel.updateMany(
+      {
+        hrId: { $in: idCandidates },
+        autoLoggedOut: true,
+        date: { $gte: AUTO_LOGOUT_EFFECTIVE_DATE, $lte: upToDate },
+        penaltyCleared: { $ne: true }
+      },
+      { $set: { penaltyCleared: true, penaltyAppliedDate: upToDate, updatedAt: nowIso } }
+    ),
+    AttendanceUnlockRequestModel.updateMany(
+      {
+        hrId: { $in: idCandidates },
+        autoLogoutDate: { $lte: upToDate },
+        status: { $in: ['approved', 'pending_bm', 'pending_admin'] }
+      },
+      { $set: { status: 'consumed', consumedDate: upToDate, consumedAt: nowIso, updatedAt: nowIso } }
+    )
+  ]);
+}
+
 async function getEmployeeAutoLogoutLockState(idCandidates, todayDate) {
   const istNow = getIstNowInfo();
   const isAfter1PmIst = istNow.hour >= HALF_DAY_UNLOCK_IST_HOUR;
@@ -302,6 +325,29 @@ async function getEmployeeAutoLogoutLockState(idCandidates, todayDate) {
   }).sort({ date: -1 }).lean();
 
   if (!unresolvedAutoLogout) {
+    return {
+      isLocked: false,
+      canCheckInNow: true,
+      isAfter1PmIst,
+      halfDayStartTimeLabel: '1:00 PM IST',
+      autoLogoutDate: '',
+      autoLogoutAttendanceId: '',
+      autoLogoutReportSubmitted: null,
+      unlockRequest: null,
+      lockReason: ''
+    };
+  }
+
+  // If the employee already completed a clean working day AFTER that auto-logout date, auto-clear stale lock
+  const laterCleanDay = await AttendanceModel.findOne({
+    hrId: { $in: idCandidates },
+    date: { $gt: unresolvedAutoLogout.date, $lt: todayDate },
+    autoLoggedOut: { $ne: true },
+    status: { $in: ['Present', 'Half Day', 'Work From Home'] }
+  }).select('id date').lean();
+
+  if (laterCleanDay) {
+    await clearPriorAutoLogoutPenalties(idCandidates, laterCleanDay.date, new Date().toISOString());
     return {
       isLocked: false,
       canCheckInNow: true,
@@ -1143,6 +1189,8 @@ router.post('/attendance/manual', async (req, res) => {
       if (diff > 0) totalMinutes = diff;
     }
 
+    const resolvedManualStatus = status || 'Present';
+    const clearAutoFlag = ['Present', 'Half Day', 'Work From Home'].includes(resolvedManualStatus);
     const updated = await AttendanceModel.findOneAndUpdate(
       { hrId: canonicalHrId, date },
       {
@@ -1154,7 +1202,8 @@ router.post('/attendance/manual', async (req, res) => {
           branch: normalizeBranchName(hrUser?.branch || ''),
           date,
           month,
-          status: status || 'Present',
+          status: resolvedManualStatus,
+          ...(clearAutoFlag ? { autoLoggedOut: false, penaltyCleared: true } : {}),
           checkInAt: checkInAt !== undefined ? checkInAt : nowIso,
           checkOutAt: checkOutAt !== undefined ? checkOutAt : '',
           ...(totalMinutes > 0 ? { totalMinutes } : {}),
@@ -1171,6 +1220,11 @@ router.post('/attendance/manual', async (req, res) => {
       { upsert: true, new: true }
     );
 
+    if (clearAutoFlag) {
+      const clearIds = Array.from(new Set([canonicalHrId, String(hrId), hrUser?._id ? String(hrUser._id) : '', hrUser?.referralCode].filter(Boolean)));
+      await clearPriorAutoLogoutPenalties(clearIds, date, nowIso);
+    }
+
     res.json({ success: true, record: updated });
   } catch (err) {
     console.error('Manual attendance error:', err);
@@ -1185,7 +1239,13 @@ router.put('/attendance/:id', async (req, res) => {
     const record = await AttendanceModel.findOne(buildIdQuery(req.params.id));
     if (!record) return res.status(404).json({ error: 'Attendance record not found.' });
 
-    if (status) record.status = status;
+    if (status) {
+      record.status = status;
+      if (['Present', 'Half Day', 'Work From Home'].includes(status)) {
+        record.autoLoggedOut = false;
+        record.penaltyCleared = true;
+      }
+    }
     if (note !== undefined) record.note = note;
     if (checkInAt !== undefined) record.checkInAt = checkInAt;
     if (checkOutAt !== undefined) record.checkOutAt = checkOutAt;
@@ -1193,9 +1253,15 @@ router.put('/attendance/:id', async (req, res) => {
       const diff = Math.round((new Date(record.checkOutAt).getTime() - new Date(record.checkInAt).getTime()) / 60000);
       if (!isNaN(diff) && diff >= 0) record.totalMinutes = diff;
     }
+    const nowIso = new Date().toISOString();
     record.updatedBy = updatedBy || 'Admin';
-    record.updatedAt = new Date().toISOString();
+    record.updatedAt = nowIso;
     await record.save();
+    if (['Present', 'Half Day', 'Work From Home'].includes(record.status)) {
+      const hrUser = await resolveHrUser(record.hrId);
+      const clearIds = Array.from(new Set([record.hrId, hrUser?.id, hrUser?._id ? String(hrUser._id) : '', hrUser?.referralCode].filter(Boolean)));
+      await clearPriorAutoLogoutPenalties(clearIds, record.date, nowIso);
+    }
     res.json({ success: true, record });
   } catch (err) {
     console.error('Error updating attendance:', err);
@@ -1489,13 +1555,16 @@ router.post('/salary/save', async (req, res) => {
 // 3. OFFICE EXPENSES ROUTES
 // ==========================================
 
-// GET /api/hr-ops/expenses?month=YYYY-MM&branch=all&status=all&addedById=...
+// GET /api/hr-ops/expenses?month=YYYY-MM&branch=all&status=all&entryType=all&addedById=...
 router.get('/expenses', async (req, res) => {
   try {
-    const { month, branch, status, addedById, category } = req.query;
+    const { month, branch, status, addedById, category, entryType } = req.query;
     const allExpenses = await ExpenseModel.find({}).sort({ expenseDate: -1, createdAt: -1 }).lean();
 
-    let filtered = allExpenses;
+    let filtered = allExpenses.map((e) => ({
+      ...e,
+      entryType: String(e.entryType || 'expense').toLowerCase() === 'income' ? 'income' : 'expense'
+    }));
     if (month && String(month).toLowerCase() !== 'all') {
       filtered = filtered.filter((e) => e.month === month || String(e.expenseDate || '').startsWith(month));
     }
@@ -1509,11 +1578,22 @@ router.get('/expenses', async (req, res) => {
     if (category && String(category).toLowerCase() !== 'all') {
       filtered = filtered.filter((e) => String(e.category || '').toLowerCase() === String(category).toLowerCase());
     }
+    if (entryType && String(entryType).toLowerCase() !== 'all') {
+      const wantedType = String(entryType).toLowerCase() === 'income' ? 'income' : 'expense';
+      filtered = filtered.filter((e) => e.entryType === wantedType);
+    }
     if (addedById) {
       filtered = filtered.filter((e) => e.addedById === addedById);
     }
 
-    const totalAmount = filtered.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const incomeEntries = filtered.filter((e) => e.entryType === 'income' && e.status !== 'Rejected');
+    const expenseEntries = filtered.filter((e) => e.entryType !== 'income' && e.status !== 'Rejected');
+
+    const totalIncome = incomeEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const totalExpense = expenseEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const netBalance = totalIncome - totalExpense;
+
+    const totalAmount = totalExpense;
     const approvedAmount = filtered
       .filter((e) => ['Approved', 'Paid'].includes(e.status))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
@@ -1528,6 +1608,11 @@ router.get('/expenses', async (req, res) => {
       expenses: filtered,
       stats: {
         count: filtered.length,
+        incomeCount: incomeEntries.length,
+        expenseCount: expenseEntries.length,
+        totalIncome,
+        totalExpense,
+        netBalance,
         totalAmount,
         approvedAmount,
         pendingAmount,
@@ -1545,6 +1630,7 @@ router.get('/expenses', async (req, res) => {
 router.post('/expenses', async (req, res) => {
   try {
     const {
+      entryType,
       title,
       category,
       amount,
@@ -1560,9 +1646,10 @@ router.post('/expenses', async (req, res) => {
     } = req.body;
 
     if (!title || !amount) {
-      return res.status(400).json({ error: 'Expense title and amount are required.' });
+      return res.status(400).json({ error: 'Title and amount are required.' });
     }
 
+    const normalizedType = String(entryType || 'expense').toLowerCase() === 'income' ? 'income' : 'expense';
     const { date: todayDate } = getIstDateInfo();
     const finalDate = expenseDate || todayDate;
     const finalMonth = String(finalDate).slice(0, 7);
@@ -1572,8 +1659,9 @@ router.post('/expenses', async (req, res) => {
 
     const doc = await ExpenseModel.create({
       id: `exp_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      entryType: normalizedType,
       title: String(title).trim(),
-      category: category || 'Office Supplies',
+      category: category || (normalizedType === 'income' ? 'Candidate Fee' : 'Office Supplies'),
       amount: Math.max(0, Number(amount) || 0),
       expenseDate: finalDate,
       month: finalMonth,
@@ -1592,8 +1680,10 @@ router.post('/expenses', async (req, res) => {
     });
 
     if (!isAdminOrBm) {
+      const emoji = normalizedType === 'income' ? '💰' : '🧾';
+      const label = normalizedType === 'income' ? 'Office Income' : 'Office Expense';
       sendAdminPushNotification({
-        title: `🧾 New Office Expense: ₹${doc.amount}`,
+        title: `${emoji} New ${label}: ₹${doc.amount}`,
         body: `${doc.title} (${doc.category}) by ${doc.addedByName}${doc.branch ? ` • ${doc.branch}` : ''}`,
         data: {
           type: 'office_expense',
@@ -1606,7 +1696,7 @@ router.post('/expenses', async (req, res) => {
     res.status(201).json({ success: true, expense: doc });
   } catch (err) {
     console.error('Error creating expense:', err);
-    res.status(500).json({ error: 'Failed to add expense.' });
+    res.status(500).json({ error: 'Failed to add entry.' });
   }
 });
 
@@ -1614,9 +1704,10 @@ router.post('/expenses', async (req, res) => {
 router.put('/expenses/:id', async (req, res) => {
   try {
     const expense = await ExpenseModel.findOne(buildIdQuery(req.params.id));
-    if (!expense) return res.status(404).json({ error: 'Expense not found.' });
+    if (!expense) return res.status(404).json({ error: 'Entry not found.' });
 
     const {
+      entryType,
       title,
       category,
       amount,
@@ -1630,6 +1721,9 @@ router.put('/expenses/:id', async (req, res) => {
       rejectionReason
     } = req.body;
 
+    if (entryType !== undefined) {
+      expense.entryType = String(entryType).toLowerCase() === 'income' ? 'income' : 'expense';
+    }
     if (title !== undefined) expense.title = String(title).trim();
     if (category !== undefined) expense.category = category;
     if (amount !== undefined) expense.amount = Math.max(0, Number(amount) || 0);

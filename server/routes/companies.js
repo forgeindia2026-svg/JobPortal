@@ -1,6 +1,64 @@
 const express = require('express');
 const router = express.Router();
-const { CompanyModel } = require('../db');
+const fs = require('fs');
+const path = require('path');
+const { CompanyModel, invalidateDBCache } = require('../db');
+
+const GALLERY_UPLOADS_DIR = path.join(__dirname, '..', 'uploads', 'company_gallery');
+if (!fs.existsSync(GALLERY_UPLOADS_DIR)) {
+  fs.mkdirSync(GALLERY_UPLOADS_DIR, { recursive: true });
+}
+
+function saveCompanyGalleryImage(base64String) {
+  if (!base64String || typeof base64String !== 'string') return '';
+  const trimmed = base64String.trim();
+  if (!trimmed.startsWith('data:')) return trimmed;
+  try {
+    const matches = trimmed.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+    if (!matches || matches.length !== 3) return '';
+    const mimeType = matches[1];
+    const buffer = Buffer.from(matches[2], 'base64');
+    let ext = '.jpg';
+    if (mimeType.includes('png')) ext = '.png';
+    else if (mimeType.includes('webp')) ext = '.webp';
+    else if (mimeType.includes('gif')) ext = '.gif';
+
+    const filename = `comp_photo_${Date.now()}_${Math.floor(Math.random() * 10000)}${ext}`;
+    fs.writeFileSync(path.join(GALLERY_UPLOADS_DIR, filename), buffer);
+    return `/uploads/company_gallery/${filename}`;
+  } catch (err) {
+    console.error('Error saving company gallery image:', err);
+    return '';
+  }
+}
+
+function resolveMediaUrl(rawUrl, baseUrl) {
+  let u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.match(/^https?:\/\/localhost(:\d+)?/)) {
+    u = u.replace(/^https?:\/\/localhost(:\d+)?/, baseUrl);
+  } else if (u.startsWith('http://api.jobs.forgeindiaconnect.in')) {
+    u = u.replace('http://api.jobs.forgeindiaconnect.in', 'https://api.jobs.forgeindiaconnect.in');
+  } else if (u.startsWith('/') && baseUrl) {
+    u = `${baseUrl}${u}`;
+  }
+  return u;
+}
+
+function processIncomingGalleryPhotos(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .map(item => {
+      if (!item || typeof item !== 'object') return null;
+      const savedUrl = saveCompanyGalleryImage(item.url || '');
+      if (!savedUrl) return null;
+      return {
+        url: savedUrl,
+        caption: String(item.caption || '').trim()
+      };
+    })
+    .filter(Boolean);
+}
 
 // Fallback priority map for companies if displayOrder not explicitly stored yet
 const defaultCompanyPriorityMap = {
@@ -22,18 +80,19 @@ router.get('/', async (req, res) => {
     const { categoryId } = req.query;
     const filter = categoryId ? { categoryId } : {};
     const companies = await CompanyModel.find(filter).sort({ displayOrder: 1, name: 1 }).lean();
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const proto = req.get('x-forwarded-proto') || req.protocol;
+    const baseUrl = `${proto}://${req.get('host')}`;
     const formatted = (companies || []).map(c => {
-      let logo = c.logo || '';
-      if (logo.startsWith('http://localhost:5000')) {
-        logo = logo.replace('http://localhost:5000', baseUrl);
-      } else if (logo.startsWith('/')) {
-        logo = `${baseUrl}${logo}`;
-      }
+      const logo = resolveMediaUrl(c.logo || '', baseUrl);
+      const galleryPhotos = Array.isArray(c.galleryPhotos)
+        ? c.galleryPhotos
+            .filter(p => p && p.url)
+            .map(p => ({ url: resolveMediaUrl(p.url, baseUrl), caption: String(p.caption || '').trim() }))
+        : [];
       const order = c.displayOrder !== undefined && c.displayOrder !== null && c.displayOrder !== ''
         ? Number(c.displayOrder)
         : (defaultCompanyPriorityMap[c.name] ?? 99);
-      return { ...c, logo, displayOrder: order };
+      return { ...c, logo, galleryPhotos, displayOrder: order };
     });
 
     formatted.sort((a, b) => (a.displayOrder - b.displayOrder) || (a.name || '').localeCompare(b.name || ''));
@@ -69,7 +128,7 @@ router.put('/reorder', async (req, res) => {
 // POST /api/companies
 router.post('/', async (req, res) => {
   try {
-    const { categoryId, name, logo, description, website, status = 'Active', displayOrder } = req.body;
+    const { categoryId, name, logo, description, website, status = 'Active', displayOrder, galleryPhotos } = req.body;
     if (!name || !categoryId) {
       return res.status(400).json({ error: 'Company name and category ID are required.' });
     }
@@ -85,12 +144,14 @@ router.post('/', async (req, res) => {
       logo: logo || '/logos/axis_bank.svg',
       description: description || '',
       website: website || '',
+      galleryPhotos: processIncomingGalleryPhotos(galleryPhotos),
       status,
       displayOrder: orderNum,
       createdAt: new Date().toISOString()
     };
 
     const saved = await CompanyModel.create(newCompany);
+    invalidateDBCache();
     res.status(201).json(saved.toObject());
   } catch (err) {
     res.status(500).json({ error: 'Failed to save company into MongoDB Atlas.' });
@@ -105,12 +166,16 @@ router.put('/:id', async (req, res) => {
     if (updateData.displayOrder !== undefined && updateData.displayOrder !== null && updateData.displayOrder !== '') {
       updateData.displayOrder = Number(updateData.displayOrder);
     }
+    if (req.body.galleryPhotos !== undefined) {
+      updateData.galleryPhotos = processIncomingGalleryPhotos(req.body.galleryPhotos);
+    }
     const updated = await CompanyModel.findOneAndUpdate({ id }, { $set: updateData }, { new: true }).lean();
 
     if (!updated) {
       return res.status(404).json({ error: 'Company not found.' });
     }
 
+    invalidateDBCache();
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update company in MongoDB Atlas.' });
@@ -125,6 +190,7 @@ router.delete('/:id', async (req, res) => {
     if (result.deletedCount === 0) {
       return res.status(404).json({ error: 'Company not found.' });
     }
+    invalidateDBCache();
     res.json({ message: 'Company deleted successfully from MongoDB Atlas.' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete company from MongoDB Atlas.' });

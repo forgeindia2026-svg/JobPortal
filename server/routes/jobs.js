@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const { JobModel, CompanyModel, CategoryModel, invalidateDBCache } = require('../db');
+const { JobModel, CompanyModel, CategoryModel, ApplicationModel, invalidateDBCache, getDBCacheVersion } = require('../db');
+const { resolveJobBaseIncentive } = require('../utils/hrPayHelper');
 
 const normalizeAdminProcessTag = (val) => {
   const s = String(val || '').trim().toLowerCase();
@@ -9,20 +10,41 @@ const normalizeAdminProcessTag = (val) => {
   return '';
 };
 
+const resolveAssetUrl = (rawUrl, baseUrl) => {
+  let u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.match(/^https?:\/\/localhost(:\d+)?/)) {
+    u = u.replace(/^https?:\/\/localhost(:\d+)?/, baseUrl);
+  } else if (u.startsWith('http://api.jobs.forgeindiaconnect.in')) {
+    u = u.replace('http://api.jobs.forgeindiaconnect.in', 'https://api.jobs.forgeindiaconnect.in');
+  } else if (u.startsWith('/') && baseUrl) {
+    u = `${baseUrl}${u}`;
+  }
+  return u;
+};
+
+const mapCompanyGallery = (galleryPhotos, baseUrl) => {
+  if (!Array.isArray(galleryPhotos)) return [];
+  return galleryPhotos
+    .filter(p => p && p.url)
+    .map(p => ({ url: resolveAssetUrl(p.url, baseUrl), caption: String(p.caption || '').trim() }));
+};
+
 // In-memory cache for companies & categories (rarely change)
-let metaCache = { companies: null, categories: null, timestamp: 0 };
+let metaCache = { companies: null, categories: null, timestamp: 0, version: -1 };
 const META_TTL = 30000; // 30s cache
 
 async function getJobMeta() {
   const now = Date.now();
-  if (metaCache.companies && metaCache.categories && (now - metaCache.timestamp < META_TTL)) {
+  const ver = getDBCacheVersion();
+  if (metaCache.companies && metaCache.categories && metaCache.version === ver && (now - metaCache.timestamp < META_TTL)) {
     return metaCache;
   }
   const [companies, categories] = await Promise.all([
     CompanyModel.find({}).lean(),
     CategoryModel.find({}).lean()
   ]);
-  metaCache = { companies: companies || [], categories: categories || [], timestamp: now };
+  metaCache = { companies: companies || [], categories: categories || [], timestamp: now, version: ver };
   return metaCache;
 }
 
@@ -51,20 +73,20 @@ router.get('/', async (req, res) => {
 
     // Populate company and category details for easy UI rendering
     const isPublicScope = String(req.query.scope || '').toLowerCase() === 'public';
-    const baseUrl = process.env.API_BASE_URL || `${req.protocol}://${req.get('host')}`;
+    const proto = req.get('x-forwarded-proto') || req.protocol;
+    const baseUrl = process.env.API_BASE_URL || `${proto}://${req.get('host')}`;
     const populated = (jobs || []).map(job => {
       const company = companies.find(c => c.id === job.companyId);
       const category = categories.find(cat => cat.id === job.categoryId);
-      let companyLogo = company ? (company.logo || '') : '';
-      if (companyLogo.match(/^https?:\/\/localhost(:\d+)?/)) {
-        companyLogo = companyLogo.replace(/^https?:\/\/localhost(:\d+)?/, baseUrl);
-      } else if (companyLogo.startsWith('/')) {
-        companyLogo = `${baseUrl}${companyLogo}`;
-      }
+      const companyLogo = company ? resolveAssetUrl(company.logo || '', baseUrl) : '';
+      const companyGallery = company ? mapCompanyGallery(company.galleryPhotos, baseUrl) : [];
       const mapped = {
         ...job,
         companyName: company ? company.name : 'Unknown Company',
         companyLogo,
+        companyDescription: company ? (company.description || '') : '',
+        companyWebsite: company ? (company.website || '') : '',
+        companyGallery,
         categoryName: category ? category.name : 'Uncategorized'
       };
       if (isPublicScope) {
@@ -101,13 +123,10 @@ router.get('/:id', async (req, res) => {
 
     const company = companies.find(c => c.id === job.companyId);
     const category = categories.find(cat => cat.id === job.categoryId);
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
-    let companyLogo = company ? (company.logo || '') : '';
-    if (companyLogo.match(/^https?:\/\/localhost(:\d+)?/)) {
-      companyLogo = companyLogo.replace(/^https?:\/\/localhost(:\d+)?/, baseUrl);
-    } else if (companyLogo.startsWith('/')) {
-      companyLogo = `${baseUrl}${companyLogo}`;
-    }
+    const proto = req.get('x-forwarded-proto') || req.protocol;
+    const baseUrl = `${proto}://${req.get('host')}`;
+    const companyLogo = company ? resolveAssetUrl(company.logo || '', baseUrl) : '';
+    const companyGallery = company ? mapCompanyGallery(company.galleryPhotos, baseUrl) : [];
 
     const responseObj = {
       ...job,
@@ -115,6 +134,7 @@ router.get('/:id', async (req, res) => {
       companyLogo,
       companyDescription: company ? company.description : '',
       companyWebsite: company ? company.website : '',
+      companyGallery,
       categoryName: category ? category.name : 'Uncategorized'
     };
     if (String(req.query.scope || '').toLowerCase() === 'public') {
@@ -143,6 +163,10 @@ router.post('/', async (req, res) => {
       feeRefundType,
       feeRefundDetails,
       interviewCrackFee,
+      ficTrainingOfferEnabled = false,
+      ficTrainingOfferFee = '',
+      ficTrainingOfferLabel = '',
+      ficTrainingOfferEndDate = '',
       interviewFeeStage,
       interviewFeeDetails,
       ficTrainingPeriod,
@@ -153,6 +177,8 @@ router.post('/', async (req, res) => {
       stipendSubtext,
       salarySubtext,
       locationSubtext,
+      bondPeriod,
+      originalsRequired,
       trainingPhases = [],
       openings = 1,
       description,
@@ -187,6 +213,10 @@ router.post('/', async (req, res) => {
       feeRefundType: feeRefundType || '',
       feeRefundDetails: feeRefundDetails || '',
       interviewCrackFee: interviewCrackFee || '',
+      ficTrainingOfferEnabled: Boolean(ficTrainingOfferEnabled),
+      ficTrainingOfferFee: String(ficTrainingOfferFee || '').trim(),
+      ficTrainingOfferLabel: String(ficTrainingOfferLabel || '').trim(),
+      ficTrainingOfferEndDate: String(ficTrainingOfferEndDate || '').trim(),
       interviewFeeStage: interviewFeeStage || '',
       interviewFeeDetails: interviewFeeDetails || '',
       ficTrainingPeriod: ficTrainingPeriod || '',
@@ -197,6 +227,8 @@ router.post('/', async (req, res) => {
       stipendSubtext: stipendSubtext || '',
       salarySubtext: salarySubtext || '',
       locationSubtext: locationSubtext || '',
+      bondPeriod: bondPeriod || '',
+      originalsRequired: originalsRequired || '',
       trainingPhases: Array.isArray(trainingPhases) ? trainingPhases : [],
       openings: Number(openings) || 1,
       description: description || '',
@@ -223,14 +255,167 @@ router.post('/', async (req, res) => {
   }
 });
 
+// PUT /api/jobs/fic-training-offers/bulk (Apply or remove Training Fee Offer on selected jobs)
+router.put('/fic-training-offers/bulk', async (req, res) => {
+  try {
+    const {
+      jobIds = [],
+      offerEnabled = true,
+      offerFee = '',
+      offerLabel = '',
+      offerEndDate = '',
+      discountPercent = null
+    } = req.body || {};
+
+    if (!Array.isArray(jobIds) || jobIds.length === 0) {
+      return res.status(400).json({ error: 'Select at least one job to update.' });
+    }
+    const cleanIds = jobIds.map((x) => String(x || '').trim()).filter(Boolean);
+    const enabled = Boolean(offerEnabled);
+    const cleanFee = String(offerFee || '').trim();
+    const cleanLabel = String(offerLabel || '').trim();
+    const cleanEndDate = String(offerEndDate || '').trim();
+    const parsedPct = Number(discountPercent);
+    const hasValidPct = Number.isFinite(parsedPct) && parsedPct > 0 && parsedPct < 100;
+
+    if (enabled && !cleanFee && !hasValidPct) {
+      return res.status(400).json({ error: 'Offer Training Fee or valid Discount % is required when enabling offer.' });
+    }
+
+    if (enabled && !cleanFee && hasValidPct) {
+      const targetJobs = await JobModel.find({ id: { $in: cleanIds } }).lean();
+      const nowIso = new Date().toISOString();
+      const ops = [];
+      targetJobs.forEach((job) => {
+        const baseStr = String(job.interviewCrackFee || job.trainingFee || '').trim();
+        if (!baseStr || /^\s*no\s*fee/i.test(baseStr) || /\bfree\b/i.test(baseStr)) return;
+        const m = baseStr.match(/[\d,]+(?:\.\d+)?/);
+        const baseNum = m ? Number(m[0].replace(/,/g, '')) : 0;
+        if (!Number.isFinite(baseNum) || baseNum < 100) return;
+        const roundedOffer = Math.round(baseNum * (1 - parsedPct / 100));
+        if (roundedOffer <= 0) return;
+        const formattedNum = roundedOffer.toLocaleString('en-IN');
+        const computedFeeStr = /rs\.?$/i.test(baseStr)
+          ? `${formattedNum} Rs`
+          : (/^₹/.test(baseStr) ? `₹${formattedNum}` : formattedNum);
+        ops.push({
+          updateOne: {
+            filter: { id: job.id },
+            update: {
+              $set: {
+                ficTrainingOfferEnabled: true,
+                ficTrainingOfferFee: computedFeeStr,
+                ficTrainingOfferLabel: cleanLabel || `${parsedPct}% OFF`,
+                ficTrainingOfferEndDate: cleanEndDate,
+                updatedAt: nowIso
+              }
+            }
+          }
+        });
+      });
+
+      if (ops.length === 0) {
+        return res.status(400).json({ error: 'Selected roles do not have a valid numeric base training fee to calculate discount.' });
+      }
+      const bulkResult = await JobModel.bulkWrite(ops);
+      invalidateDBCache();
+      return res.json({
+        success: true,
+        matchedCount: bulkResult.matchedCount || ops.length,
+        modifiedCount: bulkResult.modifiedCount || ops.length
+      });
+    }
+
+    const updateSet = enabled
+      ? {
+        ficTrainingOfferEnabled: true,
+        ficTrainingOfferFee: cleanFee,
+        ficTrainingOfferLabel: cleanLabel || 'Special Offer',
+        ficTrainingOfferEndDate: cleanEndDate,
+        updatedAt: new Date().toISOString()
+      }
+      : {
+        ficTrainingOfferEnabled: false,
+        ficTrainingOfferFee: '',
+        ficTrainingOfferLabel: '',
+        ficTrainingOfferEndDate: '',
+        updatedAt: new Date().toISOString()
+      };
+
+    const result = await JobModel.updateMany(
+      { id: { $in: cleanIds } },
+      { $set: updateSet }
+    );
+    invalidateDBCache();
+
+    res.json({
+      success: true,
+      matchedCount: result.matchedCount || 0,
+      modifiedCount: result.modifiedCount || 0
+    });
+  } catch (err) {
+    console.error('Error bulk updating FIC training offers:', err);
+    res.status(500).json({ error: 'Failed to update training fee offers.' });
+  }
+});
+
 // PUT /api/jobs/:id
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const updateObj = { ...req.body, updatedAt: new Date().toISOString() };
+    const nowIso = new Date().toISOString();
+    const updateObj = { ...req.body, updatedAt: nowIso };
     if (req.body.adminProcessTag !== undefined) {
       updateObj.adminProcessTag = normalizeAdminProcessTag(req.body.adminProcessTag);
     }
+
+    const existingJob = await JobModel.findOne({ id }).lean();
+    if (!existingJob) {
+      return res.status(404).json({ error: 'Job opening not found.' });
+    }
+
+    const prevFree = Number(existingJob.hrIncentiveFree) || 0;
+    const prevPaid = Number(existingJob.hrIncentivePaid) || 0;
+    const prevAmt = Number(existingJob.hrIncentiveAmount) || 0;
+    const nextFree = req.body.hrIncentiveFree !== undefined ? (Number(req.body.hrIncentiveFree) || 0) : prevFree;
+    const nextPaid = req.body.hrIncentivePaid !== undefined ? (Number(req.body.hrIncentivePaid) || 0) : prevPaid;
+    const nextAmt = req.body.hrIncentiveAmount !== undefined ? (Number(req.body.hrIncentiveAmount) || 0) : prevAmt;
+    const incentiveChanged = nextFree !== prevFree || nextPaid !== prevPaid || nextAmt !== prevAmt;
+
+    if (incentiveChanged) {
+      updateObj.incentiveUpdatedAt = nowIso;
+      // Snapshot & lock the previous job incentive onto all existing unlocked applications before updating the job
+      const unlockedApps = await ApplicationModel.find({
+        jobId: id,
+        incentiveLocked: { $ne: true }
+      }).lean();
+
+      if (unlockedApps.length > 0) {
+        const bulkOps = unlockedApps.map((app) => {
+          const { isPaidFlow, fallback: oldRate } = resolveJobBaseIncentive(app, existingJob);
+          let currentAmt = Number(app.incentiveAmount);
+          if (isNaN(currentAmt) || currentAmt <= 0) {
+            currentAmt = oldRate;
+          } else if (!isPaidFlow && prevPaid > 0 && currentAmt === prevPaid && prevPaid > prevFree) {
+            currentAmt = oldRate;
+          }
+          return {
+            updateOne: {
+              filter: { id: app.id },
+              update: {
+                $set: {
+                  incentiveAmount: currentAmt,
+                  incentiveLocked: true,
+                  incentiveLockedAt: nowIso
+                }
+              }
+            }
+          };
+        });
+        await ApplicationModel.bulkWrite(bulkOps);
+      }
+    }
+
     const updated = await JobModel.findOneAndUpdate({ id }, { $set: updateObj }, { new: true }).lean();
 
     if (!updated) {
@@ -240,6 +425,7 @@ router.put('/:id', async (req, res) => {
     invalidateDBCache();
     res.json(updated);
   } catch (err) {
+    console.error('Error updating job in MongoDB Atlas:', err);
     res.status(500).json({ error: 'Failed to update job in MongoDB Atlas.' });
   }
 });

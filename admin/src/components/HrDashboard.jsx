@@ -597,14 +597,14 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
     const matchKey = cn.includes('mahindra finance')
       ? 'mahindra finance'
       : cn.includes('kotak')
-      ? 'kotak'
-      : cn.includes('aditya')
-      ? 'aditya'
-      : cn.includes('idfc')
-      ? 'idfc'
-      : cn.includes('fic hr')
-      ? 'fic hr'
-      : cn.split(' ')[0];
+        ? 'kotak'
+        : cn.includes('aditya')
+          ? 'aditya'
+          : cn.includes('idfc')
+            ? 'idfc'
+            : cn.includes('fic hr')
+              ? 'fic hr'
+              : cn.split(' ')[0];
     return (directJobs || []).filter((j) => {
       if (compId && String(j.companyId || '') === compId) return true;
       const jc = String(j.companyName || '').toLowerCase();
@@ -3595,7 +3595,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     <option value="CRM Applied">↳ CRM Applied</option>
                     <option value="CRM Not Applied">↳ CRM Not Applied</option>
                     <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                    <option value="L1 Reject">↳ L1 Reject</option>
                     <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                    <option value="L2 Reject">↳ L2 Reject</option>
                     <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                   </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>
@@ -4059,14 +4063,18 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                             >
                               <option value="Scheduled">Scheduled</option>
                               <option value="Selected">Selected</option>
-                  <option value="Closed">🤝 Closed</option>
+                              <option value="Closed">🤝 Closed</option>
                               <option value="Rejected">Rejected</option>
                               <option value="Document Submitted">Document Submitted</option>
                               <optgroup label="── Document Submitted Stages ──">
                                 <option value="CRM Applied">↳ CRM Applied</option>
                                 <option value="CRM Not Applied">↳ CRM Not Applied</option>
                                 <option value="L1 Finished">↳ L1 Finished</option>
+                                <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                                <option value="L1 Reject">↳ L1 Reject</option>
                                 <option value="L2 Finished">↳ L2 Finished</option>
+                                <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                                <option value="L2 Reject">↳ L2 Reject</option>
                                 <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                               </optgroup>
                               <option value="L1 Selected">L1 Selected</option>
@@ -4375,11 +4383,20 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                                     <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#ffffff', lineHeight: 1.25 }} title={roleUrl}>
                                       • {roleJob.title}
                                     </span>
-                                    {(roleJob.interviewCrackFee || roleJob.trainingFee) && (
-                                      <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap' }}>
-                                        {roleJob.interviewCrackFee || roleJob.trainingFee}
-                                      </span>
-                                    )}
+                                    {(roleJob.interviewCrackFee || roleJob.trainingFee || (roleJob.ficTrainingOfferEnabled && roleJob.ficTrainingOfferFee)) && (() => {
+                                      const endD = String(roleJob.ficTrainingOfferEndDate || '').trim();
+                                      const istN = new Date(Date.now() + 330 * 60 * 1000);
+                                      const tStr = `${istN.getUTCFullYear()}-${String(istN.getUTCMonth() + 1).padStart(2, '0')}-${String(istN.getUTCDate()).padStart(2, '0')}`;
+                                      const daysLeft = endD ? Math.round((Date.parse(`${endD}T00:00:00+05:30`) - Date.parse(`${tStr}T00:00:00+05:30`)) / 86400000) : null;
+                                      const offerValid = Boolean(roleJob.ficTrainingOfferEnabled && roleJob.ficTrainingOfferFee && (daysLeft === null || isNaN(daysLeft) || daysLeft >= 0));
+                                      return (
+                                        <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap' }}>
+                                          {offerValid
+                                            ? `🎁 ${roleJob.ficTrainingOfferFee}${daysLeft !== null && !isNaN(daysLeft) ? ` (${daysLeft === 0 ? 'Ends Today' : `${daysLeft}d left`})` : ''}`
+                                            : (roleJob.interviewCrackFee || roleJob.trainingFee)}
+                                        </span>
+                                      );
+                                    })()}
                                   </div>
                                   <div style={{ display: 'flex', gap: '6px' }}>
                                     <button
@@ -5823,7 +5840,11 @@ export default function HrDashboard({ API_URL, currentUser, sidebarOpen, setSide
                     <option value="CRM Applied">↳ CRM Applied</option>
                     <option value="CRM Not Applied">↳ CRM Not Applied</option>
                     <option value="L1 Finished">↳ L1 Finished</option>
+                    <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                    <option value="L1 Reject">↳ L1 Reject</option>
                     <option value="L2 Finished">↳ L2 Finished</option>
+                    <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                    <option value="L2 Reject">↳ L2 Reject</option>
                     <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
                   </optgroup>
                   <option value="Enrollment">📝 Enrollment</option>

@@ -1197,11 +1197,13 @@ router.get('/branch-managers/:id/overview', async (req, res) => {
     const candidateIds = applications.map(a => a.candidateId).filter(Boolean);
     const jobIds = applications.map(a => a.jobId).filter(Boolean);
 
-    const [candidates, jobs, itProcesses, companies] = await Promise.all([
+    const [candidates, jobs, itProcesses, companies, allRefUsers, allAppsForOwnership] = await Promise.all([
       CandidateModel.find({ id: { $in: candidateIds } }).lean(),
       JobModel.find({ id: { $in: jobIds } }).lean(),
       ItTrainingProcessModel.find({ id: { $in: jobIds } }).lean(),
-      CompanyModel.find({}).lean()
+      CompanyModel.find({}).lean(),
+      UserModel.find({ role: { $in: ['hr', 'wfh_hr', 'agent'] } }, 'id name referralCode role parentHrId teamLeaderId').lean(),
+      ApplicationModel.find({ status: { $nin: ['Payment Pending', 'Unpaid'] } }, 'id candidateId candidateDetails referredBy status isEnquiry appliedAt createdAt').lean()
     ]);
 
     const candMap = Object.fromEntries(candidates.map(c => [c.id, c]));
@@ -1211,41 +1213,60 @@ router.get('/branch-managers/:id/overview', async (req, res) => {
     });
     const compMap = Object.fromEntries(companies.map(c => [c.id, c]));
 
-    const populatedApps = applications.map(app => {
+    const allHrUsersMap = Object.fromEntries(
+      (allRefUsers || [])
+        .filter(u => u.referralCode)
+        .map(u => [String(u.referralCode).trim().toLowerCase(), u])
+    );
+    const allUsersById = new Map((allRefUsers || []).map(u => [String(u.id || u._id), u]));
+
+    const rawPopulatedApps = applications.map(app => {
       const cand = candMap[app.candidateId] || {};
+      const cDet = app.candidateDetails || {};
       const job = jobMap[app.jobId] || {};
       const comp = compMap[job.companyId] || {};
-      const refHr = hrMap[String(app.referredBy || '').toLowerCase()];
-      let fallbackHrIncentive = 0;
-      if (Number(app.paymentAmount || app.feeAmount) >= 1499 || job.isFicFlow) {
-        fallbackHrIncentive = Number(job.hrIncentivePaid) || 0;
-      } else {
-        fallbackHrIncentive = job.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job.hrIncentiveAmount) || 0);
-      }
-      if (!fallbackHrIncentive) fallbackHrIncentive = 1000;
+      const refCodeLower = String(app.referredBy || '').trim().toLowerCase();
+      const refHr = hrMap[refCodeLower] || allHrUsersMap[refCodeLower];
+      const isAgent = Boolean(refHr && refHr.role === 'agent');
+      const parentHr = isAgent && refHr.parentHrId ? (allUsersById.get(String(refHr.parentHrId)) || null) : null;
+      const effectiveHr = isAgent ? parentHr : (refHr && ['hr', 'wfh_hr'].includes(refHr.role) ? refHr : null);
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, job, effectiveHr, app.paymentAmount || app.feeAmount);
+      const computedIncentive = resolvedHrIncentive;
 
-      let computedIncentive = Number(app.incentiveAmount) || 0;
-      if (!computedIncentive) {
-        computedIncentive = fallbackHrIncentive;
-      } else if (Number(app.paymentAmount || app.feeAmount) < 1499 && !job.isFicFlow) {
-        if (computedIncentive > fallbackHrIncentive) {
-          computedIncentive = fallbackHrIncentive;
-        }
-      }
+      const resolvedHrName = effectiveHr
+        ? effectiveHr.name
+        : (refHr ? refHr.name : (app.referredBy || 'Direct'));
+      const resolvedTlId = (effectiveHr && effectiveHr.teamLeaderId) || (refHr && refHr.teamLeaderId) || '';
 
       return {
         ...app,
         incentiveAmount: computedIncentive,
-        candidateName: cand.name || app.candidateName || 'Anonymous',
-        candidateEmail: cand.email || app.candidateEmail || '',
-        candidateMobile: cand.mobile || app.candidateMobile || '',
-        candidateLocation: cand.location || '',
+        candidateName: cand.name || cDet.name || app.candidateName || 'Anonymous',
+        candidateEmail: cand.email || cDet.email || app.candidateEmail || '',
+        candidateMobile: cand.mobile || cDet.mobile || app.candidateMobile || '',
+        candidateLocation: cand.location || cDet.location || app.candidateLocation || '',
+        candidateQualification: cand.qualification || cDet.qualification || app.candidateQualification || '',
+        candidateExperience: cand.experience || cDet.experience || app.candidateExperience || '',
+        candidateResumeUrl: cand.resumeUrl || cDet.resumeUrl || app.resumeUrl || app.candidateResumeUrl || '',
         jobTitle: job.title || app.jobTitle || 'Job Role',
-        companyName: comp.name || job.companyName || 'Company',
-        referringHrName: refHr ? refHr.name : (app.referredBy || 'Direct'),
-        referringTlName: refHr && tlMap[refHr.teamLeaderId] ? tlMap[refHr.teamLeaderId].name : '',
-        referringTlId: refHr ? refHr.teamLeaderId : ''
+        companyName: comp.name || job.companyName || app.companyName || 'Company',
+        paymentAmount: app.paymentAmount !== undefined ? Number(app.paymentAmount) : (app.feeAmount !== undefined ? Number(app.feeAmount) : undefined),
+        hrName: resolvedHrName,
+        referringHrName: resolvedHrName,
+        partnerName: isAgent ? refHr.name : (app.partnerName || null),
+        isPartnerReferral: isAgent || Boolean(app.isPartnerReferral),
+        referringTlName: resolvedTlId && tlMap[resolvedTlId] ? tlMap[resolvedTlId].name : '',
+        referringTlId: resolvedTlId
       };
+    });
+
+    const ownershipCandMap = new Map(candidates.map(c => [c.id, c]));
+    const populatedApps = enrichApplicationsWithCandidateOwnership({
+      targetApps: rawPopulatedApps,
+      allReferenceApps: allAppsForOwnership,
+      candidatesMap: ownershipCandMap,
+      hrUsersMap: allHrUsersMap,
+      usersById: allUsersById,
     });
 
     // Populate HRs with candidate counts (excluding Payment Pending)
@@ -1806,28 +1827,22 @@ router.get('/team-leaders/:tlId/overview', async (req, res) => {
       if (!jobMap[p.id]) jobMap[p.id] = formatItProcessAsJob(p);
     });
     const tlAgents = await UserModel.find({ role: 'agent', parentHrId: { $in: hrs.map(h => h.id) } }).lean();
+    const hrByIdMap = Object.fromEntries(hrs.map(h => [h.id, h]));
     const hrCodeMap = Object.fromEntries([...hrs, ...tlAgents].map(h => [String(h.referralCode).toUpperCase(), h]));
 
     const enrichedApps = applications.map(app => {
       const cand = candMap[app.candidateId];
       const job = jobMap[app.jobId];
       const referringHr = hrCodeMap[String(app.referredBy).toUpperCase()];
-      let fallbackHrIncentive = 0;
-      if (Number(app.paymentAmount || app.feeAmount) >= 1499 || job?.isFicFlow) {
-        fallbackHrIncentive = Number(job?.hrIncentivePaid) || 0;
-      } else {
-        fallbackHrIncentive = job?.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job?.hrIncentiveAmount) || 0);
-      }
-      if (!fallbackHrIncentive) fallbackHrIncentive = 1000;
-
-      let computedIncentive = Number(app.incentiveAmount) || 0;
-      if (!computedIncentive) {
-        computedIncentive = fallbackHrIncentive;
-      } else if (Number(app.paymentAmount || app.feeAmount) < 1499 && !job?.isFicFlow) {
-        if (computedIncentive > fallbackHrIncentive) {
-          computedIncentive = fallbackHrIncentive;
-        }
-      }
+      const effectiveHr = referringHr?.role === 'agent' && referringHr.parentHrId
+        ? (hrByIdMap[referringHr.parentHrId] || referringHr)
+        : referringHr;
+      const { resolvedHrIncentive: computedIncentive } = resolveHrIncentiveForApp(
+        app,
+        job,
+        effectiveHr,
+        app.paymentAmount || app.feeAmount
+      );
 
       return {
         ...app,
@@ -2181,7 +2196,8 @@ router.get('/hr-managers/:id/overview', async (req, res) => {
     // Overall KPIs matching AdminDashboard exactly
     const DOC_SUB_STATUSES = [
       'document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification',
-      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l2 finished', 'l2 fininshed', 'enrollment waiting', 'enrollement waiting'
+      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l1 result waiting', 'l1 reject', 'l1 rejected',
+      'l2 finished', 'l2 fininshed', 'l2 result waiting', 'l2 reject', 'l2 rejected', 'enrollment waiting', 'enrollement waiting'
     ];
     const docIds = new Set();
     applications.forEach(a => {

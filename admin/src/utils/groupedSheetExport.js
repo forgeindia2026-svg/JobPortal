@@ -79,8 +79,9 @@ const resolveHrDisplay = (app, hr, agent) => {
 
 export function buildGroupedSheetSections(
   filteredApps,
-  { hrs = [], allAgents = [], jobs = [], availableBranches = [], tagFilter = 'all', keepBranchGrouping = false } = {}
+  { hrs = [], allAgents = [], jobs = [], availableBranches = [], tagFilter = 'all', keepBranchGrouping = false, branchFilter = '' } = {}
 ) {
+  const cleanBranchFilter = String(branchFilter || '').trim().toLowerCase();
   const hrByRef = new Map();
   (hrs || []).forEach(h => {
     const code = String(h.referralCode || '').trim().toLowerCase();
@@ -109,6 +110,9 @@ export function buildGroupedSheetSections(
     const agent = refLower ? agentByRef.get(refLower) : null;
 
     const branchLabel = resolveAppBranchLabel(app, hr, allAgents, availableBranches);
+    if (cleanBranchFilter && branchLabel.toLowerCase() !== cleanBranchFilter) {
+      return;
+    }
 
     let matchedJob = app?.jobId ? jobById.get(String(app.jobId).toLowerCase()) : null;
     if (!matchedJob) {
@@ -175,12 +179,55 @@ export function buildGroupedSheetSections(
   return sections;
 }
 
+export function getGroupedSheetBranches(
+  filteredApps,
+  { hrs = [], allAgents = [], jobs = [], availableBranches = [], tagFilter = 'all' } = {}
+) {
+  const sections = buildGroupedSheetSections(filteredApps, {
+    hrs,
+    allAgents,
+    jobs,
+    availableBranches,
+    tagFilter,
+    keepBranchGrouping: true,
+  });
+  const countByBranch = new Map();
+  sections.forEach((sec) => {
+    const label = sec.branchLabel || 'Other Branch';
+    const count = (sec.banks || []).reduce((sum, b) => sum + (b.rows ? b.rows.length : 0), 0);
+    if (count > 0) {
+      countByBranch.set(label, (countByBranch.get(label) || 0) + count);
+    }
+  });
+  return Array.from(countByBranch.entries())
+    .map(([branchLabel, count]) => ({ branchLabel, count }))
+    .sort((a, b) => a.branchLabel.localeCompare(b.branchLabel));
+}
+
+function buildGroupedFilePrefix(meta = {}) {
+  if (meta.filePrefix) return meta.filePrefix;
+  const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
+  const tagPart = normalizeAdminTag(meta.tagFilter) || (lowTag === 'other' ? 'Other' : 'All');
+  const branchSlug = String(meta.branchFilter || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (branchSlug) {
+    return `Admin_${branchSlug}_${tagPart}_Sheet`;
+  }
+  return meta.keepBranchGrouping ? `Admin_BranchWise_${tagPart}_Sheet` : `Admin_${tagPart}_Sheet`;
+}
+
 const CANONICAL_BREAKDOWN_ORDER = [
   'Document Submission',
   'CRM Applied',
   'CRM Not Applied',
   'L1 Finished',
+  'L1 Result Waiting',
+  'L1 Reject',
   'L2 Finished',
+  'L2 Result Waiting',
+  'L2 Reject',
   'Enrollment Waiting',
   'Enrollment',
   'Selected',
@@ -204,8 +251,14 @@ const DOC_GROUP_LOWER = new Set([
   'crm not applied',
   'l1 finished',
   'l1 fininshed',
+  'l1 result waiting',
+  'l1 reject',
+  'l1 rejected',
   'l2 finished',
   'l2 fininshed',
+  'l2 result waiting',
+  'l2 reject',
+  'l2 rejected',
   'enrollment waiting',
   'enrollement waiting',
 ]);
@@ -226,7 +279,7 @@ function computeSheetStatusBreakdown(sections = []) {
         }
         const canonical =
           CANONICAL_BREAKDOWN_ORDER.find(c => c.toLowerCase() === low) ||
-          (low === 'l1 fininshed' ? 'L1 Finished' : low === 'l2 fininshed' ? 'L2 Finished' : low === 'enrollement waiting' ? 'Enrollment Waiting' : raw);
+          (low === 'l1 fininshed' ? 'L1 Finished' : low === 'l1 rejected' ? 'L1 Reject' : low === 'l2 fininshed' ? 'L2 Finished' : low === 'l2 rejected' ? 'L2 Reject' : low === 'enrollement waiting' ? 'Enrollment Waiting' : raw);
         countsMap.set(canonical, (countsMap.get(canonical) || 0) + 1);
       });
     });
@@ -414,18 +467,70 @@ export function exportGroupedApplicationsExcel(filteredApps, meta = {}) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   const suffix = meta.dateSuffix || new Date().toISOString().split('T')[0];
-  const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
-  const tagPart = normalizeAdminTag(meta.tagFilter) || (lowTag === 'other' ? 'Other' : 'Grouped');
-  const filePrefix = meta.filePrefix || (meta.keepBranchGrouping ? `Admin_BranchWise_${tagPart}_Sheet` : `Admin_${tagPart}_Sheet`);
+  const filePrefix = buildGroupedFilePrefix(meta);
   link.download = `${filePrefix}_${suffix}.xls`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   return true;
 }
 
-export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
+export async function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   const sections = buildGroupedSheetSections(filteredApps, meta);
   if (!sections.length) return false;
+
+  // Preload FIC logo as PNG DataURL for crisp centering next to company name
+  const loadLogoDataUrl = () =>
+    new Promise((resolve) => {
+      if (typeof window === 'undefined' || typeof Image === 'undefined') {
+        return resolve(null);
+      }
+      if (window.__ficPdfLogoDataUrl) {
+        return resolve(window.__ficPdfLogoDataUrl);
+      }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, 1500);
+
+      const tryLoad = (src, onFail) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          if (settled) return;
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || 200;
+            canvas.height = img.naturalHeight || 200;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const dataUrl = canvas.toDataURL('image/png');
+            window.__ficPdfLogoDataUrl = dataUrl;
+            settled = true;
+            clearTimeout(timer);
+            resolve(dataUrl);
+          } catch {
+            onFail();
+          }
+        };
+        img.onerror = onFail;
+        img.src = src;
+      };
+
+      tryLoad('/logos/fic_branch_logo.png', () => {
+        tryLoad('/logo.png', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(null);
+          }
+        });
+      });
+    });
+
+  const ficLogoDataUrl = await loadLogoDataUrl();
 
   const includeHrName = Boolean(meta.includeHrName);
   const omitAppNo = Boolean(!includeHrName && (meta.omitApplicationNo || (!meta.keepBranchGrouping && normalizeAdminTag(meta.tagFilter) === 'Cracket')));
@@ -449,6 +554,27 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
     : ['S.NO', 'Name', 'Mobile', 'Job Title', 'Application No', 'Status'];
 
   let y = topMargin;
+
+  // Top Company Header: [FIC Logo] Forge India Connect Pvt. Ltd.
+  const companyTitle = 'Forge India Connect Pvt. Ltd.';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(15, 23, 42);
+  const titleWidth = doc.getTextWidth(companyTitle);
+  const logoSize = ficLogoDataUrl ? 34 : 0;
+  const logoGap = ficLogoDataUrl ? 10 : 0;
+  const totalHeaderWidth = logoSize + logoGap + titleWidth;
+  const headerStartX = (pageWidth - totalHeaderWidth) / 2;
+
+  if (ficLogoDataUrl) {
+    doc.addImage(ficLogoDataUrl, 'PNG', headerStartX, y - 4, logoSize, logoSize);
+  }
+  doc.text(companyTitle, headerStartX + logoSize + logoGap, y + 18);
+  y += 38;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.8);
+  doc.line(marginX, y, pageWidth - marginX, y);
+  y += 14;
 
   const drawRow = (cells, { isHeader = false } = {}) => {
     doc.setFont('helvetica', isHeader ? 'bold' : 'normal');
@@ -683,9 +809,7 @@ export function exportGroupedApplicationsPdf(filteredApps, meta = {}) {
   }
 
   const suffix = meta.dateSuffix || new Date().toISOString().split('T')[0];
-  const lowTag = String(meta.tagFilter || '').trim().toLowerCase();
-  const tagPart = normalizeAdminTag(meta.tagFilter) || (lowTag === 'other' ? 'Other' : 'Grouped');
-  const filePrefix = meta.filePrefix || (meta.keepBranchGrouping ? `Admin_BranchWise_${tagPart}_Sheet` : `Admin_${tagPart}_Sheet`);
+  const filePrefix = buildGroupedFilePrefix(meta);
   doc.save(`${filePrefix}_${suffix}.pdf`);
   return true;
 }

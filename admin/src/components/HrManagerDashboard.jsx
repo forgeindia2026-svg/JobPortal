@@ -2875,7 +2875,11 @@ export default function HrManagerDashboard({ API_URL, currentUser, sidebarOpen, 
                 <option value="CRM Applied">↳ CRM Applied</option>
                 <option value="CRM Not Applied">↳ CRM Not Applied</option>
                 <option value="L1 Finished">↳ L1 Finished</option>
+                <option value="L1 Result Waiting">↳ L1 Result Waiting</option>
+                <option value="L1 Reject">↳ L1 Reject</option>
                 <option value="L2 Finished">↳ L2 Finished</option>
+                <option value="L2 Result Waiting">↳ L2 Result Waiting</option>
+                <option value="L2 Reject">↳ L2 Reject</option>
                 <option value="Enrollment Waiting">↳ Enrollment Waiting</option>
               </optgroup>
               <option value="Enrollment">📝 Enrollment</option>

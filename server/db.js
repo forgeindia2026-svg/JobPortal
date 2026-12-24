@@ -73,6 +73,10 @@ const companySchema = new mongoose.Schema({
   logo: String,
   description: String,
   website: String,
+  galleryPhotos: [{
+    url: String,
+    caption: String
+  }],
   status: { type: String, default: 'Active' },
   displayOrder: { type: Number, default: 99 },
   createdAt: { type: String, default: () => new Date().toISOString() },
@@ -100,7 +104,13 @@ const jobSchema = new mongoose.Schema({
   stipendSubtext: String,
   salarySubtext: String,
   locationSubtext: String,
+  bondPeriod: String,
+  originalsRequired: String,
   interviewCrackFee: String,
+  ficTrainingOfferEnabled: { type: Boolean, default: false },
+  ficTrainingOfferFee: { type: String, default: '' },
+  ficTrainingOfferLabel: { type: String, default: '' },
+  ficTrainingOfferEndDate: { type: String, default: '' },
   interviewFeeStage: String,
   interviewFeeDetails: String,
   ficTrainingPeriod: String,
@@ -115,6 +125,7 @@ const jobSchema = new mongoose.Schema({
   hrIncentiveAmount: { type: Number, default: 0 },
   hrIncentiveFree: { type: Number, default: 0 },
   hrIncentivePaid: { type: Number, default: 0 },
+  incentiveUpdatedAt: String,
   description: String,
   responsibilities: [String],
   requirements: [String],
@@ -166,6 +177,8 @@ const applicationSchema = new mongoose.Schema({
   agentIncentiveAmount: { type: Number, default: 0 },
   incentiveStatus: { type: String, default: 'Pending' },
   incentiveUpdatedAt: String,
+  incentiveLocked: { type: Boolean, default: false },
+  incentiveLockedAt: String,
   manipalPayoutStatus: { type: String, default: 'Pending' },
   manipalPayoutAmount: { type: Number, default: 0 },
   manipalPayoutDate: String,
@@ -865,6 +878,7 @@ const SalaryRecordModel = mongoose.model('SalaryRecord', salaryRecordSchema);
 // Office & HR Expenses Schema
 const expenseSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
+  entryType: { type: String, default: 'expense', index: true }, // 'expense' | 'income'
   title: { type: String, required: true },
   category: { type: String, default: 'Office Supplies' },
   amount: { type: Number, required: true, default: 0 },
@@ -969,6 +983,50 @@ callRequestSchema.index({ parentHrId: 1, status: 1, createdAt: -1 });
 callRequestSchema.index({ referralCode: 1, status: 1, createdAt: -1 });
 callRequestSchema.index({ applicationId: 1, status: 1, createdAt: -1 });
 const CallRequestModel = mongoose.model('CallRequest', callRequestSchema);
+
+const projectLinkSchema = new mongoose.Schema({
+  id: { type: String, default: () => `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` },
+  linkType: { type: String, default: 'website' }, // 'website' | 'app' | 'apk'
+  label: { type: String, default: '' },
+  url: { type: String, required: true },
+  loginId: { type: String, default: '' },
+  password: { type: String, default: '' }
+}, { _id: false });
+
+const projectUpdateLogSchema = new mongoose.Schema({
+  id: { type: String, default: () => `upd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` },
+  updatedByName: { type: String, default: '' },
+  updatedByRole: { type: String, default: '' },
+  status: { type: String, default: '' },
+  level: { type: String, default: '' },
+  bmApprovalStatus: { type: String, default: '' },
+  note: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() }
+}, { _id: false });
+
+const projectPortfolioSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  projectName: { type: String, required: true },
+  description: { type: String, default: '' },
+  branch: { type: String, default: 'All Branches' },
+  developers: { type: [String], default: [] },
+  links: { type: [projectLinkSchema], default: [] },
+  apkLink: { type: String, default: '' },
+  status: { type: String, default: 'In Progress' },
+  level: { type: String, default: 'Level 1 - Development' },
+  bmApprovalStatus: { type: String, default: 'Pending' }, // 'Pending' | 'Approved' | 'Rejected'
+  bmApprovalNote: { type: String, default: '' },
+  bmApprovedBy: { type: String, default: '' },
+  bmApprovedAt: { type: String, default: null },
+  createdByName: { type: String, default: '' },
+  createdByRole: { type: String, default: '' },
+  updateLogs: { type: [projectUpdateLogSchema], default: [] },
+  createdAt: { type: String, default: () => new Date().toISOString() },
+  updatedAt: { type: String, default: () => new Date().toISOString() }
+}, { timestamps: true });
+projectPortfolioSchema.index({ branch: 1, createdAt: -1 });
+projectPortfolioSchema.index({ bmApprovalStatus: 1, status: 1 });
+const ProjectPortfolioModel = mongoose.model('ProjectPortfolio', projectPortfolioSchema);
 
 const initialData = {
   users: [
@@ -1563,11 +1621,17 @@ async function connectMongoDB() {
 // In-memory cache for readDBAsync with 15s TTL (collapses concurrent dashboard requests)
 let readDBCache = null;
 let readDBCacheTime = 0;
+let dbCacheVersion = 0;
 const READ_DB_CACHE_TTL = 15000;
 
 function invalidateDBCache() {
   readDBCache = null;
   readDBCacheTime = 0;
+  dbCacheVersion += 1;
+}
+
+function getDBCacheVersion() {
+  return dbCacheVersion;
 }
 
 // Read database directly from MongoDB Atlas Cloud collections
@@ -1626,6 +1690,7 @@ module.exports = {
   connectMongoDB,
   readDBAsync,
   invalidateDBCache,
+  getDBCacheVersion,
   readDB,
   writeDB,
   UserModel,
@@ -1657,6 +1722,7 @@ module.exports = {
   ExpenseModel,
   ItDailyReportModel,
   HrDailyReportModel,
-  CallRequestModel
+  CallRequestModel,
+  ProjectPortfolioModel
 };
 

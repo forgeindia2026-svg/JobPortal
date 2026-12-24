@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
+import {
+  computeOfferFromLabel,
+  computeDiscountSummary,
+  extractOfferPercent,
+  parseFeeAmount
+} from '../utils/ficOfferHelper';
 
 export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, companies, API_URL, onSaveSuccess }) {
   const [companyId, setCompanyId] = useState('');
@@ -24,12 +30,18 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
   const [stipendSubtext, setStipendSubtext] = useState('');
   const [salarySubtext, setSalarySubtext] = useState('');
   const [locationSubtext, setLocationSubtext] = useState('');
+  const [bondPeriod, setBondPeriod] = useState('');
+  const [originalsRequired, setOriginalsRequired] = useState('');
   const [trainingPhases, setTrainingPhases] = useState([
     { duration: '', mode: '', stipend: '' }
   ]);
 
   // Interview Crack / Selection Fee States
   const [interviewCrackFee, setInterviewCrackFee] = useState('');
+  const [ficTrainingOfferEnabled, setFicTrainingOfferEnabled] = useState(false);
+  const [ficTrainingOfferFee, setFicTrainingOfferFee] = useState('');
+  const [ficTrainingOfferLabel, setFicTrainingOfferLabel] = useState('');
+  const [ficTrainingOfferEndDate, setFicTrainingOfferEndDate] = useState('');
   const [interviewFeeStage, setInterviewFeeStage] = useState('After Clearing Interview');
   const [interviewFeeDetails, setInterviewFeeDetails] = useState('');
   const [ficTrainingPeriod, setFicTrainingPeriod] = useState('');
@@ -74,7 +86,13 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
       setStipendSubtext(jobToEdit.stipendSubtext || '');
       setSalarySubtext(jobToEdit.salarySubtext || '');
       setLocationSubtext(jobToEdit.locationSubtext || '');
+      setBondPeriod(jobToEdit.bondPeriod || '');
+      setOriginalsRequired(jobToEdit.originalsRequired || '');
       setInterviewCrackFee(jobToEdit.interviewCrackFee || '');
+      setFicTrainingOfferEnabled(Boolean(jobToEdit.ficTrainingOfferEnabled));
+      setFicTrainingOfferFee(jobToEdit.ficTrainingOfferFee || '');
+      setFicTrainingOfferLabel(jobToEdit.ficTrainingOfferLabel || '');
+      setFicTrainingOfferEndDate(jobToEdit.ficTrainingOfferEndDate || '');
       setInterviewFeeStage(jobToEdit.interviewFeeStage || 'After Clearing Interview');
       setInterviewFeeDetails(jobToEdit.interviewFeeDetails || '');
       setFicTrainingPeriod(jobToEdit.ficTrainingPeriod || '');
@@ -130,7 +148,13 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
       setStipendSubtext('');
       setSalarySubtext('');
       setLocationSubtext('');
+      setBondPeriod('');
+      setOriginalsRequired('');
       setInterviewCrackFee('');
+      setFicTrainingOfferEnabled(false);
+      setFicTrainingOfferFee('');
+      setFicTrainingOfferLabel('');
+      setFicTrainingOfferEndDate('');
       setInterviewFeeStage('After Clearing Interview');
       setInterviewFeeDetails('');
       setFicTrainingPeriod('');
@@ -213,7 +237,13 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
         stipendSubtext,
         salarySubtext,
         locationSubtext,
+        bondPeriod,
+        originalsRequired,
         interviewCrackFee,
+        ficTrainingOfferEnabled,
+        ficTrainingOfferFee: ficTrainingOfferEnabled ? ficTrainingOfferFee.trim() : '',
+        ficTrainingOfferLabel: ficTrainingOfferEnabled ? (ficTrainingOfferLabel.trim() || 'Special Offer') : '',
+        ficTrainingOfferEndDate: ficTrainingOfferEnabled ? ficTrainingOfferEndDate.trim() : '',
         interviewFeeStage,
         interviewFeeDetails,
         ficTrainingPeriod,
@@ -727,6 +757,30 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
                     onChange={e => setStipendSubtext(e.target.value)}
                   />
                 </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.825rem', color: '#166534', fontWeight: 700 }}>
+                    🛡️ Service Agreement / Bond Duration
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. 3 Years Agreement"
+                    value={bondPeriod}
+                    onChange={e => setBondPeriod(e.target.value)}
+                  />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.825rem', color: '#166534', fontWeight: 700 }}>
+                    📄 Originals / Documents Requirement Note
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Original Documents + 2 Cheque Leaves Must Submit"
+                    value={originalsRequired}
+                    onChange={e => setOriginalsRequired(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 
@@ -905,7 +959,14 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
                       className="form-input"
                       placeholder="e.g. 30,000 / No Fee (100% Free Selection)"
                       value={interviewCrackFee}
-                      onChange={e => setInterviewCrackFee(e.target.value)}
+                      onChange={e => {
+                        const nextBase = e.target.value;
+                        setInterviewCrackFee(nextBase);
+                        if (ficTrainingOfferEnabled && extractOfferPercent(ficTrainingOfferLabel)) {
+                          const calc = computeOfferFromLabel(nextBase, ficTrainingOfferLabel);
+                          if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                        }
+                      }}
                     />
                   </div>
                   <div className="form-group" style={{ margin: 0 }}>
@@ -920,6 +981,121 @@ export default function JobFormModal({ isOpen, onClose, jobToEdit, categories, c
                       onChange={e => setFicTrainingPeriod(e.target.value)}
                     />
                   </div>
+                </div>
+
+                {/* Per-Job Training Fee Offer Toggle */}
+                <div style={{ marginTop: '0.5rem', background: '#fff7ed', border: '1px solid #fdba74', borderRadius: '8px', padding: '0.75rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 800, color: '#9a3412' }}>
+                    <input
+                      type="checkbox"
+                      checked={ficTrainingOfferEnabled}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setFicTrainingOfferEnabled(checked);
+                        if (checked && ficTrainingOfferLabel) {
+                          const calc = computeOfferFromLabel(interviewCrackFee, ficTrainingOfferLabel);
+                          if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                        }
+                      }}
+                      style={{ width: '16px', height: '16px', accentColor: '#ea580c' }}
+                    />
+                    🎁 Enable Training Fee Offer for FIC Banking Training 100% Placement
+                  </label>
+                  {ficTrainingOfferEnabled && (
+                    <>
+                      <div className="form-row" style={{ margin: '0.65rem 0 0' }}>
+                        <div className="form-group" style={{ margin: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.8rem', color: '#9a3412', fontWeight: 700 }}>
+                            Offer Training Fee *
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. 1,50,000"
+                            value={ficTrainingOfferFee}
+                            onChange={e => {
+                              const nextFee = e.target.value;
+                              setFicTrainingOfferFee(nextFee);
+                              const baseNum = parseFeeAmount(interviewCrackFee);
+                              const offerNum = parseFeeAmount(nextFee);
+                              if (baseNum > 0 && offerNum >= 500 && offerNum < baseNum) {
+                                const summary = computeDiscountSummary(interviewCrackFee, nextFee);
+                                const lblTrim = String(ficTrainingOfferLabel || '').trim();
+                                const isAutoLbl = !lblTrim || /^\d+(?:\.\d+)?%(\s*off)?$/i.test(lblTrim) || /^\d+(?:\.\d+)?$/.test(lblTrim);
+                                if (summary && summary.suggestedBadge && isAutoLbl) {
+                                  setFicTrainingOfferLabel(summary.suggestedBadge);
+                                }
+                              }
+                            }}
+                          />
+                        </div>
+                        <div className="form-group" style={{ margin: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.8rem', color: '#9a3412', fontWeight: 700 }}>
+                            Offer Label / Badge (% auto-calculates)
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. 20% or 25% OFF"
+                            value={ficTrainingOfferLabel}
+                            onChange={e => {
+                              const nextLabel = e.target.value;
+                              setFicTrainingOfferLabel(nextLabel);
+                              const calc = computeOfferFromLabel(interviewCrackFee, nextLabel);
+                              if (calc) {
+                                setFicTrainingOfferFee(calc.formattedOfferFee);
+                              }
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' }}>
+                            {['10% OFF', '15% OFF', '20% OFF', '25% OFF', '30% OFF', '50% OFF'].map(preset => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => {
+                                  setFicTrainingOfferLabel(preset);
+                                  const calc = computeOfferFromLabel(interviewCrackFee, preset);
+                                  if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                                }}
+                                style={{
+                                  fontSize: '0.7rem',
+                                  fontWeight: 700,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  border: ficTrainingOfferLabel === preset ? 'none' : '1px solid #fdba74',
+                                  background: ficTrainingOfferLabel === preset ? '#ea580c' : '#ffffff',
+                                  color: ficTrainingOfferLabel === preset ? '#ffffff' : '#9a3412',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="form-group" style={{ margin: 0 }}>
+                          <label className="form-label" style={{ fontSize: '0.8rem', color: '#9a3412', fontWeight: 700 }}>
+                            ⏳ Offer Valid Till (Last Date)
+                          </label>
+                          <input
+                            type="date"
+                            className="form-input"
+                            value={ficTrainingOfferEndDate}
+                            onChange={e => setFicTrainingOfferEndDate(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      {(() => {
+                        const summary = computeDiscountSummary(interviewCrackFee, ficTrainingOfferFee);
+                        if (!summary) return null;
+                        return (
+                          <div style={{ marginTop: '0.55rem', padding: '6px 10px', borderRadius: '6px', background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: '0.78rem', fontWeight: 700, color: '#065f46' }}>
+                            ✅ Calculated Offer: ₹{summary.baseNum.toLocaleString('en-IN')} − {summary.pct}% = ₹{summary.offerNum.toLocaleString('en-IN')} (Candidate saves ₹{summary.savingsNum.toLocaleString('en-IN')})
+                          </div>
+                        );
+                      })()}
+                    </>
+                  )}
                 </div>
 
               </div>

@@ -155,8 +155,8 @@ const isToday = (dateStr) => {
   const d = new Date(dateStr);
   const now = new Date();
   return d.getFullYear() === now.getFullYear() &&
-         d.getMonth() === now.getMonth() &&
-         d.getDate() === now.getDate();
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
 };
 
 const isYesterday = (dateStr) => {
@@ -165,8 +165,8 @@ const isYesterday = (dateStr) => {
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   return d.getFullYear() === yesterday.getFullYear() &&
-         d.getMonth() === yesterday.getMonth() &&
-         d.getDate() === yesterday.getDate();
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
 };
 
 const isLast7Days = (dateStr) => {
@@ -183,7 +183,7 @@ const isThisMonth = (dateStr) => {
   const d = new Date(dateStr);
   const now = new Date();
   return d.getFullYear() === now.getFullYear() &&
-         d.getMonth() === now.getMonth();
+    d.getMonth() === now.getMonth();
 };
 
 const isInCustomDateRange = (dateStr, startDateStr, endDateStr) => {
@@ -260,7 +260,7 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
     try {
       const q = bank ? `bank=${encodeURIComponent(bank)}` : `status=${encodeURIComponent(kpiStatus || 'all')}`;
       window.history.pushState({ clientView: 'detail', bank, kpiStatus }, '', `#client-view?${q}`);
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const navigateBackToOverview = (fromPopState = false) => {
@@ -278,7 +278,7 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
       } else {
         try {
           window.history.pushState({ clientView: 'overview' }, '', '#client-dashboard');
-        } catch (e) {}
+        } catch (e) { }
       }
     }
   };
@@ -337,7 +337,7 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
       const catId = String(app.categoryId || '').toLowerCase();
       const compName = String(app.companyName || '').toLowerCase();
       const jobTitle = String(app.jobTitle || '').toLowerCase();
-      
+
       const isBankCategory = catId === 'cat_banking';
       const isBankCompany = /bank|banking|nbfc|kotak|axis|idfc|hdfc|icici|bandhan|yes bank|mahindra finance|aditya birla|tata aig/i.test(compName);
       const isBankJob = /bank|banking|relationship officer|relationship executive|branch manager|branch|casa|banca/i.test(jobTitle);
@@ -384,14 +384,15 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
     // 3. Document Submission / Verification
     const hasDocInterview = (interviews || []).some(i => {
       const match = (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
-                    (i.candidateId && String(i.candidateId) === String(app.candidateId));
+        (i.candidateId && String(i.candidateId) === String(app.candidateId));
       if (!match) return false;
       const intStatus = String(i.status || '').toLowerCase().trim();
       return intStatus.includes('document');
     });
     const DOC_SUB_STATUSES = [
       'document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification',
-      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l2 finished', 'l2 fininshed', 'enrollment waiting', 'enrollement waiting'
+      'crm applied', 'crm not applied', 'l1 finished', 'l1 fininshed', 'l1 result waiting', 'l1 reject', 'l1 rejected',
+      'l2 finished', 'l2 fininshed', 'l2 result waiting', 'l2 reject', 'l2 rejected', 'enrollment waiting', 'enrollement waiting'
     ];
     if (DOC_SUB_STATUSES.includes(s) || s.includes('document') || hasDocInterview) {
       return 'document';
@@ -400,7 +401,7 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
     // 4. Interviews Scheduled / Active
     const hasActiveInterview = (interviews || []).some(i => {
       const match = (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
-                    (i.candidateId && String(i.candidateId) === String(app.candidateId));
+        (i.candidateId && String(i.candidateId) === String(app.candidateId));
       if (!match) return false;
       const intStatus = String(i.status || '').toLowerCase().trim();
       if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
@@ -624,7 +625,7 @@ export default function ClientDashboard({ API_URL, currentUser, sidebarOpen, set
 
     const hasActiveInterview = app && (interviews || []).some(i => {
       const match = (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
-                    (i.candidateId && String(i.candidateId) === String(app.candidateId));
+        (i.candidateId && String(i.candidateId) === String(app.candidateId));
       if (!match) return false;
       const intStatus = String(i.status || '').toLowerCase().trim();
       return !['rejected', 'not interested', 'cancelled', 'selected', 'hired', 'converted'].includes(intStatus) && !intStatus.includes('document');

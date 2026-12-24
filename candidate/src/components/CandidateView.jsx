@@ -4,6 +4,8 @@ import {
   Code, TrendingUp, Headphones, Award, X, Wallet, User, Clock, Banknote, IndianRupee, ShieldCheck, CheckCircle2, Layers, Zap
 } from 'lucide-react';
 import JobDetailModal from './JobDetailModal';
+import AboutBankGallery from './AboutBankGallery';
+import FicTrainingCostDisplay from './FicTrainingCostDisplay';
 import CandidateLandingGrid from './CandidateLandingGrid';
 import ApplicationModal from './ApplicationModal';
 import CandidateDashboard from './CandidateDashboard';
@@ -189,9 +191,9 @@ const FALLBACK_JOBS = Array.isArray(fallbackJobsData) && fallbackJobsData.length
     trainingSubtext: '6 Months Paid Training Period',
     stipendTitle: 'STIPEND ₹15,000',
     stipendSubtext: '₹15,000 per month during 6-month training',
-    bondPeriod: '2 Years Agreement',
+    bondPeriod: '3 Years Agreement',
     originalsRequired: 'Original Documents + 2 Cheque Leaves Must Submit',
-    description: 'FIC HR Hiring (Work From Office): 6 Months Training with ₹15,000/month stipend. From 7th month onwards full salary ₹30,000 - ₹35,000/month. 2 Years Agreement, Original Documents & 2 Cheque Leaves submission required.',
+    description: 'FIC HR Hiring (Work From Office): 6 Months Training with ₹15,000/month stipend. From 7th month onwards full salary ₹30,000 - ₹35,000/month. 3 Years Agreement, Original Documents & 2 Cheque Leaves submission required.',
     status: 'Active'
   },
   {
@@ -356,7 +358,7 @@ export default function CandidateView({
       fetch(`${API_URL}/api/videos`)
         .then(r => r.ok ? r.json() : [])
         .then(data => { if (Array.isArray(data)) setEnquiryVideos(data); })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => setVideosLoading(false));
     }
   }, []);
@@ -430,7 +432,13 @@ export default function CandidateView({
 
   const handleViewJobDetails = (job) => {
     window.history.pushState({ page: 'job_details' }, '');
-    setViewingJob(job);
+    const resolvedFicFlow = Boolean(
+      job?.isFicFlow ||
+      ficView ||
+      selectedCompany?.isFicFlow ||
+      isPaidProcessTarget
+    );
+    setViewingJob(resolvedFicFlow ? { ...job, isFicFlow: true } : job);
   };
 
   const handleBackFromJobDetails = () => {
@@ -780,16 +788,26 @@ export default function CandidateView({
       'FIC IT Training & Placement': '/logo.png',
       'FIC IT Training': '/logo.png',
       'FIC HR Hiring': '/logo.png',
+      'FIc Hiring': '/logo.png',
+      'FIC Hiring': '/logo.png',
       'FIC': '/logo.png'
     };
 
-    if (compName && fallbackMap[compName]) {
-      return fallbackMap[compName];
+    const normalizedName = String(compName || '').trim().toLowerCase();
+    const matchedFallback =
+      fallbackMap[compName] ||
+      Object.entries(fallbackMap).find(([k]) => k.toLowerCase() === normalizedName)?.[1] ||
+      (/\bfic\b/i.test(normalizedName) ? '/logo.png' : '');
+    if (matchedFallback) {
+      return matchedFallback;
     }
     if (!compLogo) return '';
     if (typeof compLogo === 'string' && compLogo.includes('/logos/')) {
       const filename = compLogo.split('/').pop();
       return `/logos/${filename}`;
+    }
+    if (typeof compLogo === 'string' && compLogo.endsWith('/logo.png')) {
+      return '/logo.png';
     }
     return compLogo;
   };
@@ -1273,9 +1291,11 @@ export default function CandidateView({
                               <span style={{ fontSize: '0.68rem', color: '#1e40af', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
                                 💰 FIC TRAINING COST
                               </span>
-                              <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}>
-                                {singleJob.interviewCrackFee || singleJob.trainingFee || matchedComp?.trainingFee || '2,20,000'}
-                              </span>
+                              <FicTrainingCostDisplay
+                                job={singleJob}
+                                fallbackCost={matchedComp?.trainingFee || '2,20,000'}
+                                valueStyle={{ fontSize: '1.05rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}
+                              />
                             </div>
                           )}
                           <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '8px 12px' }}>
@@ -1322,24 +1342,52 @@ export default function CandidateView({
                     </>
                   ) : (
                     <>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '1.5rem', background: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '12px' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
-                          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Location</div>
-                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.location}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</div>
-                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.experience || 'Fresher & Experienced'}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</div>
-                          <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.qualification || 'Any Degree'}</div>
-                        </div>
-                      </div>
+                      {(() => {
+                        const showProgramCostHere =
+                          (singleJob.id === 'job_fic_hr_wfo' || singleJob.id === 'job_1797957069908') &&
+                          Boolean(singleJob.trainingFee || singleJob.interviewCrackFee);
+                        const programCostText = String(singleJob.trainingFee || singleJob.interviewCrackFee || '').trim();
+                        const formattedProgramCost = programCostText.startsWith('₹') ? programCostText : `₹${programCostText}`;
+
+                        return (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '1.5rem', background: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '12px' }}>
+                            {showProgramCostHere ? (
+                              <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px', alignItems: 'start' }}>
+                                <div>
+                                  <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Program Cost</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#a7f3d0', marginTop: '2px' }}>{formattedProgramCost}</div>
+                                  {singleJob.feeRefundType && (
+                                    <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.85)', fontWeight: 600, marginTop: '2px' }}>
+                                      ({singleJob.feeRefundType})
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
+                                <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
+                              </div>
+                            )}
+                            <div>
+                              <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Location</div>
+                              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.location}</div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</div>
+                              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.experience || 'Fresher & Experienced'}</div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</div>
+                              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.qualification || 'Any Degree'}</div>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {singleJob.trainingPeriod && (
                         <div style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1624,9 +1672,11 @@ export default function CandidateView({
                                 <span style={{ fontSize: '0.7rem', color: '#1e40af', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
                                   💰 FIC TRAINING COST
                                 </span>
-                                <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}>
-                                  {job.interviewCrackFee || job.trainingFee || selectedFicBank.trainingFee || '2,20,000'}
-                                </span>
+                                <FicTrainingCostDisplay
+                                  job={job}
+                                  fallbackCost={selectedFicBank.trainingFee || '2,20,000'}
+                                  valueStyle={{ fontSize: '1.3rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '4px' }}
+                                />
                               </div>
                             )}
                             <div style={{ background: '#ecfdf5', border: '1.5px solid #a7f3d0', borderRadius: '10px', padding: '0.85rem 1rem' }}>
@@ -2268,46 +2318,46 @@ export default function CandidateView({
               <div className="section-header">
                 <div>
                   {!(isEnquiryMode && ['fic_hr', 'fic_hr_hiring'].includes(String(targetCategory || '').toLowerCase().trim())) && (
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
-                    <button
-                      className="btn-secondary"
-                      onClick={goToCompaniesPage}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 16px',
-                        borderRadius: '24px',
-                        fontWeight: 700,
-                        fontSize: '0.85rem',
-                        background: '#f8fafc',
-                        border: '1.5px solid #cbd5e1',
-                        color: '#1e293b',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <ArrowLeft size={15} /> Back to {selectedCompany?.isFicFlow ? 'Select Bank' : (selectedCategory ? selectedCategory.name : 'Companies')}
-                    </button>
-                    <button
-                      className="btn-secondary"
-                      onClick={goToCategoriesPage}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '8px 16px',
-                        borderRadius: '24px',
-                        fontWeight: 700,
-                        fontSize: '0.85rem',
-                        background: '#f8fafc',
-                        border: '1.5px solid #cbd5e1',
-                        color: '#64748b',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Categories Home
-                    </button>
-                  </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+                      <button
+                        className="btn-secondary"
+                        onClick={goToCompaniesPage}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '8px 16px',
+                          borderRadius: '24px',
+                          fontWeight: 700,
+                          fontSize: '0.85rem',
+                          background: '#f8fafc',
+                          border: '1.5px solid #cbd5e1',
+                          color: '#1e293b',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <ArrowLeft size={15} /> Back to {selectedCompany?.isFicFlow ? 'Select Bank' : (selectedCategory ? selectedCategory.name : 'Companies')}
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        onClick={goToCategoriesPage}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 16px',
+                          borderRadius: '24px',
+                          fontWeight: 700,
+                          fontSize: '0.85rem',
+                          background: '#f8fafc',
+                          border: '1.5px solid #cbd5e1',
+                          color: '#64748b',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Categories Home
+                      </button>
+                    </div>
                   )}
                   <h2 className="section-title">Openings at {selectedCompany.name}</h2>
                   <p className="section-subtitle">Showing {filteredJobs.length} available openings</p>
@@ -2321,16 +2371,16 @@ export default function CandidateView({
                     <span>Loading openings...</span>
                   </div>
                 ) : (
-                <div className="empty-state-card">
-                  <Briefcase size={44} color="#94a3b8" />
-                  <h4>No Active Jobs Found</h4>
-                  <p>There are no open job roles listed for {selectedCompany.name} right now.</p>
-                  {!(isEnquiryMode && targetCategory) && (
-                    <button className="btn-secondary" onClick={goToCompaniesPage} style={{ marginTop: '1rem' }}>
-                      Choose Another Company
-                    </button>
-                  )}
-                </div>
+                  <div className="empty-state-card">
+                    <Briefcase size={44} color="#94a3b8" />
+                    <h4>No Active Jobs Found</h4>
+                    <p>There are no open job roles listed for {selectedCompany.name} right now.</p>
+                    {!(isEnquiryMode && targetCategory) && (
+                      <button className="btn-secondary" onClick={goToCompaniesPage} style={{ marginTop: '1rem' }}>
+                        Choose Another Company
+                      </button>
+                    )}
+                  </div>
                 )
               ) : (
                 <div className="job-grid">
@@ -2441,9 +2491,11 @@ export default function CandidateView({
                                     <span style={{ fontSize: '0.64rem', color: '#1e40af', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
                                       💰 FIC TRAINING COST
                                     </span>
-                                    <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}>
-                                      {job.interviewCrackFee || job.trainingFee || selectedCompany?.trainingFee || '2,20,000'}
-                                    </span>
+                                    <FicTrainingCostDisplay
+                                      job={job}
+                                      fallbackCost={selectedCompany?.trainingFee || '2,20,000'}
+                                      valueStyle={{ fontSize: '0.95rem', fontWeight: 800, color: '#1d4ed8', display: 'block', marginTop: '2px' }}
+                                    />
                                   </div>
                                 )}
                                 <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '6px 10px' }}>
@@ -2535,6 +2587,16 @@ export default function CandidateView({
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {selectedCompany && (selectedCompany.description || (Array.isArray(selectedCompany.galleryPhotos) && selectedCompany.galleryPhotos.length > 0)) && (
+                <div style={{ marginTop: '1.75rem' }}>
+                  <AboutBankGallery
+                    companyName={selectedCompany.name}
+                    description={selectedCompany.description}
+                    galleryPhotos={selectedCompany.galleryPhotos}
+                  />
                 </div>
               )}
             </div>

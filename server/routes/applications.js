@@ -12,6 +12,44 @@ let metaCache = {
 };
 const CACHE_TTL_MS = 60000; // 60s cache
 
+function resolveJobApplicationFee({ job, companyName = '', existingAmount, enforceDefault = false }) {
+  const titleLower = String(job?.title || '').toLowerCase();
+  const compLower = String(companyName || job?.companyName || '').toLowerCase();
+  const isFicHrFreeWfh = job?.id === 'job_fic_hr_wfh';
+  const isFicHr69Job = !isFicHrFreeWfh && Boolean(
+    job?.id === 'job_fic_hr_wfo' ||
+    job?.id === 'job_1797957069908'
+  );
+  const isFicHrCompany = Boolean(
+    job?.companyId === 'comp_fic_hr' ||
+    /fic\s*(hr\s*)?hiring/i.test(compLower) ||
+    /fic\s*hr\s*executive/i.test(titleLower)
+  );
+  if (isFicHrFreeWfh) return 0;
+
+  const isItFreeInternship =
+    titleLower.includes('free') ||
+    titleLower.includes('internship') ||
+    compLower.includes('free') ||
+    compLower.includes('internship') ||
+    job?.itCategory === 'Internship';
+  const isItPaidProgram =
+    !isFicHr69Job &&
+    !isFicHrCompany &&
+    !isItFreeInternship &&
+    Boolean(job?.isFicFlow || job?.categoryId === 'cat_it' || compLower.includes('fic') || compLower.includes('it training'));
+
+  if (!enforceDefault && existingAmount !== undefined && existingAmount !== null) {
+    return Number(existingAmount);
+  }
+  if (isFicHr69Job) return 69;
+  if (isItPaidProgram) return 1499;
+  if (existingAmount !== undefined && existingAmount !== null) return Number(existingAmount);
+  if (compLower.includes('suryoday')) return 49;
+  if (titleLower.includes('casa')) return 149;
+  return 49;
+}
+
 // In-memory cache for full GET /api/applications list (stale-while-revalidate + auto-warmed)
 let appsListCache = {
   data: null,
@@ -513,29 +551,17 @@ router.get('/', async (req, res) => {
       }
       const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
 
-      let computedPaymentAmount = app.paymentAmount;
-      const ficHrTitle = (job && job.title) ? String(job.title).toLowerCase() : '';
-      const ficHrComp = String(company?.name || job?.companyName || '').toLowerCase();
-      const isFicHrHiring = job?.id === 'job_fic_hr_wfo' || job?.id === 'job_fic_hr_wfh' || /fic\s*hr\s*hiring/i.test(ficHrComp) || /fic\s*hr\s*executive/i.test(ficHrTitle);
-      if (isFicHrHiring) {
-        computedPaymentAmount = 0;
-      } else if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
-        const title = ficHrTitle;
-        const companyName = ficHrComp;
-        if (companyName.includes('suryoday')) {
-          computedPaymentAmount = 49;
-        } else if (title.includes('casa')) {
-          computedPaymentAmount = 149;
-        } else if ((job && job.isFicFlow) || companyName.includes('fic') || companyName.includes('it training')) {
-          computedPaymentAmount = 1499;
-        } else {
-          computedPaymentAmount = 49;
-        }
-      }
+      const effectiveJobForFee = job ? { ...job, isFicFlow: Boolean(job.isFicFlow || app.isFicFlow) } : (app.isFicFlow ? { isFicFlow: true } : null);
+      const computedPaymentAmount = resolveJobApplicationFee({
+        job: effectiveJobForFee,
+        companyName: company?.name || job?.companyName || '',
+        existingAmount: app.paymentAmount,
+        enforceDefault: false
+      });
       const cDet = app.candidateDetails || {};
 
       const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
-      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount);
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, effectiveJobForFee, effectiveHr, computedPaymentAmount);
 
       return {
         ...app,
@@ -580,7 +606,7 @@ router.get('/', async (req, res) => {
 // POST /api/applications (Candidate applies for job or Admin manually adds application)
 router.post('/', async (req, res) => {
   try {
-    const { candidateId, jobId, resumeUrl, coverNotes, referredBy, paymentId, paymentAmount, status, appliedAt, adminNotes, isAdminManual, isEnquiry, enquiryCategory } = req.body;
+    const { candidateId, jobId, resumeUrl, coverNotes, referredBy, paymentId, paymentAmount, status, appliedAt, adminNotes, isAdminManual, isEnquiry, enquiryCategory, isFicFlow } = req.body;
     const isEnquirySubmission = Boolean(isEnquiry) || String(status || '').toLowerCase() === 'enquiry';
 
     if (!jobId) {
@@ -661,35 +687,21 @@ router.post('/', async (req, res) => {
 
     const effectiveCandId = cand ? cand.id : (candidateId || 'cand_' + Date.now());
 
-    let finalPaymentAmount = isEnquirySubmission ? 0 : paymentAmount;
-    const jobTitleLower = (job && job.title) ? String(job.title).toLowerCase() : '';
     let resolvedCompanyName = (job && job.companyName) ? String(job.companyName) : '';
     if (!resolvedCompanyName && job?.companyId) {
       const compDoc = await CompanyModel.findOne({ id: job.companyId }).lean().catch(() => null);
       if (compDoc?.name) resolvedCompanyName = compDoc.name;
     }
-    const jobCompLower = resolvedCompanyName.toLowerCase();
-    const isFicHrHiringJob = Boolean(
-      job?.id === 'job_fic_hr_wfo' ||
-      job?.id === 'job_fic_hr_wfh' ||
-      /fic\s*hr\s*hiring/i.test(jobCompLower) ||
-      /fic\s*hr\s*executive/i.test(jobTitleLower)
-    );
-    const isItFreeInternship = jobTitleLower.includes('free') || jobTitleLower.includes('internship') || jobCompLower.includes('free') || jobCompLower.includes('internship') || job?.itCategory === 'Internship';
-    const isItPaidProgram = !isFicHrHiringJob && !isItFreeInternship && ((job && job.isFicFlow) || job?.categoryId === 'cat_it' || jobCompLower.includes('fic') || jobCompLower.includes('it training'));
-    if (isEnquirySubmission || isFicHrHiringJob) {
-      finalPaymentAmount = 0;
-    } else if (isItPaidProgram) {
-      finalPaymentAmount = 1499;
-    } else if (finalPaymentAmount === undefined || finalPaymentAmount === null) {
-      if (jobCompLower.includes('suryoday')) {
-        finalPaymentAmount = 49;
-      } else if (jobTitleLower.includes('casa')) {
-        finalPaymentAmount = 149;
-      } else {
-        finalPaymentAmount = 49;
-      }
-    }
+    const effectiveFicFlow = Boolean(isFicFlow || job?.isFicFlow);
+    const effectiveJobForPost = { ...job, isFicFlow: effectiveFicFlow };
+    const finalPaymentAmount = isEnquirySubmission
+      ? 0
+      : resolveJobApplicationFee({
+          job: effectiveJobForPost,
+          companyName: resolvedCompanyName,
+          existingAmount: paymentAmount,
+          enforceDefault: true
+        });
 
     let hrIncentive = 0;
     let agentIncentive = 0;
@@ -716,7 +728,7 @@ router.post('/', async (req, res) => {
             hrIncentive = Number(gData[itProc.processName?.toUpperCase().trim()]) || 0;
           } else {
             // Regular job
-            hrIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(job.hrIncentivePaid) || 0) : (job?.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job?.hrIncentiveAmount) || 0));
+            hrIncentive = (Number(finalPaymentAmount) >= 1499 || effectiveFicFlow) ? (Number(job.hrIncentivePaid) || 0) : (job?.hrIncentiveFree !== undefined ? Number(job.hrIncentiveFree) : (Number(job?.hrIncentiveAmount) || 0));
           }
         }
 
@@ -727,7 +739,7 @@ router.post('/', async (req, res) => {
             if (itProc && itProc.itCategory === 'Placement') {
               agentIncentive = Number(pi.processIncentives?.[itProc.processName?.toUpperCase().trim()]) || 0;
             } else {
-              agentIncentive = (Number(finalPaymentAmount) >= 1499 || job?.isFicFlow) ? (Number(pi.paidJobIncentive) || 0) : (Number(pi.freeJobIncentive) || 0);
+              agentIncentive = (Number(finalPaymentAmount) >= 1499 || effectiveFicFlow) ? (Number(pi.paidJobIncentive) || 0) : (Number(pi.freeJobIncentive) || 0);
             }
           }
         }
@@ -771,6 +783,7 @@ router.post('/', async (req, res) => {
             existingApp.appliedAt = new Date().toISOString();
           }
           existingApp.paymentAmount = Number(finalPaymentAmount);
+          if (effectiveFicFlow) existingApp.isFicFlow = true;
           if (referredBy) existingApp.referredBy = referredBy;
           existingApp.incentiveAmount = hrIncentive;
           if (agentIncentive) existingApp.agentIncentiveAmount = agentIncentive;
@@ -806,6 +819,7 @@ router.post('/', async (req, res) => {
       referredBy: referredBy || null,
       paymentId: paymentId || (isAdminManual ? `MANUAL_ADMIN_${Date.now()}` : null),
       paymentAmount: Number(finalPaymentAmount),
+      isFicFlow: effectiveFicFlow,
       incentiveAmount: hrIncentive,
       agentIncentiveAmount: agentIncentive,
       updatedAt: new Date().toISOString()
@@ -1214,20 +1228,15 @@ async function warmAppsCache() {
         }
       }
       const company = companiesMap.get(app.companyId) || (job ? companiesMap.get(job.companyId) : null) || {};
-      let computedPaymentAmount = app.paymentAmount;
-      const jTitle = (job?.title || '').toLowerCase();
-      const jComp = (company?.name || job?.companyName || '').toLowerCase();
-      const isFicHrHiring = job?.id === 'job_fic_hr_wfo' || job?.id === 'job_fic_hr_wfh' || /fic\s*hr\s*hiring/i.test(jComp) || /fic\s*hr\s*executive/i.test(jTitle);
-      if (isFicHrHiring) {
-        computedPaymentAmount = 0;
-      } else if (computedPaymentAmount === undefined || computedPaymentAmount === null) {
-        if (jComp.includes('suryoday')) computedPaymentAmount = 49;
-        else if (jTitle.includes('casa')) computedPaymentAmount = 149;
-        else if (job?.isFicFlow || job?.categoryId === 'cat_it' || jComp.includes('fic') || jComp.includes('it training')) computedPaymentAmount = 1499;
-        else computedPaymentAmount = 49;
-      }
+      const effectiveJobForCache = job ? { ...job, isFicFlow: Boolean(job.isFicFlow || app.isFicFlow) } : (app.isFicFlow ? { isFicFlow: true } : null);
+      const computedPaymentAmount = resolveJobApplicationFee({
+        job: effectiveJobForCache,
+        companyName: company?.name || job?.companyName || '',
+        existingAmount: app.paymentAmount,
+        enforceDefault: false
+      });
       const effectiveHr = isAgent ? parentHr : (refUser && ['hr', 'wfh_hr'].includes(refUser.role) ? refUser : null);
-      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, job, effectiveHr, computedPaymentAmount);
+      const { resolvedHrIncentive } = resolveHrIncentiveForApp(app, effectiveJobForCache, effectiveHr, computedPaymentAmount);
       return {
         ...app,
         candidateName: candidate.name || app.candidateDetails?.name || 'Unknown Candidate',
